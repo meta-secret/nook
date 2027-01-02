@@ -10,7 +10,7 @@ use tsify::Tsify;
 
 use super::GoogleDriveAuthorization;
 use crate::IsoTimestamp;
-use crate::errors::{ValidationError, ValidationResult};
+use crate::ProviderValidationError;
 
 /// One Google authorization and the browser's current time.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -35,7 +35,7 @@ impl GoogleDriveAuthorizationCheck {
 
     /// `RefreshDue` from one minute before the token expires. A timestamp
     /// that is not RFC 3339 fails instead of reading as current.
-    pub fn freshness(&self) -> ValidationResult<GoogleDriveAuthorizationFreshness> {
+    pub fn freshness(&self) -> Result<GoogleDriveAuthorizationFreshness, ProviderValidationError> {
         let expires = Self::instant(&self.authorization.expires_at)?;
         let now = Self::instant(&self.now)?;
         Ok(match (now + Self::REFRESH_MARGIN).cmp(&expires) {
@@ -44,9 +44,8 @@ impl GoogleDriveAuthorizationCheck {
         })
     }
 
-    fn instant(timestamp: &IsoTimestamp) -> ValidationResult<OffsetDateTime> {
-        OffsetDateTime::parse(timestamp.as_str(), &Rfc3339)
-            .map_err(|_| ValidationError::IsoTimestampInvalid)
+    fn instant(timestamp: &IsoTimestamp) -> Result<OffsetDateTime, ProviderValidationError> {
+        OffsetDateTime::parse(timestamp.as_str(), &Rfc3339).map_err(Into::into)
     }
 }
 

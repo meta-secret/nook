@@ -336,14 +336,14 @@ mod tests {
                     app_key,
                     member_label: crate::MemberLabelState::Unnamed,
                 })
-                .map_err(|rejected| anyhow::anyhow!("{:?}", rejected.cause))?;
+                .map_err(|rejected| rejected.cause)?;
             let directory = created
                 .directory
                 .open_or_generate_vault_dek(crate::KeyringVaultKeyOpening {
                     app_key,
                     store_id: store_id.clone(),
                 })
-                .map_err(|rejected| anyhow::anyhow!("{:?}", rejected.cause))?
+                .map_err(|rejected| rejected.cause)?
                 .directory;
             Ok((directory, created.keyring_id))
         }
@@ -389,7 +389,7 @@ mod tests {
                 Self::keyring(directory, "Travel", &travel_key, &travel_vault)?;
             let directory = directory
                 .select(&personal)
-                .map_err(|rejected| anyhow::anyhow!("{:?}", rejected.cause))?;
+                .map_err(|rejected| rejected.cause)?;
             let key_store = LocalKeyStore::try_from(vec![
                 Self::entry(personal, &personal_key, &"11".repeat(32))?,
                 Self::entry(travel.clone(), &travel_key, &"22".repeat(32))?,

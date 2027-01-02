@@ -8,7 +8,7 @@
 
 use crate::vault_access_check::CheckedVaultSource;
 use nook_auth2::{MemberLabel, ProviderDisplayName};
-use nook_event_log::KeyringEventV2;
+use nook_event_log::{KeyringControlError, KeyringEventV2};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -122,15 +122,11 @@ impl<'a> VerifiedKeyring<'a> {
         let genesis = log
             .genesis_id()
             .and_then(|id| log.event(id))
-            .ok_or_else(|| {
-                EventError::KeyringControlInvalid("missing keyring genesis".to_owned())
-            })?;
+            .ok_or_else(|| EventError::from(KeyringControlError::MissingGenesis))?;
         let [KeyringControlOperation::KeyringCreated { founder }] =
             genesis.body.operations.as_slice()
         else {
-            return Err(
-                EventError::KeyringControlInvalid("invalid keyring genesis".to_owned()).into(),
-            );
+            return Err(EventError::from(KeyringControlError::InvalidGenesis).into());
         };
         Ok(Self {
             log,

@@ -20,6 +20,7 @@ use tsify::Tsify;
 use url::{Host, Url};
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
+use crate::ProviderValidationError;
 use crate::errors::{ValidationError, ValidationResult};
 use crate::{
     MessageKey, ProviderSecretText, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation,
@@ -180,7 +181,10 @@ impl S3DraftField {
     }
 
     /// This field's check of its validated value.
-    fn check<T>(self, validated: ValidationResult<T>) -> S3DraftFieldCheck {
+    fn check<T, E>(self, validated: Result<T, E>) -> S3DraftFieldCheck
+    where
+        for<'a> ValidationKind: From<&'a E>,
+    {
         match validated {
             Ok(_) => S3DraftFieldCheck::Valid,
             Err(error) => S3DraftFieldCheck::Invalid(self.rejection(ValidationKind::from(&error))),
@@ -217,7 +221,7 @@ impl S3ConnectionDraft {
 }
 
 impl TryFrom<&S3KeyDraft> for S3AccessKey {
-    type Error = ValidationError;
+    type Error = ProviderValidationError;
 
     /// The validated key id and secret, the id first.
     fn try_from(draft: &S3KeyDraft) -> Result<Self, Self::Error> {
@@ -290,8 +294,8 @@ impl S3Location {
 
 /// Validate a read-back location's strings as the form's are validated.
 impl TryFrom<S3LocationRecord> for S3Location {
-    type Error = ValidationError;
-    fn try_from(record: S3LocationRecord) -> ValidationResult<Self> {
+    type Error = ProviderValidationError;
+    fn try_from(record: S3LocationRecord) -> Result<Self, Self::Error> {
         Ok(Self {
             endpoint: S3Connection::parse_endpoint(&record.endpoint)?,
             region: S3Connection::parse_region(&record.region)?,
@@ -303,8 +307,8 @@ impl TryFrom<S3LocationRecord> for S3Location {
 
 /// An invite's location, validated again as a stored one is.
 impl TryFrom<&S3EnrollmentLocation> for S3Location {
-    type Error = ValidationError;
-    fn try_from(carried: &S3EnrollmentLocation) -> ValidationResult<Self> {
+    type Error = ProviderValidationError;
+    fn try_from(carried: &S3EnrollmentLocation) -> Result<Self, Self::Error> {
         Self::try_from(S3LocationRecord {
             endpoint: carried.endpoint.clone(),
             region: carried.region.clone(),
@@ -316,8 +320,8 @@ impl TryFrom<&S3EnrollmentLocation> for S3Location {
 
 /// Validate the fields in form order, so the first wrong one is reported.
 impl TryFrom<S3ConnectionDraft> for S3Connection {
-    type Error = ValidationError;
-    fn try_from(draft: S3ConnectionDraft) -> ValidationResult<Self> {
+    type Error = ProviderValidationError;
+    fn try_from(draft: S3ConnectionDraft) -> Result<Self, Self::Error> {
         Ok(Self {
             endpoint: Self::parse_endpoint(&draft.endpoint)?,
             region: Self::parse_region(&draft.region)?,
@@ -332,8 +336,8 @@ impl TryFrom<S3ConnectionDraft> for S3Connection {
 
 /// Validate a read-back connection's strings as the form's are validated.
 impl TryFrom<S3ConnectionRecord> for S3Connection {
-    type Error = ValidationError;
-    fn try_from(record: S3ConnectionRecord) -> ValidationResult<Self> {
+    type Error = ProviderValidationError;
+    fn try_from(record: S3ConnectionRecord) -> Result<Self, Self::Error> {
         Ok(Self {
             endpoint: Self::parse_endpoint(&record.endpoint)?,
             region: Self::parse_region(&record.region)?,
@@ -350,14 +354,14 @@ impl TryFrom<S3ConnectionRecord> for S3Connection {
 /// stored one is. An invite that leaves the key to the joiner has no
 /// connection until the joiner adds one.
 impl TryFrom<&S3EnrollmentConnection> for S3Connection {
-    type Error = ValidationError;
-    fn try_from(carried: &S3EnrollmentConnection) -> ValidationResult<Self> {
+    type Error = ProviderValidationError;
+    fn try_from(carried: &S3EnrollmentConnection) -> Result<Self, Self::Error> {
         let S3EnrollmentKey::Included {
             access_key_id,
             secret_access_key,
         } = &carried.key
         else {
-            return Err(ValidationError::S3AccessKeyIdRequired);
+            return Err(ValidationError::S3AccessKeyIdRequired.into());
         };
         let location = &carried.location;
         Self::try_from(S3ConnectionRecord {
@@ -377,15 +381,15 @@ impl S3Connection {
     /// `127.0.0.1`, or `[::1]` for the local development server, with nothing
     /// beyond the origin: no user name, path, query, or fragment. Kept as the
     /// canonical origin.
-    fn parse_endpoint(raw: &str) -> ValidationResult<String> {
+    fn parse_endpoint(raw: &str) -> Result<String, ProviderValidationError> {
         let raw = match raw.trim() {
-            "" => return Err(ValidationError::S3EndpointRequired),
+            "" => return Err(ValidationError::S3EndpointRequired.into()),
             raw => raw,
         };
-        let url = Url::parse(raw).map_err(|_| ValidationError::S3EndpointInvalid)?;
+        let url = Url::parse(raw)?;
         let origin = url.origin().ascii_serialization();
         if url.as_str() != format!("{origin}/") {
-            return Err(ValidationError::S3EndpointInvalid);
+            return Err(ValidationError::S3EndpointInvalid.into());
         }
         let loopback = match url.host() {
             Some(Host::Domain(domain)) => domain == "localhost",
@@ -395,8 +399,8 @@ impl S3Connection {
         };
         match (url.scheme(), loopback) {
             ("https", _) | ("http", true) => Ok(origin),
-            ("http", false) => Err(ValidationError::S3EndpointInsecure),
-            _ => Err(ValidationError::S3EndpointInvalid),
+            ("http", false) => Err(ValidationError::S3EndpointInsecure.into()),
+            _ => Err(ValidationError::S3EndpointInvalid.into()),
         }
     }
 
@@ -423,9 +427,11 @@ impl S3Connection {
 
     /// Required, and kept exactly as written: sealed text is armor whose line
     /// breaks matter. A blank key is this field's own error.
-    pub(crate) fn parse_secret_access_key(raw: &str) -> ValidationResult<ProviderSecretText> {
+    pub(crate) fn parse_secret_access_key(
+        raw: &str,
+    ) -> Result<ProviderSecretText, ProviderValidationError> {
         ProviderSecretText::try_from(raw.to_owned())
-            .map_err(|_| ValidationError::S3SecretAccessKeyRequired)
+            .map_err(ProviderValidationError::SecretAccessKey)
     }
 
     pub(crate) fn parse_access_key_id(raw: &str) -> ValidationResult<String> {
@@ -471,9 +477,11 @@ mod tests {
         S3KeyDraft, S3Location,
     };
     use crate::errors::ValidationError;
-    use crate::{S3KeyPrefix, ValidationKind};
+    use crate::{ProviderValidationError, S3KeyPrefix, ValidationKind};
     use nook_i18n::keys;
     use serde_json::json;
+    use std::error::Error;
+    use url::ParseError;
 
     const SECRET: &str = "TEST-ONLY-device-a-secret-not-real";
 
@@ -498,7 +506,7 @@ mod tests {
 
     impl S3DraftField {
         /// The fixture draft with this field typed as `raw`, validated.
-        fn validated(self, raw: &str) -> Result<S3Connection, ValidationError> {
+        fn validated(self, raw: &str) -> Result<S3Connection, ProviderValidationError> {
             let mut draft = S3ConnectionDraft::fixture();
             let raw = raw.to_owned();
             match self {
@@ -576,7 +584,7 @@ mod tests {
     }
 
     #[test]
-    fn each_field_rejects_what_cannot_name_an_s3_location_or_key() {
+    fn each_field_rejects_what_cannot_name_an_s3_location_or_key() -> anyhow::Result<()> {
         use S3DraftField::{AccessKeyId, Bucket, Endpoint, KeyPrefix, Region, SecretAccessKey};
         let rejected: &[(S3DraftField, ValidationError, &[&str])] = &[
             (Endpoint, ValidationError::S3EndpointRequired, &[" \t"]),
@@ -638,9 +646,34 @@ mod tests {
         ];
         for (field, error, raws) in rejected {
             for raw in *raws {
-                assert_eq!(field.validated(raw).err().as_ref(), Some(error), "{raw:?}");
+                let Err(rejection) = field.validated(raw) else {
+                    anyhow::bail!("invalid field was accepted");
+                };
+                assert_eq!(
+                    ValidationKind::from(&rejection),
+                    ValidationKind::from(error),
+                    "{field:?}"
+                );
+                assert_eq!(rejection.to_string(), error.to_string(), "{field:?}");
+                match &rejection {
+                    ProviderValidationError::Field(cause) => assert_eq!(cause, error),
+                    ProviderValidationError::Endpoint(cause) => {
+                        assert_eq!(*cause, ParseError::RelativeUrlWithoutBase);
+                        assert_eq!(
+                            rejection
+                                .source()
+                                .and_then(|source| source.downcast_ref::<ParseError>()),
+                            Some(cause)
+                        );
+                    }
+                    ProviderValidationError::SecretAccessKey(cause) => {
+                        assert_eq!(cause, &ValidationError::ProviderSecretRequired)
+                    }
+                    _ => anyhow::bail!("unexpected provider validation error"),
+                }
             }
         }
+        Ok(())
     }
 
     #[test]

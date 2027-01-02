@@ -340,7 +340,8 @@ mod tests {
     use crate::test_support::SampleVault;
     use crate::{
         AppKey, GenesisMembersRecordsRequest, MemoryVaultStore, PreparedVaultSync,
-        VaultFormatError, VaultKeys, VaultMember, VaultRecordSet, VaultSyncPair, VaultVersionWrite,
+        VaultFormatError, VaultKeys, VaultMember, VaultRecordError, VaultRecordSet, VaultSyncPair,
+        VaultVersionWrite,
     };
 
     #[test]
@@ -391,8 +392,9 @@ mod tests {
         );
         assert!(matches!(
             VaultSyncBlob::try_from(malformed),
-            Err(VaultSyncError::VaultFormat(VaultFormatError::InvalidAuthRecord(detail)))
-                if detail == "invalid vault record"
+            Err(VaultSyncError::VaultFormat(
+                VaultFormatError::InvalidAuthRecord(VaultRecordError::InvalidRecord)
+            ))
         ));
     }
 

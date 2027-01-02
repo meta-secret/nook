@@ -48,14 +48,12 @@ impl Previous {
             Self::Prior { head, .. } => Some(head),
         };
         ManifestChange::build(ManifestAddition {
-            placement: &ManifestPlacement::parse(&address.placement.0)
-                .map_err(|_| S3RequestFailure::MalformedResponse)?,
-            publisher: &ManifestPublisher::parse(&address.publisher.0)
-                .map_err(|_| S3RequestFailure::MalformedResponse)?,
+            placement: &ManifestPlacement::parse(&address.placement.0)?,
+            publisher: &ManifestPublisher::parse(&address.publisher.0)?,
             prior,
             event,
         })
-        .map_err(|_| S3RequestFailure::MalformedResponse)
+        .map_err(Into::into)
     }
 }
 
@@ -74,13 +72,12 @@ impl S3Response {
     pub(super) fn check_pointer(self, marker: &S3HeadMarker) -> Result<Pointer, S3RequestFailure> {
         self.require_success()?;
         S3HeadPayload::Marker.check_chunk(&[], &self.body)?;
-        let wire: Pointer =
-            serde_json::from_slice(&self.body).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        let wire: Pointer = serde_json::from_slice(&self.body)
+            .map_err(|error| S3RequestFailure::Decode(error.into()))?;
         if marker.is_missing()
             || wire.placement != marker.address.placement
             || wire.publisher != marker.address.publisher
-            || self.body
-                != serde_json::to_vec(&wire).map_err(|_| S3RequestFailure::MalformedResponse)?
+            || self.body != serde_json::to_vec(&wire).map_err(S3RequestFailure::Encode)?
         {
             return Err(S3RequestFailure::MalformedResponse);
         }

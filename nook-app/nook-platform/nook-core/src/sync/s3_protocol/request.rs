@@ -14,21 +14,22 @@
 //! header, or error.
 
 use std::iter;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::num::TryFromIntError;
+use std::time::{SystemTime, SystemTimeError, UNIX_EPOCH};
 
 use aws_credential_types::Credentials;
 use aws_sigv4::http_request::{
     self, PayloadChecksumKind, PercentEncodingMode, SignableBody, SignableRequest, SigningSettings,
     UriPathNormalizationMode,
 };
-use aws_sigv4::sign::v4;
+use aws_sigv4::sign::v4::{self, signing_params::BuildError};
 use bytes::Bytes;
 use http::Request;
-use http::header::{AUTHORIZATION, IF_NONE_MATCH};
+use http::header::{AUTHORIZATION, IF_NONE_MATCH, ToStrError};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-use time::OffsetDateTime;
+use time::{OffsetDateTime, error::ComponentRange};
 
-use super::S3EventAddress;
+use super::{S3EventAddress, S3RequestFailure};
 use crate::{EventStorageBytes, S3Connection};
 
 /// RFC 3986 unreserved characters stay literal; every other byte is
@@ -59,6 +60,58 @@ pub enum S3SigningError {
     RequestTimeOutOfRange,
     #[error("S3 request could not be signed")]
     Unsignable,
+}
+
+/// Signing retains the originating operation in Rust. Only the two stable
+/// categories of [`S3SigningError`] cross the browser boundary.
+#[derive(Debug, thiserror::Error)]
+pub enum S3SigningFailure {
+    #[error("{}", S3SigningError::RequestTimeOutOfRange)]
+    BeforeEpoch(#[from] SystemTimeError),
+    #[error("{}", S3SigningError::RequestTimeOutOfRange)]
+    Seconds(#[from] TryFromIntError),
+    #[error("{}", S3SigningError::RequestTimeOutOfRange)]
+    Timestamp(#[from] ComponentRange),
+    #[error("{}", S3SigningError::Unsignable)]
+    Request(#[from] http::Error),
+    #[error("{}", S3SigningError::Unsignable)]
+    Parameters(#[from] BuildError),
+    #[error("{}", S3SigningError::Unsignable)]
+    Header(#[from] ToStrError),
+    #[error("{}", S3SigningError::Unsignable)]
+    CanonicalRequest(#[source] http_request::SigningError),
+    #[error("{}", S3SigningError::Unsignable)]
+    Signature(#[source] http_request::SigningError),
+    #[error("{}", S3SigningError::Unsignable)]
+    MissingAuthorization,
+    #[error("{}", S3SigningError::Unsignable)]
+    WrongScope,
+    #[error("{}", S3SigningError::Unsignable)]
+    MissingValidator,
+    #[error("{}", S3SigningError::Unsignable)]
+    Manifest(#[from] S3RequestFailure),
+    #[error("{}", S3SigningError::Unsignable)]
+    Body(#[source] serde_json::Error),
+}
+
+impl From<&S3SigningFailure> for S3SigningError {
+    fn from(failure: &S3SigningFailure) -> Self {
+        match failure {
+            S3SigningFailure::BeforeEpoch(_)
+            | S3SigningFailure::Seconds(_)
+            | S3SigningFailure::Timestamp(_) => Self::RequestTimeOutOfRange,
+            S3SigningFailure::Request(_)
+            | S3SigningFailure::Parameters(_)
+            | S3SigningFailure::Header(_)
+            | S3SigningFailure::CanonicalRequest(_)
+            | S3SigningFailure::Signature(_)
+            | S3SigningFailure::MissingAuthorization
+            | S3SigningFailure::WrongScope
+            | S3SigningFailure::MissingValidator
+            | S3SigningFailure::Manifest(_)
+            | S3SigningFailure::Body(_) => Self::Unsignable,
+        }
+    }
 }
 
 /// Which page of a listing a request asks for.
@@ -92,7 +145,7 @@ pub struct S3RequestSigner<'a> {
 
 impl S3RequestSigner<'_> {
     /// `GetObject` of one event.
-    pub fn get_object(self, event: S3EventAddress<'_>) -> Result<S3HttpRequest, S3SigningError> {
+    pub fn get_object(self, event: S3EventAddress<'_>) -> Result<S3HttpRequest, S3SigningFailure> {
         self.sign(Request::get(self.object_url(event)).body(Bytes::new()))
     }
 
@@ -101,7 +154,7 @@ impl S3RequestSigner<'_> {
     pub fn put_object_if_absent(
         self,
         upload: S3ObjectUpload<'_>,
-    ) -> Result<S3HttpRequest, S3SigningError> {
+    ) -> Result<S3HttpRequest, S3SigningFailure> {
         self.sign(
             Request::put(self.object_url(upload.event))
                 .header(IF_NONE_MATCH, "*")
@@ -110,13 +163,16 @@ impl S3RequestSigner<'_> {
     }
 
     /// `DeleteObject` of one event.
-    pub fn delete_object(self, event: S3EventAddress<'_>) -> Result<S3HttpRequest, S3SigningError> {
+    pub fn delete_object(
+        self,
+        event: S3EventAddress<'_>,
+    ) -> Result<S3HttpRequest, S3SigningFailure> {
         self.sign(Request::delete(self.object_url(event)).body(Bytes::new()))
     }
 
     /// One page of `ListObjectsV2`, delimited at `/` as a folder lists its
     /// entries.
-    pub fn list_objects(self, listing: &S3ListObjects) -> Result<S3HttpRequest, S3SigningError> {
+    pub fn list_objects(self, listing: &S3ListObjects) -> Result<S3HttpRequest, S3SigningFailure> {
         let connection = self.connection;
         let continuation = match &listing.page {
             S3ListPage::First => String::new(),
@@ -157,16 +213,13 @@ impl S3RequestSigner<'_> {
     pub(super) fn sign(
         self,
         built: http::Result<S3HttpRequest>,
-    ) -> Result<S3HttpRequest, S3SigningError> {
-        let mut request = built.map_err(|_| S3SigningError::Unsignable)?;
+    ) -> Result<S3HttpRequest, S3SigningFailure> {
+        let mut request = built?;
         // The signer writes the instant through `time`, which panics after
         // the year 9999, so an unwritable clock fails here instead.
-        self.time
-            .duration_since(UNIX_EPOCH)
-            .ok()
-            .and_then(|since| i64::try_from(since.as_secs()).ok())
-            .and_then(|seconds| OffsetDateTime::from_unix_timestamp(seconds).ok())
-            .ok_or(S3SigningError::RequestTimeOutOfRange)?;
+        let since = self.time.duration_since(UNIX_EPOCH)?;
+        let seconds = i64::try_from(since.as_secs())?;
+        OffsetDateTime::from_unix_timestamp(seconds)?;
         let identity = Credentials::new(
             self.connection.access_key_id.as_str(),
             self.connection.secret_access_key.expose(),
@@ -185,30 +238,28 @@ impl S3RequestSigner<'_> {
             .name("s3")
             .time(self.time)
             .settings(settings)
-            .build()
-            .map_err(|_| S3SigningError::Unsignable)?
+            .build()?
             .into();
         let headers = request
             .headers()
             .iter()
             .map(|(name, value)| value.to_str().map(|value| (name.as_str(), value)))
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| S3SigningError::Unsignable)?;
+            .collect::<Result<Vec<_>, _>>()?;
         let signable = SignableRequest::new(
             request.method().as_str(),
             request.uri().to_string(),
             headers.into_iter(),
             SignableBody::Bytes(request.body()),
         )
-        .map_err(|_| S3SigningError::Unsignable)?;
+        .map_err(S3SigningFailure::CanonicalRequest)?;
         let (instructions, _signature) = http_request::sign(signable, &params)
-            .map_err(|_| S3SigningError::Unsignable)?
+            .map_err(S3SigningFailure::Signature)?
             .into_parts();
         instructions.apply_to_request_http1x(&mut request);
         // A signature authorizes its exact request until the request time is
         // too old, so diagnostics show it redacted.
         let Some(authorization) = request.headers_mut().get_mut(AUTHORIZATION) else {
-            return Err(S3SigningError::Unsignable);
+            return Err(S3SigningFailure::MissingAuthorization);
         };
         authorization.set_sensitive(true);
         Ok(request)
@@ -217,7 +268,9 @@ impl S3RequestSigner<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use time::error::ComponentRange;
 
     use bytes::Bytes;
     use http::{Method, Request};
@@ -350,10 +403,17 @@ mod tests {
             connection: &connection,
             time: at(253_402_300_800),
         };
+        let Err(failure) = unwritable.get_object(event) else {
+            anyhow::bail!("an unwritable request time was signed");
+        };
         assert_eq!(
-            unwritable.get_object(event).err(),
-            Some(S3SigningError::RequestTimeOutOfRange)
+            S3SigningError::from(&failure),
+            S3SigningError::RequestTimeOutOfRange
         );
+        let Some(source) = failure.source() else {
+            anyhow::bail!("the signer dropped the timestamp error");
+        };
+        assert!(source.is::<ComponentRange>());
         Ok(())
     }
 

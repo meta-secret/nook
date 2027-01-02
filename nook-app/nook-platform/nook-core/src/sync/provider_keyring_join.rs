@@ -17,6 +17,7 @@ use crate::{
     KeyringControlOperation, KeyringControlState, KeyringEvent, KeyringEventInsertStatus,
     KeyringEventSigning, KeyringId, KeyringMemberKeys, ReplicatedKeyringStanding, SigningIdentity,
 };
+use nook_event_log::KeyringControlError;
 use std::collections::BTreeSet;
 
 /// One keyring's log at a provider and the app key asking to join it.
@@ -108,15 +109,11 @@ impl TryFrom<SignedJoin<'_>> for AppliedKeyringWrite {
             }),
             KeyringEventInsertStatus::Pending { .. }
             | KeyringEventInsertStatus::Quarantined { .. }
-            | KeyringEventInsertStatus::Duplicate => {
-                Err(ProviderKeyringJoinRequest::refused(match publisher {
-                    JoinPublisher::Member(_) => "the addition does not apply to the keyring log",
-                    JoinPublisher::Applicant(_) => {
-                        "the join request does not apply to the keyring log"
-                    }
-                })
-                .into())
-            }
+            | KeyringEventInsertStatus::Duplicate => Err(EventError::from(match publisher {
+                JoinPublisher::Member(_) => KeyringControlError::AdditionNotApplied,
+                JoinPublisher::Applicant(_) => KeyringControlError::JoinRequestNotApplied,
+            })
+            .into()),
         }
     }
 }
@@ -193,15 +190,11 @@ struct EligibleApplicant<'a> {
 }
 
 impl ProviderKeyringJoinRequest<'_> {
-    fn refused(reason: &str) -> EventError {
-        EventError::KeyringControlInvalid(reason.to_owned())
-    }
-
     /// Verify the provider's log and sign the request on its heads. A member,
     /// a removed app key, or a log the provider does not hold is refused.
     pub fn plan(self) -> VaultResult<KeyringJoinRequestPlan> {
         if self.events.is_empty() {
-            return Err(Self::refused("the provider holds no control log for this keyring").into());
+            return Err(EventError::from(KeyringControlError::MissingControlLog).into());
         }
         let log = KeyringControlLog::from(self.keyring_id.clone())
             .union_storage_bytes(self.events)
@@ -210,15 +203,15 @@ impl ProviderKeyringJoinRequest<'_> {
         let app_id = &self.member.app_id;
         match ReplicatedKeyringStanding::of(&state, app_id) {
             ReplicatedKeyringStanding::ActiveMember => {
-                Err(Self::refused("this app key is already a member of the keyring").into())
+                Err(EventError::from(KeyringControlError::AlreadyMember).into())
             }
             ReplicatedKeyringStanding::Revoked => {
-                Err(Self::refused("this app key was removed from the keyring").into())
+                Err(EventError::from(KeyringControlError::AppRemoved).into())
             }
             ReplicatedKeyringStanding::PendingJoin => {
                 let request = state
                     .pending_join(app_id)
-                    .ok_or_else(|| Self::refused("the pending join request disappeared"))?;
+                    .ok_or_else(|| EventError::from(KeyringControlError::PendingJoinDisappeared))?;
                 Ok(KeyringJoinRequestPlan::AlreadyPending(PendingKeyringJoin {
                     applicant: app_id.clone(),
                     requested_at: request.requested_at.clone(),
