@@ -423,6 +423,10 @@ pub use nook_event_log::{
     ManifestPublisher,
 };
 pub use nook_event_log::{
+    CloudKitLocation, EventFile, EventLogFolder, EventPath, ExactKeyringSegment,
+    KeyringSegmentError, NamespaceError, StoreSegmentError,
+};
+pub use nook_event_log::{
     EventLogLocation, EventLogNamespaceKind, KEYRING_LOG_DIR, KeyringApprovalRequest,
     KeyringControlInsertion, KeyringControlLog, KeyringControlMember, KeyringControlOperation,
     KeyringControlRejection, KeyringControlState, KeyringControlVault, KeyringEvent,

@@ -13,7 +13,9 @@ use crate::storage::provider_request::{
 use gloo_file::{File, futures};
 use js_sys::{Array, AsyncIterator, Function, JsString, Object, Promise, Reflect};
 use nook_core::{
-    EventId, LocalFolderHandleId, LocalFolderName, LocalFolderProvider, ValidationError,
+    EventFile, EventId, EventLogFolder, EventLogNamespaceKind, ExactKeyringSegment,
+    KeyringSegmentError, LocalFolderHandleId, LocalFolderName, LocalFolderProvider,
+    PlacedNamespace, StoreSegmentError, ValidationError,
 };
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -183,11 +185,6 @@ enum FolderFile {
     Unavailable,
     Opened(Object),
 }
-#[derive(Debug, PartialEq, Eq)]
-enum FolderEventName {
-    Unrelated,
-    Event(EventId),
-}
 impl FolderObject<'_> {
     async fn child_directory(
         &self,
@@ -348,12 +345,12 @@ impl FolderChild {
             Some(Ok(FolderEntryKind::Directory)) if !self.name.is_empty() => {
                 NamedFolderChild::Directory(self.name)
             }
-            Some(Ok(FolderEntryKind::File)) => match FolderEventName::from(self.name.as_str()) {
-                FolderEventName::Event(event_id) => NamedFolderChild::Event(FolderEventEntry {
+            Some(Ok(FolderEntryKind::File)) => match EventFile::from(self.name.as_str()) {
+                EventFile::Event(event_id) => NamedFolderChild::Event(FolderEventEntry {
                     event_id,
                     handle: self.handle,
                 }),
-                FolderEventName::Unrelated => NamedFolderChild::Unrelated,
+                EventFile::Other | EventFile::InvalidDigest(_) => NamedFolderChild::Unrelated,
             },
             None | Some(Err(_) | Ok(FolderEntryKind::Directory)) => NamedFolderChild::Unrelated,
         })
@@ -412,23 +409,34 @@ impl LocalFolderEventName<'_> {
     }
 }
 
-impl From<&str> for FolderEventName {
-    fn from(name: &str) -> Self {
-        let Some(digest) = name.strip_suffix(".yaml") else {
-            return FolderEventName::Unrelated;
-        };
-        match EventId::parse(&format!("sha256u:{digest}")) {
-            Ok(id) => FolderEventName::Event(id),
-            Err(_) => FolderEventName::Unrelated,
-        }
-    }
-}
-
 impl<'a> From<&'a EventId> for LocalFolderEventName<'a> {
     fn from(event_id: &'a EventId) -> Self {
         Self {
             file: event_id.into(),
         }
+    }
+}
+
+struct LocalKeyringFolder {
+    keyring: ExactKeyringSegment,
+    kind: EventLogNamespaceKind,
+}
+
+impl LocalKeyringFolder {
+    fn namespaces(self, names: Vec<String>) -> Vec<PlacedNamespace> {
+        let mut namespaces = Vec::new();
+        for name in names {
+            let child = match EventLogFolder::try_from(name.as_str()) {
+                Ok(child) => child,
+                Err(StoreSegmentError::Invalid(_) | StoreSegmentError::Noncanonical) => continue,
+            };
+            let namespace = self.keyring.clone().place(child);
+            match EventLogNamespaceKind::from(namespace.location()) {
+                kind if kind == self.kind => namespaces.push(namespace),
+                EventLogNamespaceKind::Keyring | EventLogNamespaceKind::Vault => {}
+            }
+        }
+        namespaces
     }
 }
 
@@ -515,13 +523,14 @@ impl OpenedLocalFolder {
             else {
                 continue;
             };
-            for folder in FolderObject::from(&keyring_dir).directory_names().await? {
-                if let Some(namespace) = nook_core::PlacedNamespace::from_folders(&keyring, &folder)
-                    && nook_core::EventLogNamespaceKind::from(namespace.location()) == kind
-                {
-                    placed.push(namespace);
+            let names = FolderObject::from(&keyring_dir).directory_names().await?;
+            let keyring = match ExactKeyringSegment::try_from(keyring.as_str()) {
+                Ok(segment) => segment,
+                Err(KeyringSegmentError::Invalid(_) | KeyringSegmentError::Noncanonical) => {
+                    continue;
                 }
-            }
+            };
+            placed.extend(LocalKeyringFolder { keyring, kind }.namespaces(names));
         }
         placed.sort();
         Ok(placed)
@@ -732,21 +741,14 @@ mod tests {
             serde_json::to_value(LocalFolderEventName::from(&id).file)?,
             filename
         );
-        assert_eq!(
-            FolderEventName::from(filename.as_str()),
-            FolderEventName::Event(id)
+        assert!(
+            matches!(EventFile::from(filename.as_str()), EventFile::Event(actual) if actual == id)
         );
-        for name in [
-            "notes.yaml",
-            "event.json",
-            "../event.yaml",
-            "README",
-            ".yaml",
-        ] {
-            assert!(matches!(
-                FolderEventName::from(name),
-                FolderEventName::Unrelated
-            ));
+        for name in ["notes.yaml", ".yaml"] {
+            assert!(matches!(EventFile::from(name), EventFile::InvalidDigest(_)));
+        }
+        for name in ["event.json", "../event.yaml", "README"] {
+            assert!(matches!(EventFile::from(name), EventFile::Other));
         }
         Ok(())
     }

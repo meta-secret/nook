@@ -12,8 +12,8 @@ use super::diagnostics::{CloudKitQuery, CloudKitRequest, ServerError};
 use crate::storage::provider_request::{InventoryError, ProviderRequestExt, ResponseError};
 use nook_core::{AnswerDefect, ICloudRequest, ICloudViolation, ProtocolViolation, ProviderAnswer};
 use nook_core::{
-    EventId, EventLogLocation, ICloudShareRole, ICloudSharedTarget, PlacedNamespace,
-    ProviderSecretText, VaultPlacement,
+    CloudKitLocation, EventId, EventLogLocation, ICloudShareRole, ICloudSharedTarget,
+    NamespaceError, PlacedNamespace, ProviderSecretText, VaultPlacement,
 };
 use reqwest::{Client, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -328,12 +328,14 @@ impl ZoneIndex {
                 }
                 return Err(NookError::CloudInventoryConflict);
             }
-            let Some(placed) = PlacedNamespace::from_cloudkit_tag(&location) else {
-                return Err(
-                    ICloudRequest::ChangesFetch.violation(ICloudViolation::EventLocationMismatch)
-                );
+            let placed = match CloudKitLocation::try_from(location.as_str()) {
+                Ok(CloudKitLocation::Namespace(namespace)) => namespace,
+                Ok(CloudKitLocation::Unrelated | CloudKitLocation::MissingKeyring)
+                | Err(NamespaceError::Keyring(_) | NamespaceError::Store(_)) => {
+                    return Err(ICloudRequest::ChangesFetch
+                        .violation(ICloudViolation::EventLocationMismatch));
+                }
             };
-
             let id = match record.event_id() {
                 EventIdentity::Declared(id) | EventIdentity::Padded(id) => id,
                 EventIdentity::Missing => {

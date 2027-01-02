@@ -11,7 +11,8 @@ use crate::storage::remote_event::ConfirmedHistory;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nook_core::VaultOperation;
 use nook_core::{
-    Base64EventDocument, EventId, EventStorageBytes, GitBlobChecksum, GitHubObject, VaultPlacement,
+    Base64EventDocument, EventId, EventLogLocation, EventStorageBytes, GitBlobChecksum,
+    GitHubObject, VaultPlacement,
 };
 use nook_core::{GitHubRequest as Operation, ProtocolViolation};
 use reqwest::{Method, StatusCode, Url};
@@ -417,12 +418,11 @@ impl GitHubEventStore<'_> {
         let mut seen = BTreeSet::new();
         for event in request.events {
             let id = event.event_id();
-            let path = self.placed.event_path(id);
-            if event.location() != self.placed.location()
-                || !seen.insert(id)
-                || self.placed.event_id_from_path(&path).as_ref() != Some(id)
-            {
-                return Err(NookError::CloudInventoryConflict);
+            match event.location() {
+                location if location == self.placed.location() && seen.insert(id) => {}
+                EventLogLocation::Vault(_) | EventLogLocation::Keyring(_) => {
+                    return Err(NookError::CloudInventoryConflict);
+                }
             }
             if let Some(sha) = inventory.blobs.get(id) {
                 if event
@@ -434,7 +434,9 @@ impl GitHubEventStore<'_> {
                 }
             } else {
                 additions.push(Addition {
-                    path,
+                    // The checked write already binds this ID to its body
+                    // and location. Only render it at publication.
+                    path: self.placed.event_path(id),
                     contents: event.storage().into(),
                     boundary: event.into(),
                 });
