@@ -444,7 +444,7 @@ mod tests {
                     assert!(
                         rejection
                             .source()
-                            .is_some_and(|source| source.is::<InvalidBuildCommit>())
+                            .is_some_and(<dyn Error>::is::<InvalidBuildCommit>)
                     );
                 }
                 Self::VersionMismatch => assert!(matches!(rejection, Self::VersionMismatch)),
