@@ -6,7 +6,10 @@ use tsify::Tsify;
 
 use super::NookFailure;
 use super::report::{FailureMessage, MessageKey};
-use crate::{PasskeyAuthenticatorError, PasswordManagerImportError, ProtonPassImportError};
+use crate::{
+    PasskeyAuthenticatorError, PasswordManagerImportError, PasswordManagerImportFailure,
+    ProtonPassImportError,
+};
 
 /// Why an operation was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Tsify)]
@@ -108,6 +111,14 @@ impl From<PasswordManagerImportError> for PasswordImportKey {
     }
 }
 
+impl From<&PasswordManagerImportFailure> for NookFailure {
+    fn from(error: &PasswordManagerImportFailure) -> Self {
+        Self::Refusal(Refusal::PasswordImport(PasswordManagerImportError::from(
+            error,
+        )))
+    }
+}
+
 impl From<&PasswordManagerImportError> for NookFailure {
     fn from(error: &PasswordManagerImportError) -> Self {
         Self::Refusal(Refusal::PasswordImport(*error))
@@ -138,20 +149,6 @@ impl From<ProtonPassImportRefusal> for PasswordImportKey {
             ProtonPassImportRefusal::MissingDataFile
             | ProtonPassImportRefusal::InvalidExport
             | ProtonPassImportRefusal::InvalidData => Self::InvalidExport,
-        }
-    }
-}
-
-impl From<&ProtonPassImportError> for ProtonPassImportRefusal {
-    fn from(error: &ProtonPassImportError) -> Self {
-        match error {
-            ProtonPassImportError::ExportTooLarge => Self::ExportTooLarge,
-            ProtonPassImportError::EncryptedExport => Self::EncryptedExport,
-            ProtonPassImportError::InvalidPassword => Self::InvalidPassword,
-            ProtonPassImportError::UnsupportedEncryption => Self::UnsupportedEncryption,
-            ProtonPassImportError::MissingDataFile => Self::MissingDataFile,
-            ProtonPassImportError::InvalidExport(_) => Self::InvalidExport,
-            ProtonPassImportError::InvalidData => Self::InvalidData,
         }
     }
 }
@@ -222,15 +219,19 @@ pub enum PasskeyRefusal {
 impl From<&PasskeyAuthenticatorError> for PasskeyRefusal {
     fn from(error: &PasskeyAuthenticatorError) -> Self {
         match error {
-            PasskeyAuthenticatorError::InvalidRequest(_) => Self::InvalidRequest,
+            PasskeyAuthenticatorError::InvalidRequest(_)
+            | PasskeyAuthenticatorError::RequestEncoding { .. }
+            | PasskeyAuthenticatorError::Origin(_)
+            | PasskeyAuthenticatorError::CredentialLength(_) => Self::InvalidRequest,
             PasskeyAuthenticatorError::RpOriginMismatch => Self::RpOriginMismatch,
             PasskeyAuthenticatorError::UnsupportedAlgorithm => Self::UnsupportedAlgorithm,
             PasskeyAuthenticatorError::CredentialNotFound => Self::CredentialNotFound,
             PasskeyAuthenticatorError::AmbiguousCredential => Self::AmbiguousCredential,
-            PasskeyAuthenticatorError::InvalidKeyMaterial => Self::InvalidKeyMaterial,
+            PasskeyAuthenticatorError::InvalidKeyMaterial(_)
+            | PasskeyAuthenticatorError::Credential(_) => Self::InvalidKeyMaterial,
             PasskeyAuthenticatorError::SignatureCounterExhausted => Self::SignatureCounterExhausted,
-            PasskeyAuthenticatorError::RandomnessUnavailable => Self::RandomnessUnavailable,
-            PasskeyAuthenticatorError::Serialization => Self::Serialization,
+            PasskeyAuthenticatorError::RandomnessUnavailable(_) => Self::RandomnessUnavailable,
+            PasskeyAuthenticatorError::Serialization(_) => Self::Serialization,
         }
     }
 }
@@ -246,6 +247,9 @@ mod tests {
     use strum::IntoEnumIterator;
 
     use super::*;
+    use crate::proton_pass_import::ProtonPassExportError;
+    use crate::secrets::import_support::archive::{ArchiveError, ZipFailure};
+    use crate::{JsonFailure, JsonInputError};
 
     #[test]
     fn import_refusals_show_their_safe_message() {
@@ -303,11 +307,15 @@ mod tests {
                 keys::PasswordImportKey::InvalidExport,
             ),
             (
-                NookFailure::from(&Proton::InvalidExport("archive/path.json".to_owned())),
+                NookFailure::from(&Proton::InvalidExport(
+                    ProtonPassExportError::AmbiguousDataFiles,
+                )),
                 keys::PasswordImportKey::InvalidExport,
             ),
             (
-                NookFailure::from(&Proton::InvalidData),
+                NookFailure::from(&Proton::InvalidData(JsonInputError::Rejected(
+                    JsonFailure::Data,
+                ))),
                 keys::PasswordImportKey::InvalidExport,
             ),
         ] {
@@ -317,9 +325,11 @@ mod tests {
     }
 
     #[test]
-    fn a_proton_parser_message_never_reaches_the_failure() -> anyhow::Result<()> {
+    fn a_proton_export_refusal_omits_the_internal_reason() -> anyhow::Result<()> {
         let failure = NookFailure::from(&ProtonPassImportError::InvalidExport(
-            "secret/path/in/archive.json".to_owned(),
+            ProtonPassExportError::InvalidContents(ArchiveError::Invalid(
+                ZipFailure::InvalidArchive,
+            )),
         ));
         assert_eq!(
             serde_json::to_value(&failure)?,
@@ -333,11 +343,35 @@ mod tests {
 
     #[test]
     fn every_authenticator_error_keeps_its_passkey_refusal() {
+        use crate::secrets::passkey_authenticator::{PasskeyKeyError, PasskeySerializationError};
+        use crate::{SecretPayloadError, VaultYamlError};
         use PasskeyAuthenticatorError as Authenticator;
         use PasskeyRefusal as Refused;
+        use coset::CoseError;
+        use getrandom::Error as RandomError;
+        use nook_event_log::Base64EncodingError;
+        use url::ParseError;
+        let Err(overflow) = u16::try_from(usize::MAX) else {
+            panic!("expected a credential length overflow");
+        };
         for (error, refusal) in [
             (
                 Authenticator::InvalidRequest(crate::PasskeyRequestField::RelyingPartyPublicSuffix),
+                Refused::InvalidRequest,
+            ),
+            (
+                Authenticator::RequestEncoding {
+                    field: crate::PasskeyRequestField::Challenge,
+                    source: Base64EncodingError::InvalidCharacter,
+                },
+                Refused::InvalidRequest,
+            ),
+            (
+                Authenticator::Origin(ParseError::EmptyHost),
+                Refused::InvalidRequest,
+            ),
+            (
+                Authenticator::CredentialLength(overflow),
                 Refused::InvalidRequest,
             ),
             (Authenticator::RpOriginMismatch, Refused::RpOriginMismatch),
@@ -354,7 +388,13 @@ mod tests {
                 Refused::AmbiguousCredential,
             ),
             (
-                Authenticator::InvalidKeyMaterial,
+                Authenticator::InvalidKeyMaterial(PasskeyKeyError::Mismatch),
+                Refused::InvalidKeyMaterial,
+            ),
+            (
+                Authenticator::Credential(SecretPayloadError::InvalidPasskeyYaml(
+                    VaultYamlError::Malformed,
+                )),
                 Refused::InvalidKeyMaterial,
             ),
             (
@@ -362,10 +402,15 @@ mod tests {
                 Refused::SignatureCounterExhausted,
             ),
             (
-                Authenticator::RandomnessUnavailable,
+                Authenticator::RandomnessUnavailable(RandomError::UNSUPPORTED),
                 Refused::RandomnessUnavailable,
             ),
-            (Authenticator::Serialization, Refused::Serialization),
+            (
+                Authenticator::Serialization(PasskeySerializationError::PublicKey(
+                    CoseError::EncodeFailed,
+                )),
+                Refused::Serialization,
+            ),
         ] {
             assert_eq!(
                 NookFailure::from(&error),

@@ -11,7 +11,8 @@ use crate::auth::enrollment::{
 };
 use crate::wire::EnrollmentEncryption;
 use crate::{
-    DriveEnrollmentHint, EnrollmentError, EnrollmentKeyDerivationIterations, EnrollmentResult,
+    DriveEnrollmentHint, EnrollmentError, EnrollmentKeyDerivationIterations, EnrollmentRandomError,
+    EnrollmentResult,
 };
 use aes_gcm::aead::array::Array;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -196,14 +197,13 @@ impl CheckedEnrollmentIssuance<'_> {
     pub fn issue(self) -> EnrollmentResult<String> {
         let mut salt = [0u8; SALT_LEN];
         let mut iv = [0u8; IV_LEN];
-        getrandom::fill(&mut salt).map_err(|e| EnrollmentError::RandomBytes(e.to_string()))?;
-        getrandom::fill(&mut iv).map_err(|e| EnrollmentError::RandomBytes(e.to_string()))?;
+        getrandom::fill(&mut salt).map_err(EnrollmentRandomError::Bytes)?;
+        getrandom::fill(&mut iv).map_err(EnrollmentRandomError::Bytes)?;
 
-        let cipher =
-            EnrollmentKeyDerivationIterations::CURRENT.cipher(EnrollmentKeyDerivation {
-                password: self.password,
-                salt: &salt,
-            })?;
+        let cipher = EnrollmentKeyDerivationIterations::CURRENT.cipher(EnrollmentKeyDerivation {
+            password: self.password,
+            salt: &salt,
+        });
         let ciphertext = self.transfer.encrypt(EnrollmentEncryption {
             cipher: &cipher,
             nonce: &Array(iv),
@@ -218,7 +218,8 @@ impl CheckedEnrollmentIssuance<'_> {
             iv: Engine::encode(&URL_SAFE_NO_PAD, iv.as_slice()),
             ct: Engine::encode(&URL_SAFE_NO_PAD, ciphertext.as_slice()),
         };
-        let encoded = serde_json::to_vec(&envelope).map_err(EnrollmentError::Serialize)?;
+        let encoded = serde_json::to_vec(&envelope)
+            .map_err(|error| EnrollmentError::Serialize(error.into()))?;
         Ok(Engine::encode(&URL_SAFE_NO_PAD, encoded.as_slice()))
     }
 }
@@ -226,17 +227,18 @@ impl CheckedEnrollmentIssuance<'_> {
 #[cfg(test)]
 mod tests {
     use super::{CheckedEnrollmentIssuance, EnrollmentIssuance};
-    use crate::EnrollmentError;
     use crate::auth::enrollment::{
         CheckedEnrollmentEnvelope, EnrollmentEntryLabel, EnrollmentInvite, EnrollmentIssueInput,
         EnrollmentKeyringTarget, EnrollmentProvider, EnrollmentProviders, GithubEnrollmentToken,
         OAuthAccountIdentity, OAuthFileEnrollment, PersonalEnrollmentProvider,
         S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, SharedEnrollmentProvider,
     };
+    use crate::{EnrollmentError, EnrollmentField};
     use crate::{IsoTimestamp, ProviderSecretText, S3KeyPrefix, SymmetricKey};
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use ed25519_dalek::SigningKey;
     use serde_json::json;
+    use std::error::Error;
     impl EnrollmentIssueInput {
         const TEST_SECRETS_KEY: &str =
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -272,9 +274,7 @@ mod tests {
     impl EnrollmentIssuance<'_> {
         fn expect_rejection(self, expected: &EnrollmentError) -> anyhow::Result<()> {
             match self.check() {
-                Err(actual) => {
-                    assert_eq!(actual.to_string(), expected.to_string());
-                }
+                Err(actual) => actual.assert_rejection(expected),
                 Ok(_) => anyhow::bail!("expected issuance rejection"),
             }
             Ok(())
@@ -322,7 +322,7 @@ mod tests {
             entry_label: "",
         }
         .expect_rejection(&EnrollmentError::MissingField {
-            field: "identity_label",
+            field: EnrollmentField::IdentityLabel,
         })?;
         Ok(())
     }
@@ -543,7 +543,7 @@ mod tests {
         let Err(err) = CheckedEnrollmentEnvelope::parse(&malformed) else {
             anyhow::bail!("malformed code passed structural admission");
         };
-        assert!(matches!(err, EnrollmentError::InvalidCode));
+        assert!(matches!(err, EnrollmentError::InvalidCode(_)));
         assert_eq!(err.to_string(), "Invalid enrollment code.");
         Ok(())
     }
@@ -612,7 +612,16 @@ mod tests {
         let Err(error) = CheckedEnrollmentEnvelope::parse(&code)?.decrypt("wrong-pass") else {
             anyhow::bail!("wrong password decrypted an enrollment code");
         };
-        assert!(matches!(error, EnrollmentError::WrongPassword));
+        assert!(matches!(
+            error,
+            EnrollmentError::WrongPassword(crate::EnrollmentDecryptionError::Decrypt(_))
+        ));
+        assert!(
+            error
+                .source()
+                .and_then(Error::source)
+                .is_some_and(<dyn Error>::is::<aes_gcm::Error>)
+        );
         assert_eq!(
             error.to_string(),
             "This passphrase does not decrypt this enrollment code."
@@ -636,7 +645,7 @@ mod tests {
             }
             .check(),
             Err(EnrollmentError::MissingField {
-                field: "invite_vaults"
+                field: EnrollmentField::InviteVaults
             })
         ));
         Ok(())

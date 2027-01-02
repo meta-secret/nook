@@ -1,7 +1,7 @@
 //! Keep a provisional applicant independent of any new keyring the user
 //! creates. Record only verified outcomes, never infer denial from absence.
 
-use super::{KeyringDbWriteKeyringDirectory, MembershipTransaction};
+use super::{KeyringDbWriteKeyringDirectory, KeyringOperationError, MembershipTransaction};
 use crate::{NookDatabase, NookError};
 use nook_auth2::{Keyring, LocalKeyringState};
 use nook_core::{
@@ -59,7 +59,9 @@ impl<'a> JoinReservation<'a> {
         else {
             return Err(changed());
         };
-        let mut applicant = slot.applicant(app_id).map_err(|_| changed())?;
+        let mut applicant = slot
+            .applicant(app_id)
+            .map_err(KeyringOperationError::Applicant)?;
         if !NookDatabase::read_keyring_index(&tx.events, &current.keyring_id)
             .await?
             .is_empty()

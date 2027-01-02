@@ -7,6 +7,7 @@
 //! read from a sync provider, so it works before the keyring has one.
 
 use crate::TypedOutput;
+use crate::manager::ManagerError;
 use nook_core::{
     AppId, DevicePublicKey, DeviceSigningPublicKey, KeyringMemberAdd, KeyringMemberKeys,
     MemberLabel,
@@ -84,9 +85,8 @@ impl NookVaultManager {
             .storage_bytes()?
             .into_iter()
             .map(|(_, bytes)| {
-                String::from_utf8(Vec::from(bytes)).map_err(|_| {
-                    NookError::Precondition(nook_core::EnginePrecondition::KeyringEventInvalid)
-                })
+                String::from_utf8(Vec::from(bytes))
+                    .map_err(|error| NookError::from(ManagerError::KeyringUtf8(error.utf8_error())))
             })
             .collect::<Result<Vec<_>, NookError>>()?;
         let export = NookKeyringLogExport {
@@ -116,7 +116,7 @@ mod browser_tests {
     impl ExtensionKeys {
         fn generate() -> anyhow::Result<Self> {
             Ok(Self {
-                app: AppKey::generate()?,
+                app: AppKey::generate(),
                 signer: SigningIdentity::generate()?.0,
             })
         }
@@ -172,7 +172,7 @@ mod browser_tests {
         WasmFixture::js(manager.protect_passkey_fixture().await)?;
         WasmFixture::js(manager.ensure_keyring_control_log().await)?;
         let extension = ExtensionKeys::generate()?;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
 
         let refused = manager
             .add_keyring_member(

@@ -3,6 +3,7 @@
 use super::NookVaultManager;
 use crate::NookError;
 use crate::TypedInput;
+use crate::manager::ManagerError;
 use crate::types::{NookFocusedLoginFillCredential, NookFocusedLoginFillRequest};
 use crate::types::{NookLoginAccount, NookLoginFillCredential};
 use nook_core::{LoginHostMatch, LoginWebsiteHost, SecretId, SecretValue};
@@ -31,16 +32,8 @@ impl NookVaultManager {
         }
         .reveal()
         .map(NookFocusedLoginFillCredential::from)
-        .map_err(|error| {
-            NookError::Precondition(match error {
-                nook_core::FocusedLoginFillError::NotLogin => {
-                    nook_core::EnginePrecondition::LoginExpected
-                }
-                nook_core::FocusedLoginFillError::OriginMismatch => {
-                    nook_core::EnginePrecondition::LoginOriginMismatch
-                }
-            })
-        })
+        .map_err(|source| ManagerError::FocusedLogin { source })
+        .map_err(NookError::from)
     }
 
     fn ensure_login_fill_extension_capability(&self) -> Result<(), NookError> {

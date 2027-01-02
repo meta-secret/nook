@@ -1,5 +1,6 @@
 //! Requests and outcomes for owned local event-store transitions.
 use super::{LocalEventBytes, LocalEventStore};
+use crate::EventStorageError;
 use crate::SignedVaultEvent;
 use crate::graph::{
     EventGraphInsertion, SelectedVaultEvent, VerifiedGraphInsert, VerifiedVaultEvent,
@@ -7,6 +8,7 @@ use crate::graph::{
 use crate::{
     EventError, EventId, EventInsertStatus, EventResult, EventStorageBytes, StoreId, VaultEvent,
 };
+use std::fmt;
 
 pub struct LocalEventWrite {
     pub event_id: EventId,
@@ -42,12 +44,20 @@ pub struct LocalOutboxRemoved {
     pub store: LocalEventStore,
     pub removal: LocalOutboxRemovalResult,
 }
-#[derive(Debug, thiserror::Error)]
+#[derive(thiserror::Error)]
 #[error("{cause}")]
 pub struct LocalEventStoreRejection {
     pub store: LocalEventStore,
     #[source]
     pub cause: EventError,
+}
+impl fmt::Debug for LocalEventStoreRejection {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("LocalEventStoreRejection")
+            .field("cause", &self.cause)
+            .finish_non_exhaustive()
+    }
 }
 impl From<LocalEventStoreRejection> for EventError {
     fn from(rejected: LocalEventStoreRejection) -> Self {
@@ -73,9 +83,7 @@ impl TryFrom<StoredEvent<'_>> for VerifiedVaultEvent {
         let verified = Self::try_from(row.request)?;
         match verified.id() {
             signed if signed == &row.id => Ok(verified),
-            _ => Err(EventError::ParseStoredEvent(
-                "stored event address mismatch".to_owned(),
-            )),
+            _ => Err(EventStorageError::AddressMismatch.into()),
         }
     }
 }

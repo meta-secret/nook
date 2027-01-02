@@ -125,7 +125,7 @@ impl NookVaultManager {
         &mut self,
         join_device_id: String,
     ) -> Result<(), crate::NookRejection> {
-        let records = self.stored_records_snapshot();
+        let records = self.stored_records_snapshot()?;
         let join_device = AppId::parse(&join_device_id)?;
         if !records.iter().any(|record| {
             nook_core::JoinRequest::parse_json(record.value.as_str())
@@ -147,6 +147,7 @@ impl NookVaultManager {
 mod browser_tests {
     use super::*;
     use crate::NookDatabase;
+    use crate::test_fixtures::FixtureFailure;
     use crate::test_fixtures::WasmFixture;
     use nook_core::{AppKey, EventId, JoinRequest, SigningIdentity};
     use wasm_bindgen_test::*;
@@ -288,14 +289,14 @@ mod browser_tests {
         manager
             .create_join_request("2026-09-07T00:00:00Z".to_owned())
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         let pending = WasmFixture::js(manager.list_pending_joins())?;
         assert_eq!(pending.len(), 1);
         let owner_join_device = pending[0].device_id();
         manager
             .deny_join_request(owner_join_device)
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         assert!(WasmFixture::js(manager.list_pending_joins())?.is_empty());
 
         let joiner = manager.signed_applicant().await?;
@@ -304,7 +305,7 @@ mod browser_tests {
         manager
             .approve_join_request(joiner.device.id.clone())
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         assert!(WasmFixture::js(manager.list_pending_joins())?.is_empty());
         let members = WasmFixture::js(manager.list_vault_members())?;
         assert_eq!(members.len(), 2);
@@ -316,7 +317,7 @@ mod browser_tests {
         manager
             .rename_vault_member(owner_auth_id.clone(), "Work laptop".to_owned())
             .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         let renamed = WasmFixture::js(manager.list_vault_members())?
             .into_iter()
             .find(|member| member.auth_id() == owner_auth_id)
@@ -337,7 +338,7 @@ mod browser_tests {
             .map(|member| member.auth_id())
             .ok_or_else(|| anyhow::anyhow!("genesis owner is missing from roster"))?;
         let owner_signing_key = WasmFixture::js(manager.device_signing_public_key_js().await)?;
-        let joiner = nook_core::AppKey::generate()?;
+        let joiner = nook_core::AppKey::generate();
         WasmFixture::js(
             manager
                 .approve_extension_device(
@@ -437,7 +438,7 @@ mod browser_tests {
         let mut owner = NookVaultManager::approval_fixture().await?;
         let mut other = owner.other_approval_tab().await?;
         let before = owner.vault.meta.clone();
-        let candidate = AppKey::generate()?;
+        let candidate = AppKey::generate();
         let extension = |signer: &SigningIdentity| JoinApproval::Extension {
             join: JoinRequest {
                 device_id: candidate.app_id().clone(),
@@ -493,7 +494,7 @@ mod browser_tests {
     -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         manager.device.id = identity.app_id().to_string();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
 
@@ -505,7 +506,7 @@ mod browser_tests {
                 ready_participants: 0.into(),
             },
         );
-        let candidate = nook_core::AppKey::generate()?;
+        let candidate = nook_core::AppKey::generate();
         let (candidate_signer, _) = nook_core::SigningIdentity::generate()?;
         let request = nook_core::JoinRequestIssuance::with_signing_key(
             &candidate,

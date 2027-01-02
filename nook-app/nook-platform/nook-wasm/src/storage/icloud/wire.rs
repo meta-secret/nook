@@ -2,8 +2,8 @@
 use super::diagnostics::{CloudKitRequest, ServerError};
 use crate::NookError;
 use nook_core::{
-    AnswerDefect, EventId, EventStorageText, ICloudRequest, ICloudSharedTarget, ICloudViolation,
-    ProtocolViolation, ProviderFailureCause,
+    AnswerDefect, EventError, EventId, EventStorageText, ICloudRequest, ICloudSharedTarget,
+    ICloudViolation, ProtocolViolation, ProviderFailureCause,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -25,6 +25,24 @@ impl TryFrom<String> for RecordKind {
     fn try_from(value: String) -> Result<Self, Self::Error> {
         value.parse()
     }
+}
+
+/// The event record's published keys, also used for changes and queries.
+#[derive(Clone, Copy, Debug, Deserialize, Hash, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum EventField {
+    Location,
+    EventId,
+    Content,
+}
+
+/// `CloudKit` can return additional fields. Keep their distinct names and
+/// validate their values just like those of the requested fields.
+#[derive(Deserialize, Hash, PartialEq, Eq)]
+#[serde(untagged)]
+pub(super) enum ReturnedField {
+    Event(EventField),
+    Extension(String),
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -76,9 +94,20 @@ pub(super) struct ICloudQuery {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ICloudFilter {
-    pub(super) comparator: Comparator,
-    pub(super) field_name: &'static str,
-    pub(super) field_value: ICloudTextField,
+    comparator: Comparator,
+    field_name: EventField,
+    field_value: ICloudTextField,
+}
+
+impl Comparator {
+    /// Only the namespace tag is queryable on an event record.
+    pub(super) fn on_location(self, location: String) -> ICloudFilter {
+        ICloudFilter {
+            comparator: self,
+            field_name: EventField::Location,
+            field_value: ICloudTextField { value: location },
+        }
+    }
 }
 /// Force-delete records by name, one request per page of records.
 #[derive(Serialize)]
@@ -193,13 +222,13 @@ pub(super) struct ICloudFieldValue {
 }
 /// Boundary conversion: `CloudKit`'s optional record `fields`, read here as declared or undisclosed.
 #[derive(Deserialize)]
-#[serde(from = "Option<HashMap<String, ICloudFieldValue>>")]
+#[serde(from = "Option<HashMap<ReturnedField, ICloudFieldValue>>")]
 pub(super) enum RecordFields {
-    Declared(HashMap<String, ICloudFieldValue>),
+    Declared(HashMap<ReturnedField, ICloudFieldValue>),
     Undisclosed,
 }
-impl From<Option<HashMap<String, ICloudFieldValue>>> for RecordFields {
-    fn from(fields: Option<HashMap<String, ICloudFieldValue>>) -> Self {
+impl From<Option<HashMap<ReturnedField, ICloudFieldValue>>> for RecordFields {
+    fn from(fields: Option<HashMap<ReturnedField, ICloudFieldValue>>) -> Self {
         match fields {
             Some(fields) => Self::Declared(fields),
             None => Self::Undisclosed,
@@ -322,10 +351,10 @@ pub(super) enum RecordLookup {
     Missing,
     Loaded(ICloudRecord),
 }
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(super) enum EventIdentity {
     Missing,
-    Invalid,
+    Invalid(EventError),
     Declared(EventId),
     /// Listings and change feeds accept the parsed ID. An addressed read
     /// or write acknowledgement requires the original canonical spelling.
@@ -340,28 +369,28 @@ impl From<FieldText> for EventIdentity {
         match EventId::parse(&raw) {
             Ok(id) if raw.trim() == raw => Self::Declared(id),
             Ok(id) => Self::Padded(id),
-            Err(_) => Self::Invalid,
+            Err(source) => Self::Invalid(source),
         }
     }
 }
 
 impl ICloudRecord {
     pub(super) fn content(&self) -> FieldText {
-        self.field(super::ICLOUD_CONTENT_FIELD)
+        self.field(EventField::Content)
     }
-    pub(super) fn field(&self, name: &str) -> FieldText {
+    fn field(&self, name: EventField) -> FieldText {
         match &self.fields {
             RecordFields::Undisclosed => FieldText::Unset,
-            RecordFields::Declared(fields) => match fields.get(name) {
+            RecordFields::Declared(fields) => match fields.get(&ReturnedField::Event(name)) {
                 Some(field) => FieldText::Text(field.value.clone()),
                 None => FieldText::Unset,
             },
         }
     }
     pub(super) fn event_id(&self) -> EventIdentity {
-        self.field(super::ICLOUD_EVENT_ID_FIELD).into()
+        self.field(EventField::EventId).into()
     }
     pub(super) fn location(&self) -> FieldText {
-        self.field(super::ICLOUD_LOCATION_FIELD)
+        self.field(EventField::Location)
     }
 }

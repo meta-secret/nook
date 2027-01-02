@@ -1,6 +1,7 @@
 //! Upgrade the Simple app's local storage layout without mutating signed events,
 //! wrapped keys or existing browser vault rows. The v3.0.1 build reads its native layout.
 use super::{GenerationConnection, NookDatabase};
+use crate::storage::{StorageError, error::StoreOperation};
 use crate::{ConfiguredVaultApplication, NookError, SimpleVaultMigrationStatus};
 use js_sys::{Array, JsString, Object, Uint8Array};
 use nook_app_common::{Current, ObjectVersion, Versioned};
@@ -120,8 +121,8 @@ impl SimpleGeneration {
         NookError::IndexedDb("Vault generation could not be verified".into())
     }
 
-    fn database_error(_: rexie::Error) -> NookError {
-        NookError::IndexedDb("Vault generation storage operation failed".into())
+    fn database_error(source: rexie::Error) -> NookError {
+        StoreOperation::GenerationStorage.failed(source)
     }
 
     fn require_simple() -> Result<(), NookError> {
@@ -277,7 +278,7 @@ impl SimpleGeneration {
         for name in PRODUCT_STORES {
             let kind = name
                 .parse::<VaultGenerationStore>()
-                .map_err(|_| Self::failure())?;
+                .map_err(StorageError::GenerationStore)?;
             let records = transaction.store(name).map_err(Self::database_error)?;
             let keys = records
                 .get_all_keys(None, None)
@@ -291,7 +292,8 @@ impl SimpleGeneration {
             let rows = Self::decode_rows(keys, &values.into_iter().collect())?;
             stores.insert(kind, rows);
         }
-        VaultGenerationImage::try_from(stores).map_err(|_| Self::failure())
+        VaultGenerationImage::try_from(stores)
+            .map_err(|source| NookError::Storage(StorageError::Migration(source)))
     }
 
     fn decode_rows(
@@ -312,7 +314,9 @@ impl SimpleGeneration {
                 let strings = list
                     .iter()
                     .map(|item| {
-                        let string = item.dyn_into::<JsString>().map_err(|_| Self::failure())?;
+                        let string = item
+                            .dyn_into::<JsString>()
+                            .map_err(|_value| StorageError::GenerationListItem)?;
                         Self::text(&string)
                     })
                     .collect::<Result<Vec<_>, _>>()?;
@@ -363,7 +367,7 @@ impl SimpleGeneration {
         for name in PRODUCT_STORES {
             let kind = name
                 .parse::<VaultGenerationStore>()
-                .map_err(|_| Self::failure())?;
+                .map_err(StorageError::GenerationStore)?;
             let store = tx.store(name).map_err(Self::database_error)?;
             store.clear().await.map_err(Self::database_error)?;
             for (key, row) in image.rows(kind) {
@@ -397,8 +401,7 @@ impl SimpleGeneration {
 
     async fn finish_write(tx: Transaction, result: Result<(), NookError>) -> Result<(), NookError> {
         if let Err(error) = result {
-            tx.abort().await.map_err(Self::database_error)?;
-            return Err(error);
+            return Err(error.abort_transaction(tx).await);
         }
         Self::finish(tx).await
     }
@@ -500,18 +503,13 @@ impl SimpleGeneration {
     ) -> Result<(), NookError> {
         // Explicit erase must also work when a stored layout is too old or
         // damaged to open. Attempt every known name, including staged copies.
-        let mut failed = false;
+        let mut errors = Vec::new();
         for name in names {
-            if name.delete().await.is_err() {
-                failed = true;
+            if let Err(source) = name.delete().await {
+                errors.push(source.into());
             }
         }
-        if failed {
-            return Err(NookError::IndexedDb(
-                "Could not erase every vault generation".into(),
-            ));
-        }
-        Ok(())
+        StorageError::erased(errors)
     }
 }
 

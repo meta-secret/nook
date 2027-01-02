@@ -82,7 +82,7 @@ impl PasskeyAssertionRequest {
         }
         let next_count = credential
             .check()
-            .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?
+            .map_err(|rejection| rejection.error)?
             .next_count()?;
 
         Ok(CheckedPasskeyAssertion {
@@ -175,7 +175,7 @@ mod tests {
     impl AssertionRejection {
         fn check(self) -> anyhow::Result<()> {
             match self.request.prepare(&[]) {
-                Err(error) => assert_eq!(error, self.expected),
+                Err(error) => error.assert_admission_error(&self.expected),
                 Ok(_) => anyhow::bail!("invalid assertion reached signing state"),
             }
             Ok(())
@@ -199,7 +199,7 @@ mod tests {
         ] {
             request.user_verification = preference
                 .for_device_passphrase()
-                .map_err(|_| anyhow::anyhow!("optional verification refused"))?;
+                .map_err(|refusal| anyhow::anyhow!("optional verification refused: {refusal:?}"))?;
             let assertion = request.prepare(slice::from_ref(&credential))?.sign()?;
             let data = Engine::decode(&URL_SAFE_NO_PAD, assertion.authenticator_data)?;
             assert_eq!(data.get(32), Some(&0x19));
@@ -352,26 +352,27 @@ mod tests {
             }],
             user_verification: PasskeyUserVerification::Required,
         };
-        assert_eq!(
+        assert!(matches!(
             assertion_request
                 .prepare(slice::from_ref(&credential))
                 .and_then(CheckedPasskeyAssertion::sign),
-            Err(PasskeyAuthenticatorError::InvalidRequest(
-                PasskeyRequestField::AllowedCredentialId
-            ))
-        );
+            Err(PasskeyAuthenticatorError::RequestEncoding {
+                field: PasskeyRequestField::AllowedCredentialId,
+                ..
+            })
+        ));
 
         let mut exhausted = credential;
         exhausted.signature_count = u32::MAX.into();
         assertion_request.allow_credentials = vec![PasskeyCredentialDescriptor {
             id: exhausted.credential_id.clone(),
         }];
-        assert_eq!(
+        assert!(matches!(
             assertion_request
                 .prepare(&[exhausted])
                 .and_then(CheckedPasskeyAssertion::sign),
             Err(PasskeyAuthenticatorError::SignatureCounterExhausted)
-        );
+        ));
         Ok(())
     }
 

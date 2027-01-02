@@ -247,10 +247,7 @@ impl NookVaultManager {
                     Self::apply_keyring_state_locally(&app_key, &state).await?;
                 }
                 _ => {
-                    return Err(NookError::from(MultiDeviceError::KeyringAlreadyInUse {
-                        keyring_id,
-                    })
-                    .into());
+                    return Err(MultiDeviceError::KeyringAlreadyInUse.into());
                 }
             }
         }

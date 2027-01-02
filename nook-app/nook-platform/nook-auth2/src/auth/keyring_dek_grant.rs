@@ -115,8 +115,8 @@ mod tests {
 
     impl GrantFixture {
         fn new() -> anyhow::Result<Self> {
-            let app = AppKey::generate()?;
-            let second = AppKey::generate()?;
+            let app = AppKey::generate();
+            let second = AppKey::generate();
             let mut keyring =
                 Keyring::create_with_app_key("Personal", &app, MemberLabelState::Unnamed)?;
             let peer = Keyring::create_with_app_key("Peer", &second, MemberLabelState::Unnamed)?;
@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn undecryptable_current_app_envelope_is_not_a_matching_grant() -> anyhow::Result<()> {
         let fixture = GrantFixture::new()?;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         let encrypted_for_other = fixture.keys.secrets_key.seal_for(&other.public_key())?;
         let mut unreadable = fixture.grant.clone();
         unreadable

@@ -4,6 +4,7 @@ use super::{
     EventDbOutboxKey, EventDbQueueOutboxEntry, EventDbRemoveOutboxEntry, NookDatabase, NookError,
     STORE_OUTBOX, StoredStringRecord,
 };
+use crate::storage::error::StoreOperation;
 use futures_util::future::try_join;
 use nook_core::{EventId, EventStorageBytes, EventStorageText};
 use rexie::{Rexie, Store, Transaction, TransactionMode};
@@ -20,17 +21,13 @@ struct OutboxTransaction {
 
 impl OutboxTransaction {
     fn begin(db: &Rexie, mode: TransactionMode) -> Result<Self, NookError> {
-        let transaction = db
-            .transaction(&[STORE_OUTBOX], mode)
-            .map_err(|error| Self::error(&error))?;
-        let store = transaction
-            .store(STORE_OUTBOX)
-            .map_err(|error| Self::error(&error))?;
+        let transaction = db.transaction(&[STORE_OUTBOX], mode).map_err(Self::error)?;
+        let store = transaction.store(STORE_OUTBOX).map_err(Self::error)?;
         Ok(Self { transaction, store })
     }
 
-    fn error(error: &rexie::Error) -> NookError {
-        NookError::IndexedDb(format!("Outbox transaction error: {error:?}"))
+    fn error(error: rexie::Error) -> NookError {
+        StoreOperation::OutboxTransaction.failed(error)
     }
 
     async fn finish<T>(self, result: Result<T, NookError>) -> Result<T, NookError> {
@@ -38,15 +35,14 @@ impl OutboxTransaction {
             Ok(value) => value,
             Err(error) => {
                 // A Rust error does not automatically abort a queued IDB write.
-                drop(self.transaction.abort().await);
-                return Err(error);
+                return Err(error.abort_transaction(self.transaction).await);
             }
         };
         if !self
             .transaction
             .done()
             .await
-            .map_err(|error| Self::error(&error))?
+            .map_err(Self::error)?
             .is_committed()
         {
             return Err(NookError::IndexedDb(
@@ -60,17 +56,16 @@ impl OutboxTransaction {
         match self
             .store
             .get(
-                serde_wasm_bindgen::to_value(key).map_err(|error| {
-                    NookError::IndexedDb(format!("Outbox key error: {error:?}"))
-                })?,
+                serde_wasm_bindgen::to_value(key)
+                    .map_err(|source| StoreOperation::OutboxKey.failed(source))?,
             )
             .await
-            .map_err(|error| Self::error(&error))?
+            .map_err(Self::error)?
         {
             None => Ok(StoredStringRecord::MissingKey),
             Some(value) => serde_wasm_bindgen::from_value::<String>(value)
                 .map(StoredStringRecord::Stored)
-                .map_err(|_| NookError::IndexedDb("Invalid outbox text record".to_owned())),
+                .map_err(|source| StoreOperation::InvalidOutboxTextRecord.failed(source)),
         }
     }
 
@@ -78,8 +73,7 @@ impl OutboxTransaction {
         match self.read(key).await? {
             StoredStringRecord::MissingKey => Ok(Vec::new()),
             StoredStringRecord::Stored(json) => {
-                let ids = serde_json::from_str::<Vec<String>>(&json)
-                    .map_err(|error| NookError::Serialization(error.to_string()))?;
+                let ids = serde_json::from_str::<Vec<String>>(&json)?;
                 super::IndexedEvents::validate_physical_ids(&ids)?;
                 ids.into_iter()
                     .map(EventId::try_from)
@@ -193,12 +187,9 @@ impl OutboxRow<'_> {
         }
         let encode = |text: &str| {
             serde_wasm_bindgen::to_value(text)
-                .map_err(|error| NookError::IndexedDb(format!("Outbox text error: {error:?}")))
+                .map_err(|source| StoreOperation::OutboxText.failed(source))
         };
-        let index = encode(
-            &serde_json::to_string(&ids)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
-        )?;
+        let index = encode(&serde_json::to_string(&ids).map_err(NookError::JsonEncoding)?)?;
         let index_key = encode(&index_key)?;
         let row_key = encode(&row_key)?;
         // Issue both requests before yielding. Dropping the future cannot leave
@@ -206,17 +197,16 @@ impl OutboxRow<'_> {
         let save_index = transaction.store.put(&index, Some(&index_key));
         match change {
             OutboxMutation::Queue(text) => {
-                let value = serde_wasm_bindgen::to_value(&text).map_err(|error| {
-                    NookError::IndexedDb(format!("Outbox text error: {error:?}"))
-                })?;
+                let value = serde_wasm_bindgen::to_value(&text)
+                    .map_err(|source| StoreOperation::OutboxText.failed(source))?;
                 try_join(transaction.store.put(&value, Some(&row_key)), save_index)
                     .await
-                    .map_err(|error| OutboxTransaction::error(&error))?;
+                    .map_err(OutboxTransaction::error)?;
             }
             OutboxMutation::Remove => {
                 try_join(transaction.store.delete(row_key), save_index)
                     .await
-                    .map_err(|error| OutboxTransaction::error(&error))?;
+                    .map_err(OutboxTransaction::error)?;
             }
         }
         Ok(())
@@ -248,8 +238,7 @@ impl NookDatabase {
             event_id,
             bytes,
         } = request;
-        let value = EventStorageText::try_from(bytes)
-            .map_err(|error| NookError::Serialization(format!("Event bytes not UTF-8: {error}")))?;
+        let value = EventStorageText::try_from(bytes)?;
         OutboxTransaction::update(
             EventDbOutboxKey {
                 provider_id,
@@ -310,8 +299,7 @@ mod tests {
                 event_id,
                 bytes,
             } = request;
-            let value =
-                str::from_utf8(bytes).map_err(|_| NookError::invariant("Invalid fixture text"))?;
+            let value = str::from_utf8(bytes).map_err(crate::storage::StorageError::FixtureText)?;
             Self::store_put(EventDbStorePut {
                 store_name: STORE_EVENTS,
                 key: &format!("event:{store_id}:{event_id}"),
@@ -319,7 +307,7 @@ mod tests {
             })
             .await?;
             let ids = serde_json::to_string(&[event_id])
-                .map_err(|_| NookError::invariant("Invalid fixture index"))?;
+                .map_err(crate::storage::StorageError::FixtureIndex)?;
             Self::store_put(EventDbStorePut {
                 store_name: STORE_EVENTS,
                 key: &format!("event_index:{store_id}"),

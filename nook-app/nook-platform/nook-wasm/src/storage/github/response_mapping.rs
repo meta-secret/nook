@@ -8,7 +8,7 @@ use reqwest::StatusCode;
 use serde::Deserialize;
 
 use crate::storage::provider_request::ProviderRequestExt;
-use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
+use nook_core::{GitHubRequest as Operation, ProtocolViolation};
 
 pub(super) struct GitHubApiResponses;
 
@@ -54,7 +54,7 @@ impl TryFrom<GitHubStorageClientGithubUsernameResponse<'_>> for GitHubOwner {
         }
 
         let parsed: GitHubUserResponse = serde_json::from_str(text)
-            .map_err(|_| Operation::AuthenticatedUser.malformed(AnswerDefect::UnexpectedShape))?;
+            .map_err(|error| Operation::AuthenticatedUser.response_error(error))?;
 
         if parsed.node_id.is_empty()
             || parsed.node_id.len() > 256
@@ -108,14 +108,14 @@ impl TryFrom<GitHubContentsResponse<'_>> for RemoteEventRead {
             other => return Err(Operation::FileRead.answered(other)),
         }
         let file: GitHubFileResponse = serde_json::from_str(response.text)
-            .map_err(|_| Operation::FileRead.malformed(AnswerDefect::UnexpectedShape))?;
+            .map_err(|error| Operation::FileRead.response_error(error))?;
         let bytes = EventStorageBytes::from(
             STANDARD
                 .decode(file.content.replace(['\n', '\r', ' '], ""))
-                .map_err(|_| Operation::FileRead.malformed(AnswerDefect::UnexpectedShape))?,
+                .map_err(|error| Operation::FileRead.response_error(error))?,
         );
         EventStorageText::try_from(&bytes)
-            .map_err(|_| Operation::FileRead.malformed(AnswerDefect::NotUtf8))?;
+            .map_err(|error| Operation::FileRead.response_error(error))?;
         Ok(Self::Retrieved(bytes))
     }
 }
@@ -123,7 +123,14 @@ impl TryFrom<GitHubContentsResponse<'_>> for RemoteEventRead {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
+    use anyhow::Context;
+    use nook_auth2::Base64Failure;
+    use nook_core::JsonInputError;
+    use nook_core::{
+        AnswerDefect, NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest,
+    };
+    use std::error::Error;
+    use std::str::Utf8Error;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -178,8 +185,8 @@ mod tests {
             anyhow::bail!("malformed user JSON must fail closed");
         };
         assert!(matches!(
-            malformed,
-            NookError::Provider(ProviderFailure {
+            NookFailure::from(&malformed),
+            NookFailure::Provider(ProviderFailure {
                 cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
                 ..
             })
@@ -252,39 +259,74 @@ mod tests {
             })
         );
 
-        let malformed = RemoteEventRead::try_from(GitHubContentsResponse {
+        let Err(malformed) = RemoteEventRead::try_from(GitHubContentsResponse {
             status: StatusCode::OK,
-            text: "not-json",
-        });
+            text: r#"{"content":{"private-provider-payload":1}}"#,
+        }) else {
+            anyhow::bail!("invalid file response was accepted")
+        };
         assert!(matches!(
-            malformed,
-            Err(NookError::Provider(ProviderFailure {
+            NookFailure::from(&malformed),
+            NookFailure::Provider(ProviderFailure {
                 cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
                 ..
-            }))
+            })
         ));
+        let json = malformed
+            .source()
+            .context("missing provider failure")?
+            .source()
+            .context("missing response failure")?
+            .source()
+            .context("missing JSON classification")?;
+        assert!(json.is::<JsonInputError>());
+        assert!(!format!("{malformed:?} {malformed} {json}").contains("private-provider-payload"));
 
+        let Err(encoded) = RemoteEventRead::try_from(GitHubContentsResponse {
+            status: StatusCode::OK,
+            text: r#"{"content":"not base64!"}"#,
+        }) else {
+            anyhow::bail!("bad base64 was accepted")
+        };
         assert!(matches!(
-            RemoteEventRead::try_from(GitHubContentsResponse {
-                status: StatusCode::OK,
-                text: r#"{"content":"not base64!"}"#,
-            }),
-            Err(NookError::Provider(ProviderFailure {
+            NookFailure::from(&encoded),
+            NookFailure::Provider(ProviderFailure {
                 cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
                 ..
-            }))
+            })
         ));
-        let invalid_utf8 = RemoteEventRead::try_from(GitHubContentsResponse {
+        let base64 = encoded
+            .source()
+            .context("missing provider failure")?
+            .source()
+            .context("missing response failure")?
+            .source()
+            .context("missing base64 classification")?;
+        assert!(base64.is::<Base64Failure>());
+        assert!(!format!("{encoded:?} {encoded}").contains("not base64!"));
+        let Err(invalid_utf8) = RemoteEventRead::try_from(GitHubContentsResponse {
             status: StatusCode::OK,
             text: r#"{"content":"/w=="}"#,
-        });
+        }) else {
+            anyhow::bail!("non-UTF-8 file was accepted")
+        };
         assert!(matches!(
-            invalid_utf8,
-            Err(NookError::Provider(ProviderFailure {
+            NookFailure::from(&invalid_utf8),
+            NookFailure::Provider(ProviderFailure {
                 cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::NotUtf8),
                 ..
-            }))
+            })
         ));
+        let utf8 = invalid_utf8
+            .source()
+            .context("missing provider failure")?
+            .source()
+            .context("missing response failure")?
+            .source()
+            .context("missing UTF-8 cause")?
+            .downcast_ref::<Utf8Error>()
+            .context("incorrect UTF-8 cause")?;
+        assert_eq!(utf8.valid_up_to(), 0);
 
         let RemoteEventRead::Retrieved(file) = RemoteEventRead::try_from(GitHubContentsResponse {
             status: StatusCode::OK,

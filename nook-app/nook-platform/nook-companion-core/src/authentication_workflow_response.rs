@@ -46,10 +46,8 @@ impl TryFrom<AuthenticationWorkflowSnapshotWire> for AuthenticationWorkflowSnaps
             saved_login_capability: wire.saved_login_capability,
             observation_index: wire.observation_index,
         };
-        snapshot
-            .matches_classifier_contract()
-            .then_some(snapshot)
-            .ok_or(AuthenticationWorkflowSnapshotResponseDecodeError)
+        snapshot.validate_classifier_contract()?;
+        Ok(snapshot)
     }
 }
 
@@ -279,18 +277,25 @@ impl TryFrom<u8> for AuthenticationWorkflowSnapshotResponseKind {
             0 => Ok(Self::Matched),
             1 => Ok(Self::NoMatch),
             2 => Ok(Self::Rejected),
-            _ => Err(AuthenticationWorkflowSnapshotResponseDecodeError),
+            _ => Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed),
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("authentication workflow snapshot response is malformed")]
-pub struct AuthenticationWorkflowSnapshotResponseDecodeError;
+pub enum AuthenticationWorkflowSnapshotResponseDecodeError {
+    Malformed,
+    Progress(#[from] crate::InvalidWorkflowProgress),
+}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 #[error("authentication workflow runtime response is malformed")]
-pub struct AuthenticationWorkflowRuntimeResponseDecodeError;
+pub enum AuthenticationWorkflowRuntimeResponseDecodeError {
+    Inconsistent,
+    Workflow(#[from] AuthenticationWorkflowSnapshotResponseDecodeError),
+    SelectedFacts(#[from] crate::AuthenticationObservationBindingError),
+}
 
 impl TryFrom<AuthenticationWorkflowSnapshotResponseWire>
     for AuthenticationWorkflowSnapshotResponse
@@ -322,7 +327,7 @@ impl TryFrom<AuthenticationWorkflowSnapshotResponseWire>
             AuthenticationWorkflowSnapshotResponseWire::Matched(_)
             | AuthenticationWorkflowSnapshotResponseWire::NoMatch(_)
             | AuthenticationWorkflowSnapshotResponseWire::Rejected(_) => {
-                Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+                Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
             }
         }
     }
@@ -332,8 +337,7 @@ impl TryFrom<AuthenticationWorkflowRuntimeResponseWire> for AuthenticationWorkfl
     type Error = AuthenticationWorkflowRuntimeResponseDecodeError;
 
     fn try_from(wire: AuthenticationWorkflowRuntimeResponseWire) -> Result<Self, Self::Error> {
-        let workflow = AuthenticationWorkflowSnapshotResponse::try_from(wire.workflow)
-            .map_err(|_| AuthenticationWorkflowRuntimeResponseDecodeError)?;
+        let workflow = AuthenticationWorkflowSnapshotResponse::try_from(wire.workflow)?;
         let login_matches = WebsiteLoginMatchAvailability::try_from(wire.login_matches)?;
         let login_matches_match_workflow = match (login_matches, &workflow) {
             (
@@ -356,7 +360,7 @@ impl TryFrom<AuthenticationWorkflowRuntimeResponseWire> for AuthenticationWorkfl
             ) => false,
         };
         if !login_matches_match_workflow {
-            return Err(AuthenticationWorkflowRuntimeResponseDecodeError);
+            return Err(AuthenticationWorkflowRuntimeResponseDecodeError::Inconsistent);
         }
         Ok(Self {
             workflow,
@@ -389,8 +393,7 @@ impl TryFrom<AuthenticationWorkflowRoutingResponseWire> for AuthenticationWorkfl
                     &AuthenticationPageObservationFactsBatch {
                         observations: vec![facts.as_ref().clone()],
                     },
-                )
-                .map_err(|_| AuthenticationWorkflowRuntimeResponseDecodeError)?;
+                )?;
                 AuthenticationWorkflowSelectedFacts::Selected { facts }
             }
             (
@@ -403,7 +406,7 @@ impl TryFrom<AuthenticationWorkflowRoutingResponseWire> for AuthenticationWorkfl
                 | AuthenticationWorkflowSnapshotResponse::NoMatch { .. }
                 | AuthenticationWorkflowSnapshotResponse::Rejected { .. },
                 _,
-            ) => return Err(AuthenticationWorkflowRuntimeResponseDecodeError),
+            ) => return Err(AuthenticationWorkflowRuntimeResponseDecodeError::Inconsistent),
         };
         Ok(Self {
             workflow: runtime.workflow,
@@ -488,7 +491,7 @@ mod tests {
                 serde_json::from_str::<AuthenticationWorkflowSnapshotResponseWire>(mismatched)?;
             assert_eq!(
                 AuthenticationWorkflowSnapshotResponse::try_from(wire),
-                Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+                Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
             );
         }
 
@@ -550,6 +553,20 @@ mod tests {
     }
 
     #[test]
+    fn inconsistent_progress_retains_the_workflow_error() -> serde_json::Result<()> {
+        let invalid_progress = serde_json::from_str::<AuthenticationWorkflowSnapshotResponseWire>(
+            r#"{"ok":true,"snapshot":{"kind":0,"stage":0,"action":0,"currentStep":1,"totalSteps":2,"approvalRequirement":"explicit-user-approval","savedLoginCapability":"fill-saved-login","observationIndex":0}}"#,
+        )?;
+        assert!(matches!(
+            AuthenticationWorkflowSnapshotResponse::try_from(invalid_progress),
+            Err(AuthenticationWorkflowSnapshotResponseDecodeError::Progress(
+                crate::InvalidWorkflowProgress
+            ))
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn enforces_the_rust_snapshot_contract() -> anyhow::Result<()> {
         let valid = serde_json::from_str::<AuthenticationWorkflowSnapshotResponseWire>(
             r#"{"ok":true,"snapshot":{"kind":0,"stage":0,"action":0,"currentStep":1,"totalSteps":3,"approvalRequirement":"explicit-user-approval","savedLoginCapability":"fill-saved-login","observationIndex":0}}"#,
@@ -566,7 +583,7 @@ mod tests {
         )?;
         assert_eq!(
             AuthenticationWorkflowSnapshotResponse::try_from(continue_without_saved_login),
-            Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+            Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
         );
 
         assert!(
@@ -607,7 +624,7 @@ mod tests {
         )?;
         assert_eq!(
             AuthenticationWorkflowSnapshotResponse::try_from(contradictory_matched),
-            Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+            Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
         );
 
         let impossible_snapshot = serde_json::from_str::<AuthenticationWorkflowSnapshotResponseWire>(
@@ -615,7 +632,7 @@ mod tests {
         )?;
         assert_eq!(
             AuthenticationWorkflowSnapshotResponse::try_from(impossible_snapshot),
-            Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+            Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
         );
 
         let out_of_bounds_observation = serde_json::from_str::<
@@ -625,7 +642,7 @@ mod tests {
         )?;
         assert_eq!(
             AuthenticationWorkflowSnapshotResponse::try_from(out_of_bounds_observation),
-            Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+            Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
         );
 
         for malformed in [
@@ -647,7 +664,7 @@ mod tests {
         ] {
             assert_eq!(
                 AuthenticationWorkflowSnapshotResponse::try_from(malformed),
-                Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+                Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
             );
         }
         Ok(())
@@ -683,6 +700,21 @@ mod tests {
     }
 
     #[test]
+    fn runtime_preserves_snapshot_rejection_without_exposing_its_reason() -> anyhow::Result<()> {
+        use std::error::Error;
+        let invalid = r#"{"workflow":{"ok":true,"reason":"private-marker"},"loginMatches":{"kind":"unavailable"}}"#;
+        let wire = serde_json::from_str::<AuthenticationWorkflowRuntimeResponseWire>(invalid)?;
+        let Err(error) = AuthenticationWorkflowRuntimeResponse::try_from(wire) else {
+            anyhow::bail!("inconsistent workflow accepted");
+        };
+        assert!(error.source().is_some_and(
+            <dyn Error + 'static>::is::<AuthenticationWorkflowSnapshotResponseDecodeError>
+        ));
+        assert!(!format!("{error} {error:?}").contains("private-marker"));
+        Ok(())
+    }
+
+    #[test]
     fn enforces_the_closed_runtime_login_match_envelope() -> anyhow::Result<()> {
         for availability in [r#"{"kind":"ready","count":0}"#, r#"{"kind":"unavailable"}"#] {
             let json = format!(r#"{{"workflow":{{"ok":true}},"loginMatches":{availability}}}"#);
@@ -697,10 +729,10 @@ mod tests {
         ] {
             let wire =
                 serde_json::from_str::<AuthenticationWorkflowRuntimeResponseWire>(malformed)?;
-            assert_eq!(
+            assert!(matches!(
                 AuthenticationWorkflowRuntimeResponse::try_from(wire),
-                Err(AuthenticationWorkflowRuntimeResponseDecodeError)
-            );
+                Err(AuthenticationWorkflowRuntimeResponseDecodeError::Inconsistent)
+            ));
         }
 
         for malformed in [
@@ -741,10 +773,10 @@ mod tests {
         ] {
             let wire =
                 serde_json::from_str::<AuthenticationWorkflowRuntimeResponseWire>(contradictory)?;
-            assert_eq!(
+            assert!(matches!(
                 AuthenticationWorkflowRuntimeResponse::try_from(wire),
-                Err(AuthenticationWorkflowRuntimeResponseDecodeError)
-            );
+                Err(AuthenticationWorkflowRuntimeResponseDecodeError::Inconsistent)
+            ));
         }
 
         for availability in [r#"{"kind":"ready","count":1}"#, r#"{"kind":"locked"}"#] {
@@ -773,7 +805,7 @@ impl TryFrom<WebsiteLoginMatchAvailabilityWire> for WebsiteLoginMatchAvailabilit
             Wire::Ready { count: Omitted }
             | Wire::Locked { count: Reported(_) }
             | Wire::Unavailable { count: Reported(_) } => {
-                Err(AuthenticationWorkflowRuntimeResponseDecodeError)
+                Err(AuthenticationWorkflowRuntimeResponseDecodeError::Inconsistent)
             }
         }
     }

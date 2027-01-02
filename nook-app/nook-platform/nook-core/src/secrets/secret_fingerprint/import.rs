@@ -18,13 +18,13 @@ pub use matching::{ImportProjection, LiveSecretIndex};
 
 #[derive(Debug, thiserror::Error)]
 pub enum SecretImportError {
-    #[error(transparent)]
+    #[error("{0}")]
     Validation(#[from] ValidationError),
-    #[error(transparent)]
+    #[error("{0}")]
     Crypto(#[from] VaultCryptoError),
-    #[error(transparent)]
+    #[error("{0}")]
     Payload(#[from] SecretPayloadError),
-    #[error(transparent)]
+    #[error("{0}")]
     GenerateId(#[from] MultiDeviceError),
     #[error("Secret import coalescing index was invalid.")]
     InvalidBatchPosition,
@@ -612,7 +612,9 @@ mod tests {
                 items: vec![item],
                 live: vec![stored],
             }),
-            Err(SecretImportError::Payload(SecretPayloadError::InvalidLogin))
+            Err(SecretImportError::Payload(
+                SecretPayloadError::InvalidLogin(_)
+            ))
         ));
         Ok(())
     }

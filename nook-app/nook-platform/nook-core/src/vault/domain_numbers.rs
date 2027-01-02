@@ -175,6 +175,21 @@ impl From<SecretPageLimit> for usize {
 #[serde(transparent)]
 pub struct SecretSearchCatalogBucket(u8);
 
+impl SecretSearchCatalogBucket {
+    fn fmt_out_of_range(self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "bucket {} is out of range", self.0)
+    }
+}
+
+#[derive(derive_more::From)]
+pub(crate) struct OutOfRangeBucket<'a>(&'a SecretSearchCatalogBucket);
+
+impl fmt::Display for OutOfRangeBucket<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt_out_of_range(formatter)
+    }
+}
+
 impl From<u8> for SecretSearchCatalogBucket {
     fn from(value: u8) -> Self {
         Self(value)

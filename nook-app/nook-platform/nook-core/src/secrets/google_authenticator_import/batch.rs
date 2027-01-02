@@ -4,9 +4,10 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Nonempty decoded batches consume completeness checks before item conversion.
-use super::parameters::OtpParameters;
+use super::parameters::{OtpParameterError, OtpParameters};
 use super::{GoogleAuthenticatorImportError, GoogleAuthenticatorImportPlan};
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
+use nook_auth2::Base64Failure;
 use prost::Message;
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::iter;
@@ -60,26 +61,27 @@ impl TryFrom<&str> for ParsedPart {
             .ok_or(GoogleAuthenticatorImportError::InvalidUri)?;
         let data = Zeroizing::new(
             percent_encoding::percent_decode_str(data)
-                .decode_utf8()
-                .map_err(|_| GoogleAuthenticatorImportError::InvalidPayload)?
+                .decode_utf8()?
                 .into_owned(),
         );
         let mut decoded = Zeroizing::new(Vec::new());
-        Engine::decode_vec(&BASE64, data, &mut decoded)
-            .map_err(|_| GoogleAuthenticatorImportError::InvalidPayload)?;
+        Engine::decode_vec(&BASE64, data, &mut decoded).map_err(Base64Failure::from)?;
         if decoded.len() > MAX_PAYLOAD_BYTES {
             return Err(GoogleAuthenticatorImportError::PayloadTooLarge);
         }
-        let payload = MigrationPayload::decode(decoded.as_slice())
-            .map_err(|_| GoogleAuthenticatorImportError::InvalidPayload)?;
+        // prost::DecodeError can contain raw wire keys and arbitrary text.
+        // Its private error kind offers no payload-free classification.
+        let Ok(payload) = MigrationPayload::decode(decoded.as_slice()) else {
+            return Err(GoogleAuthenticatorImportError::MalformedProtobuf);
+        };
         let batch_size = match payload.batch_size {
             0 => 1,
-            value if value > 0 => usize::try_from(value)
-                .map_err(|_| GoogleAuthenticatorImportError::InvalidPayload)?,
-            _ => return Err(GoogleAuthenticatorImportError::InvalidPayload),
+            value => {
+                usize::try_from(value).map_err(GoogleAuthenticatorImportError::InvalidBatchSize)?
+            }
         };
         let batch_index = usize::try_from(payload.batch_index)
-            .map_err(|_| GoogleAuthenticatorImportError::InvalidPayload)?;
+            .map_err(GoogleAuthenticatorImportError::InvalidBatchIndex)?;
         if batch_size > MAX_QR_CODES || batch_index >= batch_size {
             return Err(GoogleAuthenticatorImportError::InvalidPayload);
         }
@@ -179,10 +181,16 @@ impl CompleteMigrationBatch {
         for parameter in iter::once(self.first).chain(self.remaining) {
             match crate::SecretValue::try_from(parameter) {
                 Ok(item) => items.push(item),
-                Err(super::parameters::OtpParameterError::Unsupported) => skipped_unsupported += 1,
-                Err(super::parameters::OtpParameterError::IssuerCatalog(error)) => {
-                    return Err(error.into());
+                Err(error @ OtpParameterError::IssuerCatalog(_)) => {
+                    return Err(GoogleAuthenticatorImportError::InvalidIssuerCatalog(error));
                 }
+                Err(
+                    OtpParameterError::Unsupported
+                    | OtpParameterError::Validation(_)
+                    | OtpParameterError::UnknownType
+                    | OtpParameterError::UnknownAlgorithm
+                    | OtpParameterError::UnknownDigits,
+                ) => skipped_unsupported += 1,
             }
         }
         Ok(GoogleAuthenticatorImportPlan {
@@ -203,6 +211,22 @@ mod tests {
     };
 
     #[test]
+    fn malformed_percent_encoding_preserves_utf8_without_qr_text() -> anyhow::Result<()> {
+        use std::{error::Error, str::Utf8Error};
+        let Err(error) = ParsedPart::try_from("otpauth-migration://offline?data=private-marker%FF")
+        else {
+            anyhow::bail!("invalid UTF-8 was accepted");
+        };
+        assert!(error.source().is_some_and(<dyn Error>::is::<Utf8Error>));
+        assert_eq!(
+            error.to_string(),
+            "The Google Authenticator QR payload is invalid."
+        );
+        assert!(!format!("{error:?}").contains("private-marker"));
+        Ok(())
+    }
+
+    #[test]
     fn count_and_raw_uri_length_errors_precede_decoding() {
         assert!(matches!(
             ParsedMigrationBatch::try_from([].as_slice()),
@@ -218,7 +242,7 @@ mod tests {
         ));
         assert!(matches!(
             ParsedPart::try_from("otpauth-migration://offline?data=%FF"),
-            Err(GoogleAuthenticatorImportError::InvalidPayload)
+            Err(GoogleAuthenticatorImportError::InvalidText(_))
         ));
     }
 
@@ -241,7 +265,7 @@ mod tests {
             ParsedPart::try_from(
                 format!("otpauth-migration://offline?data=invalid&{data}").as_str()
             ),
-            Err(GoogleAuthenticatorImportError::InvalidPayload)
+            Err(GoogleAuthenticatorImportError::InvalidEncoding(_))
         ));
         Ok(())
     }
@@ -258,7 +282,9 @@ mod tests {
             .uri();
             assert!(matches!(
                 ParsedPart::try_from(uri.as_str()),
-                Err(GoogleAuthenticatorImportError::InvalidPayload)
+                Err(GoogleAuthenticatorImportError::InvalidPayload
+                    | GoogleAuthenticatorImportError::InvalidBatchSize(_)
+                    | GoogleAuthenticatorImportError::InvalidBatchIndex(_))
             ));
         }
     }

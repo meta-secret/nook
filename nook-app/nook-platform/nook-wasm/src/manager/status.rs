@@ -2,8 +2,10 @@
 //! without keeping the vault manager borrowed or extending the sender lifetime.
 
 use super::NookVaultManager;
-use crate::{NookError, NookRejection, TypedOutput};
+use crate::manager::ManagerError;
+use crate::{NookRejection, TypedOutput};
 use flume::{Receiver, RecvError};
+#[cfg(test)]
 use nook_core::EnginePrecondition;
 use serde::{Deserialize, Serialize};
 use std::iter;
@@ -63,9 +65,7 @@ impl NookVaultManager {
             .rx
             .recv_async()
             .await
-            .map_err(|RecvError::Disconnected| {
-                NookError::Precondition(EnginePrecondition::StatusChannelClosed)
-            })?;
+            .map_err(ManagerError::StatusChannel)?;
         Ok(msg)
     }
 

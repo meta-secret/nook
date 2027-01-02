@@ -1,9 +1,10 @@
 //! Versioned persistence for independently protected local keyring keys.
 
 use crate::KeyringDbWriteKeyringDirectory;
-use crate::storage::indexed_db::{ReadStringRecordRequest, StoredStringRecord};
+use crate::storage::indexed_db::{ReadStringRecordRequest, RecordContext, StoredStringRecord};
 use crate::storage::keyring::PreviousLocalSelection;
 use crate::storage::keyring::StoredKeyringProtection;
+use crate::storage::keyring::{KeyringOperationError, KeyringStoreError};
 use crate::storage::keyring_log::{KeyringLogWrite, STORE_EVENTS};
 use nook_auth2::LocalKeyStoreVersions;
 use nook_core::LocalKeyProtection;
@@ -66,13 +67,14 @@ impl NookDatabase {
         match NookDatabase::read_string_record(ReadStringRecordRequest {
             store,
             key: LOCAL_KEY_STORE_KEY,
-            context: "Local key store",
+            context: RecordContext::LocalKeyStore,
         })
         .await?
         {
             StoredStringRecord::Stored(raw) => VaultGenerationValue::Text(raw)
                 .read_key_store()
-                .map_err(|_| NookError::IndexedDb("Local key store decode error".into())),
+                .map_err(KeyringOperationError::KeysDecode)
+                .map_err(NookError::from),
             StoredStringRecord::MissingKey => Ok(LocalKeyStore::empty()),
         }
     }
@@ -91,17 +93,9 @@ impl NookDatabase {
                 .keyrings()
                 .iter()
                 .find(|keyring| keyring.keyring_id == *entry.keyring_id())
-                .ok_or_else(|| {
-                    NookError::Database(format!(
-                        "Local key store entry is absent from the directory: {}",
-                        entry.keyring_id()
-                    ))
-                })?;
+                .ok_or(KeyringOperationError::MissingDirectoryEntry)?;
             if !keyring.has_app_id(entry.app_id()) {
-                return Err(NookError::Database(format!(
-                    "Local keyring app id is not a member of keyring {}",
-                    entry.keyring_id()
-                )));
+                return Err(KeyringOperationError::AppOutsideKeyring.into());
             }
         }
         Ok(())
@@ -115,32 +109,26 @@ impl NookDatabase {
         let LocalKeyStoreDbWrite { store, key_store } = request;
         key_store
             .validate()
-            .map_err(|error| NookError::Database(error.to_string()))?;
-        let encoded =
-            serde_json::to_string(&LocalKeyStoreVersions::from(key_store)).map_err(|error| {
-                NookError::IndexedDb(format!("Local key store encode error: {error}"))
-            })?;
-        let value = serde_wasm_bindgen::to_value(&encoded).map_err(|error| {
-            NookError::IndexedDb(format!("Local key store value error: {error:?}"))
-        })?;
-        let key = serde_wasm_bindgen::to_value(LOCAL_KEY_STORE_KEY).map_err(|error| {
-            NookError::IndexedDb(format!("Local key store key error: {error:?}"))
-        })?;
-        store.put(&value, Some(&key)).await.map_err(|error| {
-            NookError::IndexedDb(format!("Local key store write error: {error:?}"))
-        })?;
+            .map_err(KeyringOperationError::Membership)?;
+        let encoded = serde_json::to_string(&LocalKeyStoreVersions::from(key_store))
+            .map_err(KeyringOperationError::KeysEncode)?;
+        let value = serde_wasm_bindgen::to_value(&encoded)
+            .map_err(|error| KeyringStoreError::KeysValue(error.into()))?;
+        let key = serde_wasm_bindgen::to_value(LOCAL_KEY_STORE_KEY)
+            .map_err(|error| KeyringStoreError::KeysKey(error.into()))?;
+        store
+            .put(&value, Some(&key))
+            .await
+            .map_err(|error| KeyringStoreError::KeysWrite(error.into()))?;
         let verified = store
             .get(key)
             .await
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Local key store verify error: {error:?}"))
-            })?
+            .map_err(|error| KeyringStoreError::KeysVerify(error.into()))?
             .ok_or_else(|| {
                 NookError::IndexedDb("Local key store verification failed".to_owned())
             })?;
-        let verified: String = serde_wasm_bindgen::from_value(verified).map_err(|error| {
-            NookError::IndexedDb(format!("Local key store verify value error: {error:?}"))
-        })?;
+        let verified: String = serde_wasm_bindgen::from_value(verified)
+            .map_err(|error| KeyringStoreError::KeysVerifyValue(error.into()))?;
         if verified != encoded {
             return Err(NookError::IndexedDb(
                 "Local key store verification mismatch".to_owned(),
@@ -213,16 +201,16 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Local key store load error: {error:?}"))
-            })?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Local key store load store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::KeysLoad(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::KeysStore(error.into()))?;
         let entry = NookDatabase::selected_entry_from_store(&store).await?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Local key store load completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| KeyringStoreError::KeysCompletion(error.into()))?;
         Ok(entry)
     }
 }
@@ -234,12 +222,10 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Local key store load error: {error:?}"))
-            })?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Local key store load store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::KeysLoad(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::KeysStore(error.into()))?;
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         let entry = NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {
             store: &store,
@@ -252,9 +238,11 @@ impl NookDatabase {
         .map_or(StoredKeyringProtection::Unprotected, |entry| {
             StoredKeyringProtection::from(entry.clone())
         });
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Local key store load completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| KeyringStoreError::KeysCompletion(error.into()))?;
         Ok(entry)
     }
 }
@@ -264,21 +252,21 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Local key store load error: {error:?}"))
-            })?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Local key store load store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::KeysLoad(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::KeysStore(error.into()))?;
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         let key_store = NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {
             store: &store,
             directory: &directory,
         })
         .await?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Local key store load completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| KeyringStoreError::KeysCompletion(error.into()))?;
         Ok(key_store)
     }
 }
@@ -295,10 +283,10 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(format!("Keyring switch error: {error:?}")))?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Keyring switch store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::SwitchStart(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::SwitchStore(error.into()))?;
         KeyringTransitionAdmission { store: &store }.check().await?;
         let mut directory = NookDatabase::load_directory_for_write(&store).await?;
         let key_store = NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {
@@ -306,14 +294,14 @@ impl NookDatabase {
             directory: &directory,
         })
         .await?;
-        let previous = match directory.selected() {
-            Ok(keyring) => match key_store.entry(&keyring.keyring_id) {
+        let previous = match directory.selection() {
+            KeyringSelection::Selected(previous_id) => match key_store.entry(previous_id) {
                 LocalKeyProtection::Protected(entry) => {
                     PreviousLocalSelection::Selected(entry.app_id().clone())
                 }
                 LocalKeyProtection::Unprotected => PreviousLocalSelection::Unselected,
             },
-            Err(_) => PreviousLocalSelection::Unselected,
+            KeyringSelection::Empty => PreviousLocalSelection::Unselected,
         };
         let app_id = key_store
             .entry(&keyring_id)
@@ -332,9 +320,7 @@ impl NookDatabase {
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Keyring switch completion error: {error:?}"))
-            })?;
+            .map_err(|error| KeyringStoreError::SwitchCompletion(error.into()))?;
         Ok(LocalKeyringSelection {
             selected_app_id: app_id,
             previous,
@@ -373,23 +359,19 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault", STORE_EVENTS], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(format!("Keyring rebind error: {error:?}")))?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Keyring rebind store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::RebindStart(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::RebindStore(error.into()))?;
         KeyringTransitionAdmission { store: &store }.check().await?;
-        let events = transaction.store(STORE_EVENTS).map_err(|error| {
-            NookError::IndexedDb(format!("Keyring rebind events store error: {error:?}"))
-        })?;
+        let events = transaction
+            .store(STORE_EVENTS)
+            .map_err(|error| KeyringStoreError::RebindEvents(error.into()))?;
         if !NookDatabase::read_keyring_index(&events, local_keyring_id)
             .await?
             .is_empty()
         {
-            return Err(NookError::from(
-                MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-                    keyring_id: local_keyring_id.clone(),
-                },
-            ));
+            return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring.into());
         }
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         let key_store = NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {
@@ -422,9 +404,7 @@ impl NookDatabase {
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Keyring rebind completion error: {error:?}"))
-            })?;
+            .map_err(|error| KeyringStoreError::RebindCompletion(error.into()))?;
         Ok(())
     }
 }
@@ -458,13 +438,13 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault", "events"], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(format!("Keyring add error: {error:?}")))?;
+            .map_err(|error| KeyringStoreError::AddStart(error.into()))?;
         let store = transaction
             .store("vault")
-            .map_err(|error| NookError::IndexedDb(format!("Keyring add store error: {error:?}")))?;
-        let events_store = transaction.store("events").map_err(|error| {
-            NookError::IndexedDb(format!("Keyring add events store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::AddStore(error.into()))?;
+        let events_store = transaction
+            .store("events")
+            .map_err(|error| KeyringStoreError::AddEvents(error.into()))?;
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         let added = nook_core::PasskeyKeyringAddition {
             app_key,
@@ -498,16 +478,13 @@ impl NookDatabase {
         }
         .await;
         if let Err(error) = result {
-            drop(transaction.abort().await);
-            return Err(error);
+            return Err(error.abort_transaction(transaction).await);
         }
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Keyring add completion error: {error:?}"))
-            })?;
+            .map_err(|error| KeyringStoreError::AddCompletion(error.into()))?;
         Ok(added.selection)
     }
 }

@@ -3,6 +3,7 @@
 use super::{
     LoginSaveCommitRequest, LoginSavePlanRequest, LoginSaveTarget, NookError, NookVaultManager,
 };
+use crate::manager::ManagerError;
 use crate::manager::secrets::{SecretAdditionInput, SecretReplacementInput};
 use nook_companion_core::{
     LoginSaveEligibility, SubmittedLoginSaveTarget, SubmittedWebsiteLoginSaveRequest,
@@ -117,7 +118,8 @@ impl LoginSaveIntent {
 
     fn encode(form: LoginSecretForm) -> Result<SecretPayloadYaml, NookError> {
         SecretPayloadYaml::try_from(&SecretFormFields::Login(form))
-            .map_err(|error| NookError::Database(error.to_string()))
+            .map_err(ManagerError::LoginForm)
+            .map_err(NookError::from)
     }
 }
 
@@ -132,7 +134,7 @@ impl PlannedLoginWrite {
                     data,
                 })
                 .await
-                .map_err(|_| NookError::Database("Failed to create the website login.".to_owned())),
+                .map_err(|source| NookError::from(ManagerError::CreateLogin(Box::new(source)))),
             Self::Replace { previous, data } => manager
                 .replace_secret_with_projection_verification(SecretReplacementInput {
                     new_id: SecretId::generate()?.into(),
@@ -143,9 +145,7 @@ impl PlannedLoginWrite {
                     },
                 })
                 .await
-                .map_err(|_| {
-                    NookError::Database("Failed to replace the website login.".to_owned())
-                }),
+                .map_err(|source| NookError::from(ManagerError::ReplaceLogin(Box::new(source)))),
         }
     }
 }

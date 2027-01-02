@@ -596,12 +596,13 @@ pub async fn load_keyring_snapshot() -> Result<NookKeyringSnapshotLoad, crate::N
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{AppKey, Keyring, MultiDeviceError};
+    use crate::test_fixtures::WasmFixture;
+    use nook_core::{AppKey, Keyring, MultiDeviceError, StoreId};
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
     fn keyring_snapshot_enumerates_public_members_and_vault_ids() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let mut record = Keyring::create_with_app_key(
             "Personal",
             &app_key,
@@ -643,17 +644,12 @@ mod tests {
             NookKeyringLocalAccessKind::CurrentBrowser
         );
         assert_eq!(snapshot.key_kind(), nook_core::KeyringKeyKind::Passkey);
-        assert_eq!(
-            member
-                .label()
-                .map_err(|_| anyhow::anyhow!("member label must be present"))?,
-            "MacBook"
-        );
-        let [projected] = snapshot
-            .vault_store_ids()
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("one linked vault was expected"))?;
-        assert_eq!(nook_core::StoreId::try_from(projected)?, store_id);
+        assert_eq!(WasmFixture::js(member.label())?, "MacBook");
+        let ids = snapshot.vault_store_ids();
+        let [projected] = ids.as_slice() else {
+            anyhow::bail!("one linked vault was expected");
+        };
+        assert_eq!(StoreId::parse(projected)?, store_id);
 
         let peer_snapshot = NookKeyringSnapshot::from_record(
             &record,
@@ -701,7 +697,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn unmatched_live_session_does_not_select_persisted_keyring() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let record = Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
         let persisted = KeyringSelection::Selected(record.keyring_id);
         let live = UnmatchedSession::Live;

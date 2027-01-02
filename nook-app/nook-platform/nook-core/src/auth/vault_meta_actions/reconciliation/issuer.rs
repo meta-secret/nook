@@ -5,9 +5,9 @@ use super::history::SignedHistory;
 use super::{VaultReconciliation, VaultReconciliationCommit, VaultReconciliationRequest};
 use crate::{
     AppId, AppKey, EventGraph, EventId, KeyringMemberKeys, KeyringVaultEventId, MemberLabelState,
-    StoreId, VaultKeys,
+    StoreId, VaultHistoryError, VaultKeys, VaultResult,
 };
-use nook_auth2::{MultiDeviceError, MultiDeviceResult};
+use nook_auth2::MultiDeviceError;
 use std::collections::BTreeMap;
 
 /// Evidence for a single directory transition, bound to the app that opened
@@ -22,13 +22,11 @@ pub struct VerifiedVaultReconciliation<'a> {
 impl<'a> VerifiedVaultReconciliation<'a> {
     /// Check the signing epoch before merging heads or starting a rotation.
     /// Callers must independently authorize the signer against this graph.
-    pub fn validate_signing_epoch(graph: &EventGraph, expected: &EventId) -> MultiDeviceResult<()> {
+    pub fn validate_signing_epoch(graph: &EventGraph, expected: &EventId) -> VaultResult<()> {
         SignedHistory::verify_epochs(graph, expected).map(|_| ())
     }
 
-    pub fn verify(
-        request: VaultReconciliationRequest<'a>,
-    ) -> MultiDeviceResult<VaultReconciliation<'a>> {
+    pub fn verify(request: VaultReconciliationRequest<'a>) -> VaultResult<VaultReconciliation<'a>> {
         let history = SignedHistory::verify(&request)?;
         let app_key = request.app_key;
         // One replay filters approvals against the signed roster and drops
@@ -44,7 +42,7 @@ impl<'a> VerifiedVaultReconciliation<'a> {
             member
                 if member.public_key == app_key.public_key()
                     && member.auth_id == app_key.auth_id() => {}
-            _ => return Err(MultiDeviceError::InvalidMemberId),
+            _ => return Err(MultiDeviceError::InvalidMemberId.into()),
         }
         let envelopes = replay
             .state
@@ -55,7 +53,9 @@ impl<'a> VerifiedVaultReconciliation<'a> {
             secrets_key: app_key.decrypt_envelope(&envelopes.secrets_key)?,
             members_key: app_key.decrypt_envelope(&envelopes.members_key)?,
         };
-        keys.secrets_key.require_distinct(&keys.members_key)?;
+        keys.secrets_key
+            .require_distinct(&keys.members_key)
+            .map_err(MultiDeviceError::from)?;
         Ok(VaultReconciliation::Verified(Self {
             history,
             app_key,
@@ -69,7 +69,7 @@ impl<'a> VerifiedVaultReconciliation<'a> {
         self.history.store_id
     }
 
-    pub fn validate_commit(&self, marker: VaultReconciliationCommit<'_>) -> MultiDeviceResult<()> {
+    pub fn validate_commit(&self, marker: VaultReconciliationCommit<'_>) -> VaultResult<()> {
         self.history.validate_commit(marker)
     }
 
@@ -107,11 +107,11 @@ impl<'a> VerifiedVaultReconciliation<'a> {
 }
 
 impl ApprovedMember {
-    fn validate_recipient(&self, id: &AppId) -> MultiDeviceResult<()> {
+    fn validate_recipient(&self, id: &AppId) -> VaultResult<()> {
         let member = &self.member;
         let valid = id == &member.device_id && member.public_key.auth_id()? == member.auth_id;
         let true = valid else {
-            return Err(MultiDeviceError::InvalidMemberId);
+            return Err(MultiDeviceError::InvalidMemberId.into());
         };
         let tuple = KeyringMemberKeys {
             app_id: id.clone(),
@@ -126,7 +126,7 @@ impl ApprovedMember {
         // Validates both the encryption key's app ID and the Ed25519 key.
         tuple
             .signing_actor()
-            .map_err(|_| MultiDeviceError::InvalidMemberId)?;
+            .map_err(VaultHistoryError::SigningActor)?;
         Ok(())
     }
 }

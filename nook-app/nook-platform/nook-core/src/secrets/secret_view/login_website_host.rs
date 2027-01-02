@@ -31,17 +31,16 @@ impl TryFrom<&str> for LoginWebsiteHost {
         let url = match raw.contains("://") {
             true => Url::parse(raw),
             false => Url::parse(&format!("https://{raw}")),
-        }
-        .map_err(|_| WebsiteHostError)?;
+        }?;
         match url.host() {
-            Some(Host::Domain(host)) => match Host::parse(host).map_err(|_| WebsiteHostError)? {
+            Some(Host::Domain(host)) => match Host::parse(host)? {
                 Host::Domain(host) => LoginDomainHost::try_from(host.as_str()).map(Self::Domain),
                 Host::Ipv4(host) => Ok(Self::Ipv4(host)),
                 Host::Ipv6(host) => Ok(Self::Ipv6(host)),
             },
             Some(Host::Ipv4(host)) => Ok(Self::Ipv4(host)),
             Some(Host::Ipv6(host)) => Ok(Self::Ipv6(host)),
-            None => Err(WebsiteHostError),
+            None => Err(WebsiteHostError::Invalid),
         }
     }
 }
@@ -81,12 +80,12 @@ impl TryFrom<&str> for LoginDomainHost {
         .to_ascii_lowercase();
         match host.len() {
             1..=253 => {}
-            _ => return Err(WebsiteHostError),
+            _ => return Err(WebsiteHostError::Invalid),
         }
         for label in host.split('.') {
             match label.len() {
                 1..=63 => {}
-                _ => return Err(WebsiteHostError),
+                _ => return Err(WebsiteHostError::Invalid),
             }
             match label.starts_with('-')
                 || label.ends_with('-')
@@ -94,7 +93,7 @@ impl TryFrom<&str> for LoginDomainHost {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
             {
-                true => return Err(WebsiteHostError),
+                true => return Err(WebsiteHostError::Invalid),
                 false => {}
             }
         }

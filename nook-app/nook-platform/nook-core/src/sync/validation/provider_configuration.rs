@@ -10,6 +10,7 @@ use tsify::Tsify;
 use zeroize::ZeroizeOnDrop;
 
 use super::{DEFAULT_GITHUB_REPO_NAME, ValidationError, ValidationResult};
+use crate::DrivePermissionUrlError;
 
 mod github;
 mod s3;
@@ -38,12 +39,12 @@ impl TryFrom<String> for GoogleDriveFolderId {
 
 impl GoogleDriveFolderId {
     /// Validated folder IDs consist entirely of unreserved URL characters.
-    pub fn permissions_url(&self) -> Result<url::Url, crate::ProtocolViolation> {
+    pub fn permissions_url(&self) -> Result<url::Url, DrivePermissionUrlError> {
         let Self(id) = self;
         url::Url::parse(&format!(
             "https://www.googleapis.com/drive/v3/files/{id}/permissions"
         ))
-        .map_err(|_| crate::ProtocolViolation::InvalidTarget)
+        .map_err(DrivePermissionUrlError::Target)
     }
 
     /// A Drive folder id: at most 256 ASCII letters, digits, `-`, and `_`.

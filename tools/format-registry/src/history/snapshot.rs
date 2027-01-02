@@ -206,6 +206,7 @@ mod tests {
     //! Audit the exact set of approved child references in the checked release.
     //! Snapshot verification separately matches each shape to the compiler.
     use super::{BTreeSet, Path, Snapshot};
+    use crate::tests::RegistryTestError;
     use serde_json::Value;
 
     #[derive(Default)]
@@ -240,8 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn reconciliation_begins_with_the_readable_v2_prefix() -> Result<(), Box<dyn std::error::Error>>
-    {
+    fn reconciliation_begins_with_the_readable_v2_prefix() -> Result<(), RegistryTestError> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("history.json");
         let archive = Snapshot::read_previous(&path)?;
         let first = archive
@@ -249,7 +249,7 @@ mod tests {
             .iter()
             .find(|entry| entry.id == "pending-identity-reconciliation")
             .and_then(|entry| entry.history.first())
-            .ok_or("missing reconciliation payload")?;
+            .ok_or(RegistryTestError::ReconciliationPayload)?;
         assert_eq!(first.change.version, semver::Version::new(2, 0, 0));
         assert!(first.change.previous_version.is_none());
         assert!(
@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn directory_v1_records_the_member_key_without_rewriting_the_existing_key_archive()
-    -> Result<(), Box<dyn std::error::Error>> {
+    -> Result<(), RegistryTestError> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("history.json");
         let archive = Snapshot::read_previous(&path)?;
         let first = |name: &str| {
@@ -275,7 +275,7 @@ mod tests {
                 .iter()
                 .find(|entry| entry.id == name)
                 .and_then(|entry| entry.history.first())
-                .ok_or("missing V1")
+                .ok_or(RegistryTestError::FirstRevision)
         };
         let directory = first("identity-directory")?;
         assert_eq!(directory.formats, ["identityDirectory"]);
@@ -292,23 +292,26 @@ mod tests {
         let member = &definitions["nook_auth2::auth::identity::IdentityMember"];
         let fields = member["body"]["fields"]
             .as_array()
-            .ok_or("missing member fields")?;
+            .ok_or(RegistryTestError::MemberFields)?;
         let signing = fields
             .iter()
             .find(|field| field["name"] == "signing_public_key")
-            .ok_or("missing member key")?;
+            .ok_or(RegistryTestError::MemberKey)?;
         assert_eq!(signing["ty"]["path"], key.rust_type);
         Ok(())
     }
 
     #[test]
     fn every_independent_child_is_tagged_and_signed_inputs_stay_fixed()
-    -> Result<(), Box<dyn std::error::Error>> {
+    -> Result<(), RegistryTestError> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("history.json");
         let archive = Snapshot::read_previous(&path)?;
         let mut references = References::default();
         for entry in archive.objects {
-            let current = entry.history.last().ok_or("missing active revision")?;
+            let current = entry
+                .history
+                .last()
+                .ok_or(RegistryTestError::ActiveRevision)?;
             if matches!(
                 entry.id.as_str(),
                 "identity-event" | "stored-vault-yaml" | "local-identity-keyring"
@@ -316,7 +319,7 @@ mod tests {
                 let (first, tagged) = entry
                     .history
                     .split_first()
-                    .ok_or("missing released revision")?;
+                    .ok_or(RegistryTestError::ReleasedRevision)?;
                 assert_eq!(first.change.version.major, 1);
                 assert!(first.wire.get("envelope").is_none());
                 assert!(!tagged.is_empty());
@@ -383,14 +386,13 @@ mod tests {
 
 #[cfg(test)]
 mod comparison_tests {
-    use std::{error::Error as StdError, fs, path::Path};
+    use std::{fs, path::Path};
 
     use super::super::*;
     use super::{SnapshotFile, SnapshotSource};
+    use crate::tests::RegistryTestError;
     use serde_json::json;
     use tempfile::TempDir;
-
-    type Test = Result<(), Box<dyn StdError>>;
 
     struct Model<'a> {
         id: &'a str,
@@ -412,7 +414,7 @@ mod comparison_tests {
             }
         }
 
-        fn record(self, variants: &[&str]) -> TypeRecord {
+        fn record(self, variants: &[&str]) -> serde_json::Result<TypeRecord> {
             let Self { id, versions } = self;
             let mut changes = Vec::new();
             let mut prior = None;
@@ -428,7 +430,6 @@ mod comparison_tests {
                 "id": id, "typeKind": "enum", "rustType": format!("model::{id}"), "formats":["vault"],
                 "version": prior, "wire": {"variants": variants}, "changes": changes
             }))
-            .expect("valid fixture")
         }
     }
 
@@ -463,12 +464,13 @@ mod comparison_tests {
     }
 
     #[test]
-    fn all_registered_models_emitted_in_id_order_and_only_changed_history_grows() -> Test {
-        let mut alpha = Model::v1("a").record(&["Read", "Write"]);
+    fn all_registered_models_emitted_in_id_order_and_only_changed_history_grows()
+    -> Result<(), RegistryTestError> {
+        let mut alpha = Model::v1("a").record(&["Read", "Write"])?;
         alpha.type_kind = TypeKind::Struct;
         alpha.formats.clear();
         alpha.wire = json!({"fields":["name"]});
-        let beta = Model::v1("b").record(&["One"]);
+        let beta = Model::v1("b").record(&["One"])?;
         let base = ArchiveFixture::initial(vec![beta.clone(), alpha.clone()])?;
         assert_eq!(base.objects[0].id, "a");
         assert!(base.objects[0].history[0].formats.is_empty());
@@ -480,7 +482,7 @@ mod comparison_tests {
             id: "b",
             versions: &["1.0.0", "2.7.0-beta.2"],
         }
-        .record(&["One", "ArbitraryNewVariant"]);
+        .record(&["One", "ArbitraryNewVariant"])?;
         let updated =
             ArchiveFixture::from(&base).compare(vec![next_beta.clone(), alpha.clone()])?;
         assert_eq!(updated.objects[0], base.objects[0]);
@@ -498,26 +500,27 @@ mod comparison_tests {
     }
 
     #[test]
-    fn retained_reader_after_retired_v1_still_matches_its_writer() -> Test {
+    fn retained_reader_after_retired_v1_still_matches_its_writer() -> Result<(), RegistryTestError>
+    {
         let versions = ["1.0.0", "2.0.0", "3.0.0"];
         let first = ArchiveFixture::initial(vec![
             Model {
                 id: "keyring",
                 versions: &versions[..1],
             }
-            .record(&["Retired"]),
+            .record(&["Retired"])?,
         ])?;
         let second = Model {
             id: "keyring",
             versions: &versions[..2],
         }
-        .record(&["Supported"]);
+        .record(&["Supported"])?;
         let base = ArchiveFixture::from(&first).compare(vec![second.clone()])?;
         let mut current = Model {
             id: "keyring",
             versions: &versions,
         }
-        .record(&["Latest"]);
+        .record(&["Latest"])?;
         current.historical.push(crate::HistoricalPayload {
             archive_path: second.rust_type,
             type_kind: second.type_kind,
@@ -534,12 +537,12 @@ mod comparison_tests {
     }
 
     #[test]
-    fn arbitrary_persisted_shape_changes_cannot_reuse_a_version() -> Test {
+    fn arbitrary_persisted_shape_changes_cannot_reuse_a_version() -> Result<(), RegistryTestError> {
         let original = Model {
             id: "event",
             versions: &["1.2.0"],
         }
-        .record(&["Pin"]);
+        .record(&["Pin"])?;
         let base = ArchiveFixture::initial(vec![original.clone()])?;
         for altered in [
             json!({"variants":["Pin","Passkey"]}),
@@ -558,31 +561,28 @@ mod comparison_tests {
     }
 
     #[test]
-    fn rejects_missing_reused_downgraded_versions_and_nonmonotonic_semver() -> Test {
+    fn rejects_missing_reused_downgraded_versions_and_nonmonotonic_semver()
+    -> Result<(), RegistryTestError> {
         let original = Model {
             id: "id",
             versions: &["2.0.0-rc.2"],
         }
-        .record(&["A"]);
+        .record(&["A"])?;
         let base = ArchiveFixture::initial(vec![original.clone()])?;
         for invalid_version in ["1.99.99", "2.0.0-rc.1", "2.0.0-rc.2+build"] {
             let invalid = Model {
                 id: "id",
                 versions: &["2.0.0-rc.2", invalid_version],
             }
-            .record(&["B"]);
+            .record(&["B"])?;
             assert!(ArchiveFixture::from(&base).compare(vec![invalid]).is_err());
         }
         let stable = Model {
             id: "id",
             versions: &["2.0.0-rc.2", "2.0.0"],
         }
-        .record(&["A", "B"]);
-        assert!(
-            ArchiveFixture::from(&base)
-                .compare(vec![stable.clone()])
-                .is_ok()
-        );
+        .record(&["A", "B"])?;
+        ArchiveFixture::from(&base).compare(vec![stable.clone()])?;
         let mut missing = stable.clone();
         missing.changes[1].previous_version = None;
         assert!(ArchiveFixture::from(&base).compare(vec![missing]).is_err());
@@ -603,21 +603,22 @@ mod comparison_tests {
     }
 
     #[test]
-    fn preserves_unbounded_history_and_requires_attested_intermediate_shapes() -> Test {
-        let mut declaration = Model::v1("id").record(&["A"]);
+    fn preserves_unbounded_history_and_requires_attested_intermediate_shapes()
+    -> Result<(), RegistryTestError> {
+        let mut declaration = Model::v1("id").record(&["A"])?;
         let base = ArchiveFixture::initial(vec![declaration.clone()])?;
         let mut proposed = base.clone();
         for major in 2..=6 {
             let previous_digest = proposed.objects[0]
                 .history
                 .last()
-                .ok_or("missing previous history")?
+                .ok_or(RegistryTestError::PreviousHistory)?
                 .descriptor_sha256
                 .clone();
             let old = declaration
                 .changes
                 .last()
-                .ok_or("missing previous declaration")?
+                .ok_or(RegistryTestError::PreviousDeclaration)?
                 .version
                 .clone();
             let new = semver::Version::new(major, 0, 0);
@@ -664,16 +665,16 @@ mod comparison_tests {
     }
 
     #[test]
-    fn public_release_checks_reviewed_intermediate_commits_without_a_second_source_binding() -> Test
-    {
-        let base = ArchiveFixture::initial(vec![Model::v1("id").record(&["A"])])?;
-        let second = Model::v2("id").record(&["A", "B"]);
+    fn public_release_checks_reviewed_intermediate_commits_without_a_second_source_binding()
+    -> Result<(), RegistryTestError> {
+        let base = ArchiveFixture::initial(vec![Model::v1("id").record(&["A"])?])?;
+        let second = Model::v2("id").record(&["A", "B"])?;
         let reviewed = ArchiveFixture::from(&base).compare(vec![second])?;
         let third = Model {
             id: "id",
             versions: &["1.0.0", "2.0.0", "3.0.0"],
         }
-        .record(&["B"]);
+        .record(&["B"])?;
         let final_state = ArchiveFixture::from(&reviewed).compare(vec![third.clone()])?;
         assert!(
             ArchiveFixture {
@@ -694,10 +695,11 @@ mod comparison_tests {
     }
 
     #[test]
-    fn type_retirements_and_renames_need_permanent_reciprocal_tombstones() -> Test {
-        let original = Model::v1("old").record(&["A"]);
+    fn type_retirements_and_renames_need_permanent_reciprocal_tombstones()
+    -> Result<(), RegistryTestError> {
+        let original = Model::v1("old").record(&["A"])?;
         let base = ArchiveFixture::initial(vec![original.clone()])?;
-        let mut replacement = Model::v1("new").record(&["A"]);
+        let mut replacement = Model::v1("new").record(&["A"])?;
         assert!(
             ArchiveFixture::from(&base)
                 .compare(vec![original, replacement.clone()])
@@ -710,7 +712,7 @@ mod comparison_tests {
                 .compare(vec![replacement.clone()])
                 .is_err()
         );
-        let mut tombstone = Model::v2("old").record(&[]);
+        let mut tombstone = Model::v2("old").record(&[])?;
         tombstone.changes[1].operation = ChangeOperation::Retired;
         tombstone.changes[1].renamed_to = Some("new".into());
         tombstone.wire = Value::Null;
@@ -732,11 +734,12 @@ mod comparison_tests {
     }
 
     #[test]
-    fn syntax_and_unsupported_manifest_errors_are_distinct_from_initial_bootstrap() -> Test {
+    fn syntax_and_unsupported_manifest_errors_are_distinct_from_initial_bootstrap()
+    -> Result<(), RegistryTestError> {
         let dir = TempDir::new()?;
         let previous = dir.path().join("previous.json");
         let destination = dir.path().join("history.json");
-        let current = Model::v1("id").record(&["A"]);
+        let current = Model::v1("id").record(&["A"])?;
         let update = || {
             HistoryPlan::Update(SourceBase::Previous(previous.clone())).synchronize(
                 ArchiveRequest {
@@ -768,11 +771,12 @@ mod comparison_tests {
     }
 
     #[test]
-    fn invalid_update_never_changes_destination_and_repeated_updates_are_byte_identical() -> Test {
+    fn invalid_update_never_changes_destination_and_repeated_updates_are_byte_identical()
+    -> Result<(), RegistryTestError> {
         let temp = TempDir::new()?;
         let old_file = temp.path().join("base");
         let destination = temp.path().join("current");
-        let current = Model::v1("id").record(&["A"]);
+        let current = Model::v1("id").record(&["A"])?;
         HistoryPlan::Update(SourceBase::Bootstrap).synchronize(ArchiveRequest {
             registry: Registry {
                 types: vec![current.clone()],
@@ -800,7 +804,7 @@ mod comparison_tests {
             id: "id",
             versions: &["1.0.0", "1.1.0"],
         }
-        .record(&["A", "B"]);
+        .record(&["A", "B"])?;
         assert!(check().synchronize(request(valid.clone())).is_err());
         update().synchronize(request(valid.clone()))?;
         let updated_bytes = fs::read(&destination)?;
@@ -825,8 +829,9 @@ mod comparison_tests {
     }
 
     #[test]
-    fn reordered_source_wire_object_keys_do_not_change_canonical_history_bytes() -> Test {
-        let mut model = Model::v1("id").record(&["A"]);
+    fn reordered_source_wire_object_keys_do_not_change_canonical_history_bytes()
+    -> Result<(), RegistryTestError> {
+        let mut model = Model::v1("id").record(&["A"])?;
         model.wire = json!({"tags": {"a": 1,"z": 2}});
         let snapshot = ArchiveFixture::initial(vec![model])?;
         let bytes = publication::CanonicalSnapshot::try_from(&snapshot)?;
@@ -845,18 +850,19 @@ mod comparison_tests {
     }
 
     #[test]
-    fn malformed_owning_declarations_leave_the_existing_snapshot_intact() -> Test {
+    fn malformed_owning_declarations_leave_the_existing_snapshot_intact()
+    -> Result<(), RegistryTestError> {
         let directory = TempDir::new()?;
         let trusted = directory.path().join("trusted.json");
         let destination = directory.path().join("proposed.json");
-        let v1 = Model::v1("event").record(&["A"]);
+        let v1 = Model::v1("event").record(&["A"])?;
         HistoryPlan::Update(SourceBase::Bootstrap).synchronize(ArchiveRequest {
             registry: Registry { types: vec![v1] },
             snapshot: &trusted,
         })?;
         let original_bytes = fs::read(&trusted)?;
         fs::write(&destination, &original_bytes)?;
-        let v2 = Model::v2("event").record(&["B"]);
+        let v2 = Model::v2("event").record(&["B"])?;
         let valid = &v2.changes[1];
         for malformed in [
             TypeChange {
@@ -895,10 +901,10 @@ mod comparison_tests {
     }
 
     #[test]
-    fn mismatched_retirement_shape_and_revival_require_a_new_id() -> Test {
-        let v1 = Model::v1("stable").record(&["A"]);
+    fn mismatched_retirement_shape_and_revival_require_a_new_id() -> Result<(), RegistryTestError> {
+        let v1 = Model::v1("stable").record(&["A"])?;
         let base = ArchiveFixture::initial(vec![v1])?;
-        let mut retired = Model::v2("stable").record(&["A"]);
+        let mut retired = Model::v2("stable").record(&["A"])?;
         retired.changes[1].operation = ChangeOperation::Retired;
         assert!(
             ArchiveFixture::from(&base)
@@ -911,19 +917,20 @@ mod comparison_tests {
             id: "stable",
             versions: &["1.0.0", "2.0.0", "3.0.0"],
         }
-        .record(&["C"]);
+        .record(&["C"])?;
         revived.changes[1] = retired.changes[1].clone();
         assert!(ArchiveFixture::from(&after).compare(vec![revived]).is_err());
         Ok(())
     }
 
     #[test]
-    fn forged_digest_and_wrong_wire_shape_cannot_be_used_as_a_trusted_prefix() -> Test {
+    fn forged_digest_and_wrong_wire_shape_cannot_be_used_as_a_trusted_prefix()
+    -> Result<(), RegistryTestError> {
         let mut original = Model {
             id: "original",
             versions: &["1.2.3"],
         }
-        .record(&["A", "B"]);
+        .record(&["A", "B"])?;
         let base = ArchiveFixture::initial(vec![original.clone()])?;
         let mut tampered = SnapshotFile {
             schema_version: base.schema_version,

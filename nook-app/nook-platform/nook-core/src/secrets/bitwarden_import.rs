@@ -7,8 +7,12 @@
 mod encryption;
 mod items;
 use crate::SecretValue;
-use encryption::EncryptedBitwardenExport;
+pub use encryption::{
+    BitwardenArgonField, BitwardenEncryptedExportError, BitwardenKdfRange, UnsupportedBitwardenKdf,
+};
+use encryption::{BitwardenKeyDerivationError, BitwardenPasswordError, EncryptedBitwardenExport};
 use items::BitwardenItems;
+use nook_auth2::JsonInputError;
 use serde::{Deserialize, de::IgnoredAny};
 
 #[derive(Deserialize)]
@@ -64,19 +68,25 @@ use thiserror::Error;
 #[derive(Debug, Error)]
 pub enum BitwardenImportError {
     #[error("Bitwarden returned invalid JSON.")]
-    InvalidJson,
+    InvalidJson(#[from] JsonInputError),
     #[error("This is not a Bitwarden JSON export: the items list is missing.")]
     InvalidResponse,
     #[error("This password-protected Bitwarden export requires its export password.")]
     PasswordRequired,
     #[error("The Bitwarden export password is incorrect or the encrypted file was modified.")]
-    InvalidPassword,
+    InvalidPassword(#[from] BitwardenPasswordError),
     #[error(
         "This account-restricted Bitwarden export cannot be imported. Export a password-protected encrypted JSON file instead."
     )]
     AccountRestrictedExport,
     #[error("The encrypted Bitwarden export is invalid: {0}")]
-    InvalidEncryptedExport(String),
+    InvalidEncryptedExport(#[from] BitwardenEncryptedExportError),
+    #[error("The encrypted Bitwarden export is invalid: {0}")]
+    KeyDerivation(#[from] BitwardenKeyDerivationError),
+    #[error("The encrypted Bitwarden export is invalid: missing or invalid metadata.")]
+    InvalidMetadata,
+    #[error("The encrypted Bitwarden export is invalid: missing or invalid metadata.")]
+    MalformedMetadata(#[source] JsonInputError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,7 +135,7 @@ pub struct BitwardenExport<'a> {
 impl BitwardenExport<'_> {
     pub fn plan(self) -> Result<BitwardenImportPlan, BitwardenImportError> {
         let header: BitwardenExportHeader =
-            serde_json::from_str(self.json).map_err(|_| BitwardenImportError::InvalidJson)?;
+            serde_json::from_str(self.json).map_err(JsonInputError::from)?;
         if matches!(
             BitwardenEncryption::from(header.encrypted),
             BitwardenEncryption::Plaintext
@@ -145,9 +155,12 @@ impl BitwardenExport<'_> {
 }
 #[cfg(test)]
 mod tests {
-    use super::{BitwardenExport, BitwardenExportAccess, BitwardenImportError};
+    use super::{
+        BitwardenEncryptedExportError, BitwardenExport, BitwardenExportAccess, BitwardenImportError,
+    };
     use crate::{SecretValue, SecureNoteSecret};
-    use std::error::Error as _;
+    use hmac::digest::MacError;
+    use std::error::Error;
 
     #[test]
     fn dispatch_preserves_boolean_interpretation_and_restricted_precedence() -> anyhow::Result<()> {
@@ -185,7 +198,7 @@ mod tests {
                 password: BitwardenExportAccess::WithoutPassword
             }
             .plan(),
-            Err(BitwardenImportError::InvalidEncryptedExport(_))
+            Err(BitwardenImportError::InvalidMetadata)
         ));
         Ok(())
     }
@@ -325,12 +338,52 @@ mod tests {
         .plan() else {
             panic!("invalid KDF metadata must be rejected");
         };
-        assert!(matches!(
-            error,
-            BitwardenImportError::InvalidEncryptedExport(_)
-        ));
+        assert!(matches!(error, BitwardenImportError::InvalidMetadata));
         assert!(!format!("{error:?} {error}").contains("sensitive-token"));
         assert!(error.source().is_none());
+    }
+
+    #[test]
+    fn unsupported_kdf_is_reported_only_after_the_password_check() -> anyhow::Result<()> {
+        let json = r#"{
+            "encrypted":true,"passwordProtected":true,"salt":"",
+            "kdfType":42,"kdfIterations":0,"encKeyValidation_DO_NOT_EDIT":"","data":""
+        }"#;
+        assert!(matches!(
+            BitwardenExport {
+                json,
+                password: BitwardenExportAccess::WithoutPassword
+            }
+            .plan(),
+            Err(BitwardenImportError::PasswordRequired)
+        ));
+        let Err(error) = (BitwardenExport {
+            json,
+            password: BitwardenExportAccess::PasswordProvided("fixture"),
+        })
+        .plan() else {
+            anyhow::bail!("unsupported KDF must be rejected");
+        };
+        assert!(matches!(
+            error,
+            BitwardenImportError::InvalidEncryptedExport(
+                BitwardenEncryptedExportError::UnsupportedKdf(_)
+            )
+        ));
+        let cause = error
+            .source()
+            .ok_or_else(|| anyhow::anyhow!("missing encrypted export cause"))?;
+        assert!(cause.is::<BitwardenEncryptedExportError>());
+        assert!(
+            cause
+                .source()
+                .is_some_and(<dyn Error>::is::<super::UnsupportedBitwardenKdf>)
+        );
+        assert_eq!(
+            error.to_string(),
+            "The encrypted Bitwarden export is invalid: unsupported KDF type 42."
+        );
+        Ok(())
     }
 
     #[test]
@@ -385,7 +438,11 @@ mod tests {
         .plan()
         .err()
         .ok_or_else(|| anyhow::anyhow!("bitwarden import test should reject invalid input"))?;
-        assert!(matches!(error, BitwardenImportError::InvalidPassword));
+        assert!(matches!(error, BitwardenImportError::InvalidPassword(_)));
+        let cause = error
+            .source()
+            .ok_or_else(|| anyhow::anyhow!("missing validation cause"))?;
+        assert!(cause.source().is_some_and(<dyn Error>::is::<MacError>));
         Ok(())
     }
 }

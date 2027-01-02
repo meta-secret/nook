@@ -85,7 +85,7 @@ mod tests {
     }
     #[test]
     fn concurrent_access_grant_and_rotation_surface_conflict() -> anyhow::Result<()> {
-        let member = Installation::new()?;
+        let member = Installation::new();
         let mut graph = EventGraph::new();
         let genesis_id = {
             let prepared = ProjectionFixtures::genesis(graph, &member.signer)?;
@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn concurrent_join_request_does_not_conflict_with_rotation() -> anyhow::Result<()> {
         let owner_key = key();
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         let mut graph = EventGraph::new();
         let genesis_id = {
             let prepared = ProjectionFixtures::genesis(graph, &owner_key)?;
@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn ordered_security_changes_remain_resolved_without_a_checkpoint() -> anyhow::Result<()> {
         let owner_key = key();
-        let member = Installation::new()?;
+        let member = Installation::new();
         let mut graph = EventGraph::new();
         let genesis_id = {
             let prepared = ProjectionFixtures::genesis(graph, &owner_key)?;

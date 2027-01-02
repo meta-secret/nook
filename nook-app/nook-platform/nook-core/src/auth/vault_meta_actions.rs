@@ -11,12 +11,12 @@ use crate::EventLookup;
 use crate::MemberLabelState;
 use crate::{
     EventGraph, EventGraphVaultArchitecture, MemberLabel, StoredSecretRecord, SymmetricKey,
-    VaultMetaRecord, VaultOperation,
+    VaultHistoryError, VaultMetaRecord, VaultOperation, VaultResult,
 };
 use nook_auth2::{
-    AppId, AuthEnvelopes, AuthKeyId, DevicePublicKey, DeviceSigningPublicKey, IsoTimestamp,
-    JoinRequest, MultiDeviceError, MultiDeviceResult, SentinelParticipantEntry,
-    SentinelShareEnvelope, VaultMember, VaultMetaState,
+    AppId, AuthEnvelopes, AuthKeyId, DeviceIdentityFailure, DevicePublicKey,
+    DeviceSigningPublicKey, IsoTimestamp, JoinRequest, MultiDeviceError, MultiDeviceResult,
+    SentinelParticipantEntry, SentinelShareEnvelope, VaultMember, VaultMetaState,
 };
 use nook_auth2::{BuildMembersRecordsRequest, ResolveMemberRosterRequest};
 use std::collections::BTreeMap;
@@ -221,7 +221,7 @@ pub struct VaultMetaGraphProjection<'a> {
 
 impl<'a> VaultMetaGraphProjection<'a> {
     /// Rebuild graph-owned metadata while retaining the existing secret projection.
-    pub fn materialize(&self, state: &mut VaultMetaState) -> MultiDeviceResult<()> {
+    pub fn materialize(&self, state: &mut VaultMetaState) -> VaultResult<()> {
         let mut rebuilt = self.replay()?.state;
         rebuilt.secrets = mem::take(&mut state.secrets);
         *state = rebuilt;
@@ -234,8 +234,10 @@ impl<'a> VaultMetaGraphProjection<'a> {
         &self,
         state: &VaultMetaState,
         members_key: &SymmetricKey,
-    ) -> MultiDeviceResult<MemberRecordProjection> {
-        self.replay()?.project_member_records(state, members_key)
+    ) -> VaultResult<MemberRecordProjection> {
+        self.replay()?
+            .project_member_records(state, members_key)
+            .map_err(Into::into)
     }
 
     /// Only authorized Simple history can issue direct grants. A Sentinel
@@ -243,10 +245,10 @@ impl<'a> VaultMetaGraphProjection<'a> {
     pub(crate) fn rotation_members(
         self,
         members_key: &SymmetricKey,
-    ) -> MultiDeviceResult<Vec<StoredSecretRecord>> {
+    ) -> VaultResult<Vec<StoredSecretRecord>> {
         let replay = self.replay()?;
         let EventGraphVaultArchitecture::Simple = replay.architecture else {
-            return Err(MultiDeviceError::SentinelCeremonyRequired);
+            return Err(MultiDeviceError::SentinelCeremonyRequired.into());
         };
         match replay.project_member_records(&replay.state, members_key)? {
             MemberRecordProjection::Updated(records) => Ok(records),
@@ -255,7 +257,8 @@ impl<'a> VaultMetaGraphProjection<'a> {
                 .members
                 .into_iter()
                 .map(|(id, value)| StoredSecretRecord::try_from(VaultMetaRecord::Member(id, value)))
-                .collect(),
+                .collect::<MultiDeviceResult<_>>()
+                .map_err(Into::into),
         }
     }
 
@@ -264,7 +267,7 @@ impl<'a> VaultMetaGraphProjection<'a> {
         &self,
         state: &mut VaultMetaState,
         members_key: &SymmetricKey,
-    ) -> MultiDeviceResult<()> {
+    ) -> VaultResult<()> {
         let mut replay = self.replay()?;
         if let MemberRecordProjection::Updated(records) =
             replay.project_member_records(&replay.state, members_key)?
@@ -276,11 +279,11 @@ impl<'a> VaultMetaGraphProjection<'a> {
         Ok(())
     }
 
-    fn replay(&self) -> MultiDeviceResult<ApprovedProjection<'a>> {
+    fn replay(&self) -> VaultResult<ApprovedProjection<'a>> {
         let authorized = self
             .graph
             .authorized_roster()
-            .map_err(|error| MultiDeviceError::InvalidDeviceIdentity(error.to_string()))?;
+            .map_err(VaultHistoryError::Roster)?;
         let mut state = VaultMetaState::default();
         let mut active = BTreeMap::<AppId, ApprovedMember>::new();
         let mut checkpoint: &[StoredSecretRecord] = &[];
@@ -289,14 +292,12 @@ impl<'a> VaultMetaGraphProjection<'a> {
         let order = self
             .graph
             .topological_order()
-            .map_err(|error| MultiDeviceError::InvalidDeviceIdentity(error.to_string()))?;
+            .map_err(VaultHistoryError::Order)?;
         for event_id in order {
             let event = match self.graph.get(&event_id) {
                 EventLookup::Recorded(event) => event,
                 EventLookup::UnknownEvent => {
-                    return Err(MultiDeviceError::InvalidDeviceIdentity(format!(
-                        "Missing event {event_id} in graph."
-                    )));
+                    return Err(VaultHistoryError::MissingEvent(event_id).into());
                 }
             };
             for operation in &event.body.operations {
@@ -509,10 +510,7 @@ pub struct EventGraphDeviceAccess<'a> {
 }
 
 impl EventGraphDeviceAccess<'_> {
-    pub fn has_access(
-        &self,
-        request: &EventGraphDeviceAccessRequest<'_>,
-    ) -> MultiDeviceResult<bool> {
+    pub fn has_access(&self, request: &EventGraphDeviceAccessRequest<'_>) -> VaultResult<bool> {
         Ok(matches!(
             self.active_envelopes(request)?,
             DeviceAuthorization::Granted(_)
@@ -523,12 +521,13 @@ impl EventGraphDeviceAccess<'_> {
     pub fn active_envelopes(
         &self,
         request: &EventGraphDeviceAccessRequest<'_>,
-    ) -> MultiDeviceResult<DeviceAuthorization> {
+    ) -> VaultResult<DeviceAuthorization> {
         let derived_device_id = request.expected_public_key.try_app_id()?;
         if &derived_device_id != request.expected_device_id {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "Extension device_id does not match its encryption public key.".to_owned(),
-            ));
+                DeviceIdentityFailure::ExtensionPublicKeyMismatch,
+            )
+            .into());
         }
         let replay = VaultMetaGraphProjection::from(self.graph).replay()?;
         let Some(approved) = replay.active.get(request.expected_device_id) else {
@@ -553,7 +552,7 @@ pub struct EventGraphAuthorizationProjection<'a> {
 }
 
 impl EventGraphAuthorizationProjection<'_> {
-    pub fn active_auth_ids(&self) -> MultiDeviceResult<Vec<AuthKeyId>> {
+    pub fn active_auth_ids(&self) -> VaultResult<Vec<AuthKeyId>> {
         let replay = VaultMetaGraphProjection::from(self.graph).replay()?;
         let mut auth_ids = replay
             .active
@@ -621,7 +620,7 @@ mod tests {
     #[test]
     fn malformed_join_leaves_enrollment_and_sentinel_state_intact_until_revocation()
     -> anyhow::Result<()> {
-        let participants = [AppKey::generate()?, AppKey::generate()?];
+        let participants = [AppKey::generate(), AppKey::generate()];
         let [member, _] = &participants;
         let (_, shares) = SentinelShareEnvelope::create_sentinel_root_share_records(
             CreateSentinelRootShareRecordsRequest {
@@ -685,8 +684,8 @@ mod tests {
 
     #[test]
     fn mismatched_approval_leaves_the_join_pending() -> anyhow::Result<()> {
-        let applicant = AppKey::generate()?;
-        let other = AppKey::generate()?;
+        let applicant = AppKey::generate();
+        let other = AppKey::generate();
         let (signing, _) = SigningIdentity::generate()?;
         let requested_at = IsoTimestamp::parse("2026-08-15T00:00:00Z")?;
         let pending = crate::JoinRequestIssuance::with_signing_key(

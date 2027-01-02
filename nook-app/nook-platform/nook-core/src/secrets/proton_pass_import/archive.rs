@@ -4,10 +4,8 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Unique selected data is read only after checking for ambiguous entries.
-use super::{ArmoredProtonExport, PreparedExport, ProtonPassImportError};
-use crate::secrets::import_support::archive::{
-    ArchiveEntry, ArchiveIndex, EntryError, OpenedArchive,
-};
+use super::{ArmoredProtonExport, PreparedExport, ProtonPassExportError, ProtonPassImportError};
+use crate::secrets::import_support::archive::{ArchiveEntry, ArchiveIndex, OpenedArchive};
 use zeroize::Zeroizing;
 struct ProtonDataMember {
     index: ArchiveIndex,
@@ -34,22 +32,12 @@ impl ProtonPassArchive<'_> {
                 _ => continue,
             };
             if let Some(_previous) = selected.replace(ProtonDataMember { index, format }) {
-                return Err(ProtonPassImportError::InvalidExport(
-                    "ambiguous data files".to_owned(),
-                ));
+                return Err(ProtonPassExportError::AmbiguousDataFiles.into());
             }
         }
         let ProtonDataMember { index, format } =
             selected.ok_or(ProtonPassImportError::MissingDataFile)?;
-        let text =
-            self.archive
-                .read(ArchiveEntry::ProtonData(index))
-                .map_err(|error| match error {
-                    EntryError::TooLarge => ProtonPassImportError::ExportTooLarge,
-                    EntryError::Invalid | EntryError::Missing(_) => {
-                        ProtonPassImportError::InvalidExport("invalid export contents".to_owned())
-                    }
-                })?;
+        let text = self.archive.read(ArchiveEntry::ProtonData(index))?;
         Ok(SelectedProtonPassData(match format {
             DataFormat::Json => SelectedContent::Json(text),
             DataFormat::Pgp => SelectedContent::Pgp(text),
@@ -84,7 +72,7 @@ impl SelectedProtonPassData {
 #[cfg(test)]
 mod tests {
     use super::super::tests::ProtonPassZipFixture;
-    use super::super::{ProtonPassImportError, ProtonPassImportInput};
+    use super::super::{ProtonPassExportError, ProtonPassImportError, ProtonPassImportInput};
     use super::{ArchiveEntry, ProtonPassArchive};
     use std::io::{Cursor, Write};
     use zip::{ZipWriter, write::SimpleFileOptions};
@@ -113,7 +101,9 @@ mod tests {
             for password in ["", "nook-synthetic"] {
                 assert!(matches!(
                     ProtonPassImportInput::from(bytes.as_slice()).prepare(password),
-                    Err(ProtonPassImportError::InvalidExport(_))
+                    Err(ProtonPassImportError::InvalidExport(
+                        ProtonPassExportError::AmbiguousDataFiles
+                    ))
                 ));
             }
         }
@@ -129,7 +119,9 @@ mod tests {
         .build()?;
         assert!(matches!(
             ProtonPassImportInput::from(bytes.as_slice()).plan(),
-            Err(ProtonPassImportError::InvalidExport(_))
+            Err(ProtonPassImportError::InvalidExport(
+                ProtonPassExportError::Entry(_)
+            ))
         ));
         Ok(())
     }
@@ -177,7 +169,7 @@ mod tests {
         .build()?;
         assert!(matches!(
             ProtonPassImportInput::from(bytes.as_slice()).plan(),
-            Err(ProtonPassImportError::ExportTooLarge)
+            Err(ProtonPassImportError::EntryTooLarge(_))
         ));
         Ok(())
     }

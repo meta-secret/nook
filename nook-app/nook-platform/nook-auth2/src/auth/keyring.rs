@@ -277,7 +277,7 @@ impl Keyring {
                 .any(|existing| existing.app_id == member.app_id)
             {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "app key is already a member of this keyring".to_owned(),
+                    crate::DeviceIdentityFailure::AlreadyMember,
                 ));
             }
             self.members.push(member);
@@ -330,12 +330,12 @@ impl Keyring {
                 .position(|member| &member.app_id == app_id)
             else {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "app key is not a member of this keyring".to_owned(),
+                    crate::DeviceIdentityFailure::NotMember,
                 ));
             };
             if self.members.len() == 1 {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "keyring must keep at least one app key".to_owned(),
+                    crate::DeviceIdentityFailure::LastApp,
                 ));
             }
             for vault_dek in &mut self.vault_deks {
@@ -435,8 +435,8 @@ mod tests {
 
     #[test]
     fn keyring_generates_dek_for_members() -> anyhow::Result<()> {
-        let app_key = AppKey::generate()?;
-        let second_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
+        let second_key = AppKey::generate();
         let mut keyring =
             Keyring::create_with_app_key("Personal", &app_key, MemberLabelState::Unnamed)?;
         keyring = keyring.add_member(KeyringMember {
@@ -474,8 +474,8 @@ mod tests {
 
     #[test]
     fn member_remove_keeps_at_least_one_app_key() -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let first = AppKey::generate();
+        let second = AppKey::generate();
         let mut keyring =
             Keyring::create_with_app_key("Personal", &first, MemberLabelState::Unnamed)?;
         keyring = keyring.add_member(KeyringMember {

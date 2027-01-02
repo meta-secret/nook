@@ -5,6 +5,7 @@
 )]
 //! Typed service-worker response boundary for website login-save offers.
 
+use crate::LoginSaveSelectionError;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -64,20 +65,23 @@ pub enum WebsiteLoginSaveOfferResponse {
     Rejected { reason: String },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("website login-save offer response is malformed")]
-pub struct WebsiteLoginSaveOfferResponseDecodeError;
+pub enum WebsiteLoginSaveOfferResponseDecodeError {
+    Malformed,
+    Selection(#[from] LoginSaveSelectionError),
+}
 
 impl WebsiteLoginSaveOffer {
-    fn is_valid(&self) -> bool {
-        match self.selection.validate_baseline(&self.baseline) {
-            Ok(()) => {
-                !self.offer_id.trim().is_empty()
-                    && !self.vault_store_id.trim().is_empty()
-                    && !self.vault_name.trim().is_empty()
-            }
-            Err(_) => false,
+    fn validate(&self) -> Result<(), WebsiteLoginSaveOfferResponseDecodeError> {
+        self.selection.validate_baseline(&self.baseline)?;
+        if self.offer_id.trim().is_empty()
+            || self.vault_store_id.trim().is_empty()
+            || self.vault_name.trim().is_empty()
+        {
+            return Err(WebsiteLoginSaveOfferResponseDecodeError::Malformed);
         }
+        Ok(())
     }
 }
 
@@ -86,16 +90,18 @@ impl WebsiteLoginSaveOfferResponse {
         self,
     ) -> Result<WebsiteLoginSaveOfferResponse, WebsiteLoginSaveOfferResponseDecodeError> {
         match &self {
-            WebsiteLoginSaveOfferResponse::OfferAvailable { offer } if offer.is_valid() => Ok(self),
+            WebsiteLoginSaveOfferResponse::OfferAvailable { offer } => {
+                offer.validate()?;
+                Ok(self)
+            }
             WebsiteLoginSaveOfferResponse::NotRequired {}
             | WebsiteLoginSaveOfferResponse::Locked {}
             | WebsiteLoginSaveOfferResponse::Unavailable {} => Ok(self),
             WebsiteLoginSaveOfferResponse::Rejected { reason } if !reason.trim().is_empty() => {
                 Ok(self)
             }
-            WebsiteLoginSaveOfferResponse::OfferAvailable { .. }
-            | WebsiteLoginSaveOfferResponse::Rejected { .. } => {
-                Err(WebsiteLoginSaveOfferResponseDecodeError)
+            WebsiteLoginSaveOfferResponse::Rejected { .. } => {
+                Err(WebsiteLoginSaveOfferResponseDecodeError::Malformed)
             }
         }
     }
@@ -142,14 +148,17 @@ impl WebsiteLoginSavePendingResponse {
             ) => Ok(self),
             WebsiteLoginSavePendingResponse::Available(
                 WebsiteLoginSavePendingAvailable::Available { ok: true, offer },
-            ) if offer.is_valid() => Ok(self),
+            ) => {
+                offer.validate()?;
+                Ok(self)
+            }
             WebsiteLoginSavePendingResponse::Rejected(WebsiteLoginSavePendingRejected {
                 ok: false,
                 reason,
             }) if !reason.trim().is_empty() => Ok(self),
             WebsiteLoginSavePendingResponse::Available(_)
             | WebsiteLoginSavePendingResponse::Rejected(_) => {
-                Err(WebsiteLoginSaveOfferResponseDecodeError)
+                Err(WebsiteLoginSaveOfferResponseDecodeError::Malformed)
             }
         }
     }
@@ -172,7 +181,7 @@ impl WebsiteLoginSaveActionResponse {
                 Ok(self)
             }
             WebsiteLoginSaveActionResponse::Rejected { .. } => {
-                Err(WebsiteLoginSaveOfferResponseDecodeError)
+                Err(WebsiteLoginSaveOfferResponseDecodeError::Malformed)
             }
         }
     }
@@ -334,6 +343,7 @@ mod tests {
     #[test]
     fn offer_selection_rejects_conflicting_source_duplicate_and_unbounded_indices()
     -> anyhow::Result<()> {
+        use std::error::Error;
         let valid = Fixture::offer(WebsiteLoginSaveOfferDecision::Create)?;
         for selection in [
             LoginSaveCaptureSelection::ExplicitAuthentication,
@@ -350,11 +360,36 @@ mod tests {
         ] {
             let mut offer = valid.clone();
             offer.selection = selection;
-            assert!(
-                WebsiteLoginSaveOfferResponse::OfferAvailable { offer }
-                    .validate()
-                    .is_err()
+            let response = WebsiteLoginSaveOfferResponse::OfferAvailable {
+                offer: offer.clone(),
+            };
+            let Err(error) = response.validate() else {
+                anyhow::bail!("invalid login-save selection accepted");
+            };
+            let Some(cause) = error
+                .source()
+                .and_then(|source| source.downcast_ref::<LoginSaveSelectionError>())
+            else {
+                anyhow::bail!("selection cause missing");
+            };
+            if matches!(cause, LoginSaveSelectionError::OutOfScope(_)) {
+                assert!(
+                    cause
+                        .source()
+                        .is_some_and(<dyn Error + 'static>::is::<crate::LoginObservationError>)
+                );
+            }
+            assert_eq!(
+                error.to_string(),
+                "website login-save offer response is malformed"
             );
+            let pending = WebsiteLoginSavePendingResponse::Available(
+                WebsiteLoginSavePendingAvailable::Available {
+                    ok: true,
+                    offer: Box::new(offer),
+                },
+            );
+            assert_eq!(pending.validate(), Err(error));
         }
         let mut wire = serde_json::to_value(valid)?;
         wire.as_object_mut()

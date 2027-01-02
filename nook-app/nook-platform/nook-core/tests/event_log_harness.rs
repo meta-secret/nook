@@ -62,7 +62,7 @@ pub struct DeviceProvidersFlushed {
 impl EventLogDevice {
     pub fn genesis(label: &str) -> VaultResult<Self> {
         let keys = VaultKeys::generate()?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let store_id = StoreId::generate()?;
         let (signing, _) = SigningIdentity::generate()?;
         let session = VaultEventSession::new(store_id.to_string(), signing);
@@ -91,7 +91,7 @@ impl EventLogDevice {
                 peer.store_id().to_owned(),
                 peer.session.signing.clone(),
             ),
-            identity: AppKey::generate()?,
+            identity: AppKey::generate(),
             keys: peer.keys.clone(),
             crypto: VaultCrypto::new(&peer.keys.secrets_key)?,
         })

@@ -50,7 +50,9 @@ impl SentinelGenesisPolicy {
         if !self.participant_count.is_supported_quorum()
             || !self.threshold.is_valid_for(self.participant_count)
         {
-            return Err(MultiDeviceError::InvalidSentinelThreshold);
+            return Err(MultiDeviceError::InvalidSentinelThreshold(
+                crate::SentinelThresholdError::Policy,
+            ));
         }
         Ok(())
     }

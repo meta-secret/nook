@@ -25,6 +25,10 @@ use nook_companion_core::BackupCodePageText;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod authentication_action_projection;
+mod error;
+#[cfg(test)]
+use error::BridgeTestError;
+use error::WasmValueError;
 mod login_save;
 pub use login_save::*;
 mod authentication_login_checklist;
@@ -100,7 +104,7 @@ pub fn extract_backup_code_candidates(
     BackupCodePageText::from(text.as_str())
         .extract_backup_code_candidates()
         .into_ts()
-        .map_err(|_| JsError::new("Backup-code projection could not be encoded."))
+        .map_err(|_: tsify::Error| WasmValueError::BackupCodeProjection.into())
 }
 
 #[wasm_bindgen]
@@ -113,7 +117,7 @@ pub fn authentication_username_evidence(
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticationUsernameEvidence>, wasm_bindgen::JsError> {
     let result = <&nook_companion_core::PageInputFieldObservation>::from(field)
         .authentication_username_evidence();
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -129,10 +133,10 @@ pub fn strongest_authentication_username_evidence(
         .into_iter()
         .map(|value| value.to_rust())
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+        .map_err(WasmValueError::decode)?;
     let result =
         { AuthenticationUsernameEvidence::strongest_authentication_username_evidence(&evidence) };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 /// Username evidence strongest first, so a host picks the strongest of any
@@ -150,7 +154,7 @@ pub fn authentication_username_evidence_by_strength() -> Result<
         .iter()
         .map(Tsify::into_ts)
         .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| JsError::new("Typed WASM output could not be encoded."))
+        .map_err(WasmValueError::output)
 }
 
 #[wasm_bindgen]
@@ -161,11 +165,9 @@ pub fn authentication_username_evidence_by_strength() -> Result<
 pub fn classify_companion_authentication_outcome(
     input: &tsify::Ts<nook_companion_core::AuthenticationOutcomeClassification>,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticationOutcomeDecision>, wasm_bindgen::JsError> {
-    let input = input
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let input = input.to_rust().map_err(WasmValueError::decode)?;
     let result = { AuthenticationOutcomeDecision::classify(input.observation, input.timeout_ms) };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -176,16 +178,14 @@ pub fn classify_companion_authentication_outcome(
 pub fn classify_companion_authentication_outcome_with_default_timeout(
     observation: &tsify::Ts<nook_companion_core::AuthenticationOutcomeObservation>,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticationOutcomeDecision>, wasm_bindgen::JsError> {
-    let observation = observation
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let observation = observation.to_rust().map_err(WasmValueError::decode)?;
     let result = {
         AuthenticationOutcomeDecision::classify(
             observation,
             nook_companion_core::DEFAULT_OUTCOME_EVIDENCE_TIMEOUT_MS,
         )
     };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -196,11 +196,9 @@ pub fn classify_companion_authentication_outcome_with_default_timeout(
 pub fn validate_companion_authentication_outcome_decision(
     decision: &tsify::Ts<nook_companion_core::AuthenticationOutcomeDecision>,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticationOutcomeDecision>, wasm_bindgen::JsError> {
-    let decision = decision
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let decision = decision.to_rust().map_err(WasmValueError::decode)?;
     let result = { decision };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[cfg(test)]
@@ -351,10 +349,9 @@ mod tests {
     }
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
-    fn pairing_storage_exports_preserve_released_keys() -> Result<(), String> {
+    fn pairing_storage_exports_preserve_released_keys() -> Result<(), JsError> {
         assert_eq!(
-            extension_pairing_grant_storage_key("store_abcdefghijk")
-                .map_err(|error| format!("{error:?}"))?,
+            extension_pairing_grant_storage_key("store_abcdefghijk")?,
             "nook:extension-pairing-grant:store_abcdefghijk"
         );
         assert_eq!(
@@ -367,6 +364,7 @@ mod tests {
 
 #[cfg(all(test, target_arch = "wasm32"))]
 mod wasm_tests {
+    use crate::WasmValueError;
     use nook_companion_core::ExtensionSessionStatusAvailability;
     use nook_companion_core::{
         AuthenticationApprovalRequirement, AuthenticationSavedLoginCapability,
@@ -375,9 +373,7 @@ mod wasm_tests {
         AuthenticationWorkflowStage, ExtensionSessionDeviceProtectionStatusWire,
         WebsiteLoginMatchAvailabilityKind,
     };
-    use std::fmt;
     use tsify::Ts;
-    use wasm_bindgen::JsError;
 
     use nook_companion_core::{
         AuthenticationBackupCodesEvidence, AuthenticationBackupCodesObservation,
@@ -445,10 +441,6 @@ mod wasm_tests {
         count: u32,
     }
 
-    fn js_error(error: impl fmt::Display) -> wasm_bindgen::JsError {
-        JsError::new(&error.to_string())
-    }
-
     #[wasm_bindgen_test]
     fn session_status_bridge_classifies_supported_device_states()
     -> Result<(), wasm_bindgen::JsError> {
@@ -479,7 +471,8 @@ mod wasm_tests {
                 status,
                 device: SessionFixtureDevice::Omitted,
             };
-            let js_input = serde_wasm_bindgen::to_value(&fixture).map_err(js_error)?;
+            let js_input =
+                serde_wasm_bindgen::to_value(&fixture).map_err(WasmValueError::serialize)?;
             let wire = Ts::new_unchecked(js_input);
             assert_eq!(
                 super::decode_extension_session_status_response(&wire)?,
@@ -495,7 +488,8 @@ mod wasm_tests {
                 device_signing_public_key: "signing",
             }),
         };
-        let js_input = serde_wasm_bindgen::to_value(&unlocked).map_err(js_error)?;
+        let js_input =
+            serde_wasm_bindgen::to_value(&unlocked).map_err(WasmValueError::serialize)?;
         let wire = Ts::new_unchecked(js_input);
         assert_eq!(
             super::decode_extension_session_status_response(&wire)?,
@@ -528,12 +522,12 @@ mod wasm_tests {
                 facts: Box::default(),
             },
         };
-        let js_input = serde_wasm_bindgen::to_value(&fixture).map_err(js_error)?;
+        let js_input = serde_wasm_bindgen::to_value(&fixture).map_err(WasmValueError::serialize)?;
         let wire = Ts::new_unchecked(js_input);
         let decoded = super::decode_authentication_workflow_runtime_response(&wire)?;
         let js_output = decoded.js_value();
         let result: RuntimeResponseResult =
-            serde_wasm_bindgen::from_value(js_output).map_err(js_error)?;
+            serde_wasm_bindgen::from_value(js_output).map_err(WasmValueError::deserialize)?;
         assert_eq!(
             result.login_matches.kind,
             WebsiteLoginMatchAvailabilityKind::Ready
@@ -543,8 +537,7 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn backup_code_classifier_round_trips_both_typed_wasm_variants()
-    -> Result<(), serde_wasm_bindgen::Error> {
+    fn backup_code_classifier_round_trips_both_typed_wasm_variants() -> Result<(), WasmValueError> {
         for (text, expected) in [
             (
                 "Use a backup code instead",
@@ -564,9 +557,10 @@ mod wasm_tests {
                     text,
                     candidate_presence: BackupCodeCandidatePresence::Absent,
                 });
-            let js_value = serde_wasm_bindgen::to_value(&classified)?;
+            let js_value =
+                serde_wasm_bindgen::to_value(&classified).map_err(WasmValueError::serialize)?;
             let decoded: AuthenticationBackupCodesObservation =
-                serde_wasm_bindgen::from_value(js_value)?;
+                serde_wasm_bindgen::from_value(js_value).map_err(WasmValueError::deserialize)?;
             assert_eq!(classified, expected);
             assert_eq!(decoded, expected);
         }
@@ -608,22 +602,25 @@ mod ingress_tests {
             String::new(),
         );
         assert_eq!(
-            authentication_username_evidence(&field)?.to_rust()?,
+            authentication_username_evidence(&field)?
+                .to_rust()
+                .map_err(WasmValueError::decode)?,
             AuthenticationUsernameEvidence::Strong
         );
         let strong = AuthenticationUsernameEvidence::Strong;
         let explicit = AuthenticationUsernameEvidence::Explicit;
         assert_eq!(
             strongest_authentication_username_evidence(vec![
-                strong.into_ts()?,
-                explicit.into_ts()?
+                strong.into_ts().map_err(WasmValueError::encode)?,
+                explicit.into_ts().map_err(WasmValueError::encode)?
             ])?
-            .to_rust()?,
+            .to_rust()
+            .map_err(WasmValueError::decode)?,
             explicit
         );
         assert!(
             strongest_authentication_username_evidence(vec![
-                strong.into_ts()?,
+                strong.into_ts().map_err(WasmValueError::encode)?,
                 Ts::new_unchecked(JsValue::NULL)
             ])
             .is_err()
@@ -641,19 +638,27 @@ mod ingress_tests {
             observation,
             timeout_ms: 1000u32.into(),
         };
-        let decision =
-            classify_companion_authentication_outcome(&classification.into_ts()?)?.to_rust()?;
+        let decision = classify_companion_authentication_outcome(
+            &classification.into_ts().map_err(WasmValueError::encode)?,
+        )?
+        .to_rust()
+        .map_err(WasmValueError::decode)?;
         assert_eq!(decision.verdict, AuthenticationOutcomeVerdict::Sufficient);
         assert!(decision.allows_credential_commit);
         assert_eq!(
             classify_companion_authentication_outcome_with_default_timeout(
-                &observation.into_ts()?
+                &observation.into_ts().map_err(WasmValueError::encode)?
             )?
-            .to_rust()?,
+            .to_rust()
+            .map_err(WasmValueError::decode)?,
             decision
         );
         assert_eq!(
-            validate_companion_authentication_outcome_decision(&decision.into_ts()?)?.to_rust()?,
+            validate_companion_authentication_outcome_decision(
+                &decision.into_ts().map_err(WasmValueError::encode)?
+            )?
+            .to_rust()
+            .map_err(WasmValueError::decode)?,
             decision
         );
         assert!(
@@ -666,7 +671,9 @@ mod ingress_tests {
             .is_err()
         );
         let contradictory = serde_json::json!({"verdict": AuthenticationOutcomeVerdict::Sufficient,"allowsCredentialCommit":false});
-        let raw = contradictory.serialize(&Serializer::json_compatible())?;
+        let raw = contradictory
+            .serialize(&Serializer::json_compatible())
+            .map_err(WasmValueError::serialize)?;
         assert!(
             validate_companion_authentication_outcome_decision(&Ts::new_unchecked(raw)).is_err()
         );

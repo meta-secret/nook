@@ -6,30 +6,49 @@
 //! Apple Passwords and Safari export admission into typed plaintext secrets.
 mod archive;
 mod records;
-use super::import_support::archive::{ArchiveError, CsvExport, CsvExportError};
+use super::import_support::archive::{ArchiveError, CsvExport, CsvExportError, EntryError};
+use super::import_support::csv_reader::CsvIssuerError;
 use crate::SecretValue;
 use archive::SafariArchive;
 pub use records::ApplePasswordsCsvInput;
 use thiserror::Error;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display, strum::EnumString)]
+#[strum(ascii_case_insensitive)]
+pub enum ApplePasswordsColumn {
+    Title,
+    #[strum(serialize = "URL")]
+    Url,
+    Username,
+    Password,
+}
+
+#[derive(Debug, Error)]
+pub enum ApplePasswordsArchiveError {
+    #[error("expected UTF-8 CSV or a Safari browsing-data ZIP archive")]
+    InvalidText(#[source] CsvExportError),
+    #[error("invalid export contents")]
+    InvalidContents(#[source] CsvExportError),
+}
+
 #[derive(Debug, Error)]
 pub enum ApplePasswordsImportError {
     #[error("The Apple Passwords or Safari export is too large to import safely.")]
-    ExportTooLarge,
+    ExportTooLarge(#[source] CsvExportError),
     #[error("The Apple Passwords CSV export is too large to import safely.")]
-    CsvTooLarge,
+    CsvTooLarge(#[source] CsvExportError),
     #[error("The Apple Passwords CSV contains too many rows to import safely.")]
     TooManyRecords,
     #[error("This Safari browsing-data archive does not contain a passwords CSV export.")]
     MissingPasswordsFile,
     #[error("This is not a valid Safari browsing-data ZIP archive: {0}")]
-    InvalidArchive(String),
+    InvalidArchive(#[from] ApplePasswordsArchiveError),
     #[error("This is not an Apple Passwords CSV export. The {0} column is missing.")]
-    MissingColumn(&'static str),
+    MissingColumn(ApplePasswordsColumn),
     #[error("The Apple Passwords CSV is invalid: {0}")]
     InvalidCsv(#[from] csv::Error),
     #[error("The bundled authenticator issuer catalog is invalid: {0}")]
-    InvalidIssuerCatalog(#[from] crate::AuthenticatorIssuerHostsError),
+    InvalidIssuerCatalog(#[from] CsvIssuerError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,28 +100,47 @@ impl ApplePasswordsExportInput<'_> {
 impl From<CsvExportError> for ApplePasswordsImportError {
     fn from(error: CsvExportError) -> Self {
         match error {
-            CsvExportError::Archive(error) => Self::from(error),
-            CsvExportError::InvalidText => Self::InvalidArchive(
-                "expected UTF-8 CSV or a Safari browsing-data ZIP archive".to_owned(),
-            ),
-            CsvExportError::CsvTooLarge => Self::CsvTooLarge,
-        }
-    }
-}
-impl From<ArchiveError> for ApplePasswordsImportError {
-    fn from(error: ArchiveError) -> Self {
-        match error {
-            ArchiveError::TooLarge => Self::ExportTooLarge,
-            ArchiveError::Invalid => Self::InvalidArchive("invalid export contents".to_owned()),
+            CsvExportError::Archive(ArchiveError::TooLarge) => Self::ExportTooLarge(error),
+            CsvExportError::CsvTooLarge(_)
+            | CsvExportError::Entry(EntryError::TooLarge | EntryError::Size(_)) => {
+                Self::CsvTooLarge(error)
+            }
+            CsvExportError::InvalidText(_) => ApplePasswordsArchiveError::InvalidText(error).into(),
+            CsvExportError::Archive(ArchiveError::Invalid(_))
+            | CsvExportError::Entry(
+                EntryError::Invalid(_) | EntryError::Read(_) | EntryError::Missing { .. },
+            ) => ApplePasswordsArchiveError::InvalidContents(error).into(),
         }
     }
 }
 #[cfg(test)]
 pub(super) mod tests {
-    use super::{ApplePasswordsCsvInput, ApplePasswordsExportInput, ApplePasswordsImportError};
+    use super::{
+        ApplePasswordsArchiveError, ApplePasswordsCsvInput, ApplePasswordsExportInput,
+        ApplePasswordsImportError,
+    };
     use crate::LoginSecret;
     use crate::{SecretValue, TotpAlgorithm, TotpDigits, TotpPeriod};
     use std::io::Cursor;
+
+    #[test]
+    fn invalid_standalone_text_keeps_the_csv_and_utf8_causes() -> anyhow::Result<()> {
+        use std::{error::Error, str::Utf8Error};
+
+        let Err(error) = ApplePasswordsExportInput::from(b"private-marker\xff".as_slice()).plan()
+        else {
+            anyhow::bail!("invalid CSV was accepted");
+        };
+        let archive = error
+            .source()
+            .ok_or_else(|| anyhow::anyhow!("missing Safari error"))?;
+        let csv = archive
+            .source()
+            .ok_or_else(|| anyhow::anyhow!("missing CSV error"))?;
+        assert!(csv.source().is_some_and(<dyn Error>::is::<Utf8Error>));
+        assert!(!format!("{error:?}").contains("private-marker"));
+        Ok(())
+    }
 
     #[test]
     fn imports_login_notes_title_and_authenticator() -> anyhow::Result<()> {
@@ -265,6 +303,22 @@ pub(super) mod tests {
         let plan = ApplePasswordsExportInput::from(zip.as_slice()).plan()?;
         assert_eq!(plan.items.len(), 1);
         Ok(())
+    }
+
+    #[test]
+    fn distinguishes_non_utf8_text_from_a_malformed_zip() {
+        assert!(matches!(
+            ApplePasswordsExportInput::from(b"\xff".as_slice()).plan(),
+            Err(ApplePasswordsImportError::InvalidArchive(
+                ApplePasswordsArchiveError::InvalidText(_)
+            ))
+        ));
+        assert!(matches!(
+            ApplePasswordsExportInput::from(b"PK\x03\x04".as_slice()).plan(),
+            Err(ApplePasswordsImportError::InvalidArchive(
+                ApplePasswordsArchiveError::InvalidContents(_)
+            ))
+        ));
     }
 
     #[test]

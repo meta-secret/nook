@@ -31,7 +31,7 @@ mod fixtures_test {
             let (signing, _) = SigningIdentity::generate()?;
             let epoch = EventId::from_sha256_hex(&"a0".repeat(32))?;
             let mut vault = Self {
-                app: AppKey::generate()?,
+                app: AppKey::generate(),
                 signing,
                 graph: EventGraph::new(),
                 store_id: StoreId::parse(STORE)?,
@@ -95,7 +95,7 @@ mod fixtures_test {
         }
 
         pub(super) fn rotate(&mut self) -> anyhow::Result<()> {
-            self.revoke(&AppKey::generate()?)
+            self.revoke(&AppKey::generate())
         }
 
         pub(super) fn revoke(&mut self, peer: &AppKey) -> anyhow::Result<()> {
@@ -193,13 +193,13 @@ mod tests {
     use super::*;
     use crate::{
         EventInsertStatus, MemberLabel, MultiDeviceError, SigningIdentity, SymmetricKey,
-        ValidationError, VaultOperation,
+        SymmetricKeyError, ValidationError, VaultError, VaultOperation,
     };
 
     #[test]
     fn only_the_current_signed_pair_can_authorize_the_app() -> anyhow::Result<()> {
         let mut vault = SignedVault::new()?;
-        let peer = AppKey::generate()?;
+        let peer = AppKey::generate();
         assert!(matches!(
             VerifiedVaultReconciliation::verify(VaultReconciliationRequest {
                 app_key: &peer,
@@ -237,9 +237,9 @@ mod tests {
         vault.append(vec![vault.approval(&vault.app, &vault.signing)?])?;
         assert!(matches!(
             VerifiedVaultReconciliation::verify(VaultReconciliationRequest::from(&vault)),
-            Err(MultiDeviceError::Validation(
-                ValidationError::SymmetricKeyInvalid
-            ))
+            Err(VaultError::MultiDevice(MultiDeviceError::Validation(
+                ValidationError::SymmetricKeyInvalid(SymmetricKeyError::Reused)
+            )))
         ));
         Ok(())
     }
@@ -259,7 +259,7 @@ mod tests {
         neutral.advance_checkpoint()?;
         assert_eq!(neutral.verified()?.keys(), &rotated.keys);
 
-        let peer = AppKey::generate()?;
+        let peer = AppKey::generate();
         let (signer, _) = SigningIdentity::generate()?;
         for approval in [
             old.approval(&old.app, &old.signing)?,
@@ -273,7 +273,9 @@ mod tests {
             fork.advance_checkpoint()?;
             assert!(matches!(
                 VerifiedVaultReconciliation::verify(VaultReconciliationRequest::from(&fork)),
-                Err(MultiDeviceError::InvalidDeviceIdentity(_))
+                Err(VaultError::MultiDevice(
+                    MultiDeviceError::InvalidDeviceIdentity(_)
+                ))
             ));
         }
         Ok(())
@@ -372,7 +374,7 @@ mod tests {
         assert!(pending.verified().is_err());
 
         vault.append(vec![VaultOperation::DeviceRevoked {
-            device_id: AppKey::generate()?.app_id().clone(),
+            device_id: AppKey::generate().app_id().clone(),
         }])?;
         assert!(vault.verified().is_err());
         Ok(())

@@ -10,7 +10,9 @@ use super::{
     AppKey, AuthEnvelopes, JoinRequest, StoredSecretRecord, SymmetricKey, VaultKeys,
     VaultMetaRecord, VaultMetaState,
 };
-use crate::errors::{AgeCryptoError, MultiDeviceError, MultiDeviceResult, ValidationResult};
+use crate::errors::{
+    AgeCryptoError, AgeEncryptionSetupError, MultiDeviceError, MultiDeviceResult, ValidationResult,
+};
 use crate::wire::DecryptedBytes;
 use crate::{
     AgeArmoredCiphertext, AppId, AuthKeyId, CompactToken, DevicePublicKey, SecretId,
@@ -31,8 +33,7 @@ impl CompactToken {
     /// Generate the compact, URL-safe random suffix used by persisted ids.
     pub fn generate() -> MultiDeviceResult<Self> {
         let mut bytes = [0u8; 8];
-        getrandom::fill(&mut bytes)
-            .map_err(|error| MultiDeviceError::GenerateId(error.to_string()))?;
+        getrandom::fill(&mut bytes).map_err(MultiDeviceError::GenerateId)?;
         Self::parse(&URL_SAFE_NO_PAD.encode(bytes)).map_err(MultiDeviceError::Validation)
     }
 }
@@ -61,13 +62,15 @@ impl VaultKeys {
 
 impl AuthEnvelopes {
     pub fn parse(value: &str) -> MultiDeviceResult<Self> {
-        serde_json::from_str(value).map_err(MultiDeviceError::AuthEnvelopeJson)
+        serde_json::from_str(value)
+            .map_err(|error| MultiDeviceError::AuthEnvelopeJson(error.into()))
     }
 }
 
 impl JoinRequest {
     pub fn parse_json(value: &str) -> MultiDeviceResult<Self> {
-        let join: Self = serde_json::from_str(value).map_err(MultiDeviceError::JoinRequestJson)?;
+        let join: Self = serde_json::from_str(value)
+            .map_err(|error| MultiDeviceError::JoinRequestJson(error.into()))?;
         join.validate()?;
         Ok(join.curr())
     }
@@ -280,7 +283,7 @@ impl<'a> AuthRecordIssuance<'a> {
             secret_type: RecordTypeDeclarationV1::Undeclared,
             value: StoredRecordPayload::from(
                 serde_json::to_string(&envelopes)
-                    .map_err(MultiDeviceError::AuthEnvelopesSerialize)?,
+                    .map_err(|error| MultiDeviceError::AuthEnvelopesSerialize(error.into()))?,
             ),
         })
     }
@@ -324,27 +327,28 @@ impl<'a> AgeCiphertextSeal<'a> {
 
         let encryptor =
             age::Encryptor::with_recipients(iter::once(self.recipient as &dyn age::Recipient))
-                .map_err(|error| {
-                    MultiDeviceError::Age(AgeCryptoError::EncryptSetup(error.to_string()))
-                })?;
+                .map_err(AgeEncryptionSetupError)
+                .map_err(Box::new)
+                .map_err(AgeCryptoError::EncryptSetup)?;
         let mut armored = Vec::new();
         let armor_writer = ArmoredWriter::wrap_output(&mut armored, Format::AsciiArmor)
-            .map_err(|error| MultiDeviceError::Age(AgeCryptoError::ArmorWrap(error.to_string())))?;
+            .map_err(AgeCryptoError::ArmorWrap)?;
         let mut writer = encryptor
             .wrap_output(armor_writer)
-            .map_err(|error| MultiDeviceError::Age(AgeCryptoError::Encrypt(error.to_string())))?;
+            .map_err(AgeCryptoError::Encrypt)?;
         writer
             .write_all(self.plaintext)
-            .map_err(|error| MultiDeviceError::Age(AgeCryptoError::Write(error.to_string())))?;
+            .map_err(AgeCryptoError::Write)?;
         writer
             .finish()
-            .map_err(|error| MultiDeviceError::Age(AgeCryptoError::Finish(error.to_string())))?
+            .map_err(AgeCryptoError::Finish)?
             .finish()
-            .map_err(|error| {
-                MultiDeviceError::Age(AgeCryptoError::ArmorFinish(error.to_string()))
-            })?;
+            .map_err(AgeCryptoError::ArmorFinish)?;
         let armored = String::from_utf8(armored).map_err(|error| {
-            MultiDeviceError::Age(AgeCryptoError::InvalidUtf8Armor(error.to_string()))
+            use zeroize::Zeroize;
+            let reason = error.utf8_error();
+            error.into_bytes().zeroize();
+            AgeCryptoError::InvalidUtf8Armor(reason)
         })?;
         Ok(AgeArmoredCiphertext::from_trusted_armored(armored))
     }
@@ -362,7 +366,8 @@ impl<'a> AgeCiphertextOpen<'a> {
 
     fn open(self) -> MultiDeviceResult<crate::DecryptedPlaintext> {
         crate::DecryptedPlaintext::try_from(DecryptedBytes(self.open_bytes()?))
-            .map_err(|error| MultiDeviceError::Age(AgeCryptoError::Read(error.to_string())))
+            .map_err(|error| AgeCryptoError::Read(error.into()))
+            .map_err(MultiDeviceError::from)
     }
 
     fn open_bytes(self) -> MultiDeviceResult<zeroize::Zeroizing<Vec<u8>>> {
@@ -370,16 +375,14 @@ impl<'a> AgeCiphertextOpen<'a> {
 
         let decryptor =
             age::Decryptor::new_buffered(ArmoredReader::new(self.envelope.as_str().as_bytes()))
-                .map_err(|error| {
-                    MultiDeviceError::Age(AgeCryptoError::DecryptSetup(error.to_string()))
-                })?;
+                .map_err(|error| AgeCryptoError::DecryptSetup(error.into()))?;
         let mut reader = decryptor
             .decrypt(iter::once(self.identity as &dyn age::Identity))
-            .map_err(|error| MultiDeviceError::Age(AgeCryptoError::Decrypt(error.to_string())))?;
+            .map_err(AgeCryptoError::Decrypt)?;
         let mut decrypted = zeroize::Zeroizing::new(Vec::new());
         reader
             .read_to_end(&mut decrypted)
-            .map_err(|error| MultiDeviceError::Age(AgeCryptoError::Read(error.to_string())))?;
+            .map_err(|error| AgeCryptoError::Read(error.into()))?;
         Ok(decrypted)
     }
 }

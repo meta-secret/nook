@@ -17,6 +17,7 @@ use crate::{
     KeyringControlOperation, KeyringControlState, KeyringEvent, KeyringEventInsertStatus,
     KeyringEventSigning, KeyringId, KeyringMemberKeys, ReplicatedKeyringStanding, SigningIdentity,
 };
+use nook_event_log::KeyringControlError;
 use std::collections::BTreeSet;
 
 /// One keyring's log at a provider and the app key asking to join it.
@@ -106,14 +107,19 @@ impl TryFrom<SignedJoin<'_>> for AppliedKeyringWrite {
                 event_id,
                 bytes,
             }),
-            KeyringEventInsertStatus::Pending { .. }
-            | KeyringEventInsertStatus::Quarantined { .. }
-            | KeyringEventInsertStatus::Duplicate => {
-                Err(ProviderKeyringJoinRequest::refused(match publisher {
-                    JoinPublisher::Member(_) => "the addition does not apply to the keyring log",
+            KeyringEventInsertStatus::Quarantined { reason } => {
+                Err(EventError::from(match publisher {
+                    JoinPublisher::Member(_) => KeyringControlError::AdditionQuarantined(reason),
                     JoinPublisher::Applicant(_) => {
-                        "the join request does not apply to the keyring log"
+                        KeyringControlError::JoinRequestQuarantined(reason)
                     }
+                })
+                .into())
+            }
+            KeyringEventInsertStatus::Pending { .. } | KeyringEventInsertStatus::Duplicate => {
+                Err(EventError::from(match publisher {
+                    JoinPublisher::Member(_) => KeyringControlError::AdditionNotApplied,
+                    JoinPublisher::Applicant(_) => KeyringControlError::JoinRequestNotApplied,
                 })
                 .into())
             }
@@ -193,15 +199,11 @@ struct EligibleApplicant<'a> {
 }
 
 impl ProviderKeyringJoinRequest<'_> {
-    fn refused(reason: &str) -> EventError {
-        EventError::KeyringControlInvalid(reason.to_owned())
-    }
-
     /// Verify the provider's log and sign the request on its heads. A member,
     /// a removed app key, or a log the provider does not hold is refused.
     pub fn plan(self) -> VaultResult<KeyringJoinRequestPlan> {
         if self.events.is_empty() {
-            return Err(Self::refused("the provider holds no control log for this keyring").into());
+            return Err(EventError::from(KeyringControlError::MissingControlLog).into());
         }
         let log = KeyringControlLog::from(self.keyring_id.clone())
             .union_storage_bytes(self.events)
@@ -210,15 +212,15 @@ impl ProviderKeyringJoinRequest<'_> {
         let app_id = &self.member.app_id;
         match ReplicatedKeyringStanding::of(&state, app_id) {
             ReplicatedKeyringStanding::ActiveMember => {
-                Err(Self::refused("this app key is already a member of the keyring").into())
+                Err(EventError::from(KeyringControlError::AlreadyMember).into())
             }
             ReplicatedKeyringStanding::Revoked => {
-                Err(Self::refused("this app key was removed from the keyring").into())
+                Err(EventError::from(KeyringControlError::AppRemoved).into())
             }
             ReplicatedKeyringStanding::PendingJoin => {
                 let request = state
                     .pending_join(app_id)
-                    .ok_or_else(|| Self::refused("the pending join request disappeared"))?;
+                    .ok_or_else(|| EventError::from(KeyringControlError::PendingJoinDisappeared))?;
                 Ok(KeyringJoinRequestPlan::AlreadyPending(PendingKeyringJoin {
                     applicant: app_id.clone(),
                     requested_at: request.requested_at.clone(),
@@ -265,8 +267,10 @@ impl EligibleApplicant<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AppKey, KeyringGenesisRequest};
+    use crate::{AppKey, KeyringGenesisRequest, MemberDevice};
     use nook_auth2::MemberLabel;
+    use nook_event_log::{KeyringEventRejection, KeyringQuarantineReason};
+    use std::error::Error;
 
     struct Device {
         app: AppKey,
@@ -276,7 +280,7 @@ mod tests {
     impl Device {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                app: AppKey::generate()?,
+                app: AppKey::generate(),
                 signer: SigningIdentity::generate()?.0,
             })
         }
@@ -398,6 +402,45 @@ mod tests {
         }
         .plan();
         assert!(missing.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn an_outsiders_self_approval_retains_the_quarantine_reason() -> anyhow::Result<()> {
+        let provider = ProviderLog::founded()?;
+        let outsider = Device::new()?;
+        let event = provider.log.build_append(
+            vec![KeyringControlOperation::MemberApproved {
+                member: outsider.keys(),
+                vault_deks: Vec::new(),
+                device: MemberDevice::Own,
+            }],
+            &KeyringEventSigning {
+                signing_key: outsider.signer.signing_key(),
+                created_at: &provider.at,
+            },
+        )?;
+        let Err(VaultError::Event(EventError::KeyringControlInvalid(refusal))) =
+            AppliedKeyringWrite::try_from(SignedJoin {
+                log: provider.log,
+                event,
+                publisher: JoinPublisher::Member(outsider.app.app_id()),
+            })
+        else {
+            anyhow::bail!("a non-member cannot publish its own approval");
+        };
+        assert!(matches!(
+            refusal,
+            KeyringControlError::AdditionQuarantined(_)
+        ));
+        assert!(matches!(
+            refusal
+                .source()
+                .and_then(|cause| cause.downcast_ref::<KeyringQuarantineReason>()),
+            Some(KeyringQuarantineReason::Policy(
+                KeyringEventRejection::NonMember(_)
+            ))
+        ));
         Ok(())
     }
 

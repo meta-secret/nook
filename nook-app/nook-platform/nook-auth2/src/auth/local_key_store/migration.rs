@@ -68,7 +68,7 @@ impl TryFrom<u32> for StoreRevision {
         match version {
             1 => Ok(Self::V1),
             _ => Err(MultiDeviceError::InvalidDeviceIdentity(
-                "unsupported local key store revision".to_owned(),
+                crate::DeviceIdentityFailure::UnsupportedStore,
             )),
         }
     }
@@ -111,9 +111,8 @@ impl LocalKeyStoreV2 {
         let ReleasedStoreObject(StoreV1 {
             version: StoreRevision::V1,
             entries,
-        }) = serde_json::from_str(raw).map_err(|_| {
-            MultiDeviceError::InvalidDeviceIdentity("invalid v1 local key store".to_owned())
-        })?;
+        }) = serde_json::from_str(raw)
+            .map_err(|error| crate::DeviceIdentityFailure::LocalStore(error.into()))?;
         Self::try_from(
             entries
                 .into_iter()
@@ -126,9 +125,8 @@ impl LocalKeyStoreV2 {
 impl crate::WrappedDeviceIdentityV3 {
     /// Read a standalone 3.6.0 passkey record without accepting PIN protection.
     pub fn migrate_v3_6_0(raw: &str) -> MultiDeviceResult<Self> {
-        let key: WrappedDeviceIdentityV2 = serde_json::from_str(raw).map_err(|_| {
-            MultiDeviceError::InvalidDeviceIdentity("invalid passkey record".to_owned())
-        })?;
+        let key: WrappedDeviceIdentityV2 = serde_json::from_str(raw)
+            .map_err(|error| crate::DeviceIdentityFailure::PasskeyRecord(error.into()))?;
         let key = Self::from(key);
         LocalKeyStoreEntryV2::validate_protection(&key)?;
         Ok(key)

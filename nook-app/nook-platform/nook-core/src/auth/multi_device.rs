@@ -20,8 +20,9 @@ mod tests {
     }
 
     use crate::{
-        AppId, AppKey, EpochMetadataState, MemberLabelState, SecretId, SecretType,
-        StoredRecordPayload, StoredSecretRecord, VaultMetaRecord, VaultOperation,
+        AppId, AppKey, EpochMetadataState, MemberLabelState, MultiDeviceError, SecretId,
+        SecretType, StoredRecordPayload, StoredSecretRecord, VaultError, VaultMetaRecord,
+        VaultOperation,
     };
 
     use std::{io, mem};
@@ -187,7 +188,7 @@ mod tests {
                 .materialize_unlocked(&mut state, &replacement_keys.members_key)?;
             assert!(state.enrolled_devices.contains_key(device.app_id()));
             let restored = VaultMember::resolve_member_roster(ResolveMemberRosterRequest {
-                records: &state.to_stored_records(),
+                records: &state.to_stored_records()?,
                 members_key: &replacement_keys.members_key,
             })?;
             assert!(matches!(restored.as_slice(), [member]
@@ -226,10 +227,10 @@ mod tests {
 
     impl SentinelCheckpointHistory {
         fn new() -> anyhow::Result<Self> {
-            let owner = AppKey::generate()?;
-            let retired = AppKey::generate()?;
-            let first = AppKey::generate()?;
-            let second = AppKey::generate()?;
+            let owner = AppKey::generate();
+            let retired = AppKey::generate();
+            let first = AppKey::generate();
+            let second = AppKey::generate();
             let (owner_signing, _) = SigningIdentity::generate()?;
             let store_id = StoreId::generate()?;
             let owner_keys = VaultKeys::generate()?;
@@ -335,7 +336,7 @@ mod tests {
         }
 
         fn self_approval(&self, parent: EventId) -> anyhow::Result<VaultEvent> {
-            let joiner = AppKey::generate()?;
+            let joiner = AppKey::generate();
             let (joiner_signing, _) = SigningIdentity::generate()?;
             let joiner_keys = VaultKeys::generate()?;
             let joiner_envelopes = Fixtures::envelopes(
@@ -360,7 +361,7 @@ mod tests {
 
     #[test]
     fn sentinel_event_materialization_retains_complete_public_roster() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let (signing, _) = SigningIdentity::generate()?;
         let operation = VaultOperation::SentinelParticipantEnrolled {
             device_id: identity.app_id().clone(),
@@ -425,8 +426,8 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines)]
     fn extension_access_follows_approval_and_revocation_events() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
-        let extension = AppKey::generate()?;
+        let owner = AppKey::generate();
+        let extension = AppKey::generate();
         let (signing, _) = SigningIdentity::generate()?;
         let keys = crate::VaultKeys::generate()?;
         let auth = extension.auth_record(&keys.secrets_key, &keys.members_key)?;
@@ -499,7 +500,7 @@ mod tests {
         assert_eq!(meta.enrolled_devices.len(), 1);
         assert!(meta.enrolled_devices.contains_key(extension.app_id()));
         let projection = VaultMetaGraphProjection::from(&graph);
-        let mut flat = VaultMetaState::try_from(meta.to_stored_records().as_slice())?;
+        let mut flat = VaultMetaState::try_from(meta.to_stored_records()?.as_slice())?;
         assert!(flat.enrolled_devices.is_empty());
         let crate::MemberRecordProjection::Updated(records) =
             projection.project_member_records(&flat, &keys.members_key)?
@@ -571,7 +572,7 @@ mod tests {
 
     #[test]
     fn metadata_rebuild_discards_state_absent_from_the_accepted_graph() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let keys = crate::VaultKeys::generate()?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
         let mut meta = VaultMetaState::try_from([auth].as_slice())?;
@@ -595,7 +596,7 @@ mod tests {
 
     #[test]
     fn explicit_empty_checkpoint_metadata_clears_live_grants() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let (signing, _) = SigningIdentity::generate()?;
         let keys = crate::VaultKeys::generate()?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
@@ -634,7 +635,7 @@ mod tests {
 
     #[test]
     fn invalid_checkpoint_sentinel_share_preserves_live_grants() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let keys = crate::VaultKeys::generate()?;
         let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
         let mut meta = VaultMetaState::try_from([auth].as_slice())?;
@@ -695,7 +696,9 @@ mod tests {
         assert!(matches!(
             VaultMetaGraphProjection::from(&history.graph)
                 .rotation_members(&crate::VaultKeys::generate()?.members_key),
-            Err(crate::MultiDeviceError::SentinelCeremonyRequired)
+            Err(VaultError::MultiDevice(
+                MultiDeviceError::SentinelCeremonyRequired
+            ))
         ));
         let self_approval = history.self_approval(revocation_id)?;
         let EventGraphInsertion { graph, status } =
@@ -711,8 +714,8 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines)]
     fn active_device_envelopes_follow_revocation_and_reapproval() -> anyhow::Result<()> {
-        let owner = AppKey::generate()?;
-        let extension = AppKey::generate()?;
+        let owner = AppKey::generate();
+        let extension = AppKey::generate();
         let (owner_signing, _) = SigningIdentity::generate()?;
         let (extension_signing, _) = SigningIdentity::generate()?;
         let store_id = crate::StoreId::generate()?;

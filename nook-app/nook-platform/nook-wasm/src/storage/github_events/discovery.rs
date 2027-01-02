@@ -8,21 +8,20 @@ mod publication;
 
 use super::{
     EntryKind, FileMode, GitHubEventStore, GitHubRepository, GitHubTreeConflict, RemoteEventRead,
-    TreeConflict,
 };
 use crate::storage::checked_event_write::{
     CheckedEventWrite, CheckedEventWriteRequest, EventWriteProvider,
 };
 use crate::storage::github::{GitHubRequest, GitHubStorageClient};
-use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::provider_request::{InventoryError, ProviderRequestExt, ResponseError};
 use crate::{NookDatabase, NookError};
 use compare::ComparisonResult;
 use futures_util::{StreamExt, TryStreamExt, stream};
-use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
 use nook_core::{
     CredentialGeneration, GitBlobChecksum, GitHubObject, GitObjectId as GitSha, LocalEventBytes,
 };
 use nook_core::{EventId, EventLogLocation, PlacedNamespace, Sha256Hex, VaultPlacement};
+use nook_core::{GitHubRequest as Operation, ProtocolViolation};
 use nook_core::{GithubRepoName, LocalEventWrite};
 pub(crate) use publication::GitHubPublication;
 use reqwest::Response;
@@ -79,7 +78,9 @@ impl Scope {
             "https://api.github.com/repos/{}",
             repository.path()
         ))
-        .map_err(|_| Operation::RepositoryCheck.protocol(ProtocolViolation::InvalidRepository))?;
+        .map_err(|error| {
+            Operation::RepositoryCheck.response_error(ResponseError::Repository(error))
+        })?;
         Ok(Self {
             repository: url,
             location: location.clone(),
@@ -178,7 +179,9 @@ impl Inventory {
                         location: placed.location(),
                         provider: EventWriteProvider::GitHub,
                     })?;
-                    if local.compare(&store.blob(sha).await?)
+                    if local
+                        .compare(&store.blob(sha).await?)
+                        .map_err(InventoryError::Event)?
                         == nook_core::EventCopyComparison::Diverged
                     {
                         return Err(NookError::CloudInventoryConflict);
@@ -247,15 +250,12 @@ impl DefaultBranch {
     fn decode(status: StatusCode, text: &str) -> Result<Self, NookError> {
         match status {
             StatusCode::OK => {
-                let [head]: [BranchCommit; 1] = serde_json::from_str(text).map_err(|_| {
-                    Operation::DefaultBranch.malformed(AnswerDefect::UnexpectedShape)
-                })?;
+                let [head]: [BranchCommit; 1] = serde_json::from_str(text)
+                    .map_err(|error| Operation::DefaultBranch.response_error(error))?;
                 Ok(Self::Tip(head))
             }
-            StatusCode::CONFLICT
-                if serde_json::from_str::<GitHubTreeConflict>(text)
-                    .is_ok_and(|body| matches!(body.message, TreeConflict::EmptyRepository)) =>
-            {
+            StatusCode::CONFLICT => {
+                GitHubTreeConflict::confirm_empty(text, Operation::DefaultBranch)?;
                 Ok(Self::Empty)
             }
             StatusCode::NOT_FOUND => Err(Operation::RepositoryCheck.answered(status)),
@@ -275,21 +275,20 @@ impl GitHubRepository<'_> {
         while let Some(chunk) = stream
             .try_next()
             .await
-            .map_err(|_| operation.malformed(AnswerDefect::Unreadable))?
+            .map_err(|error| operation.response_error(error))?
         {
             if body.len().saturating_add(chunk.len()) > MAX_RESPONSE {
                 return Err(operation.protocol(ProtocolViolation::TransferBudgetExceeded));
             }
             body.extend_from_slice(&chunk);
         }
-        serde_json::from_slice(&body)
-            .map_err(|_| operation.malformed(AnswerDefect::UnexpectedShape))
+        serde_json::from_slice(&body).map_err(|error| operation.response_error(error))
     }
 
     async fn pinned(&self, scope: &Scope, tree: &GitSha) -> Result<Inventory, NookError> {
         let url = GitHubObject::RecursiveTree(tree)
             .endpoint(&scope.repository)
-            .map_err(|_| NookError::CloudInventoryConflict)?;
+            .map_err(InventoryError::Endpoint)?;
         let response = GitHubStorageClient::new(self.token)?
             .call(GitHubRequest {
                 method: Method::GET,
@@ -463,7 +462,16 @@ mod tests {
         for body in ["[]", "[{}]", "not-json"] {
             assert!(DefaultBranch::decode(StatusCode::OK, body).is_err());
         }
-        assert!(DefaultBranch::decode(StatusCode::CONFLICT, "{}").is_err());
+        let Err(conflict) = DefaultBranch::decode(StatusCode::CONFLICT, "{}") else {
+            anyhow::bail!("malformed conflict response was accepted")
+        };
+        assert_eq!(
+            NookFailure::from(&conflict),
+            NookFailure::Provider(ProviderFailure {
+                request: ProviderRequest::GitHub(Operation::DefaultBranch),
+                cause: ProviderFailureCause::Answered(StatusCode::CONFLICT.into()),
+            })
+        );
         let Err(rejection) = DefaultBranch::decode(StatusCode::UNAUTHORIZED, "") else {
             anyhow::bail!("expected a rejected request")
         };
@@ -482,6 +490,7 @@ mod tests {
         use super::*;
         use crate::storage::GitHubResume;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+        use crate::storage::github_events::TreeConflict;
         use nook_core::ProviderSecretText;
         use nook_core::{KeyringId, StoreId};
 

@@ -225,7 +225,7 @@ fn incremental_replace_secret_swaps_id_and_updates_armored_cache() -> anyhow::Re
     let mut session = ReplacementSession::load(db)?;
     session.replace(ReplacementSession::PREVIOUS)?;
     let restored = Database::from_stored_records_with_crypto(
-        &session.state.to_stored_records(),
+        &session.state.to_stored_records()?,
         &session.crypto,
     )?;
     for database in [&session.db, &restored] {

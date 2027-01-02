@@ -3,7 +3,12 @@
 use super::age_crypto::AgeCryptoError;
 use super::validation::ValidationError;
 use super::vault_crypto::VaultCryptoError;
-use crate::{KeyringId, SentinelParticipantCount, SentinelShareCount, SentinelThreshold};
+use super::{
+    CompressedPayloadError, DeviceIdentityFailure, JsonInputError, PayloadWriteError,
+    SentinelPayloadError, SentinelShareError, SentinelSignatureError, SentinelThresholdError,
+};
+use crate::{SentinelParticipantCount, SentinelShareCount, SentinelThreshold};
+use std::num::TryFromIntError;
 use thiserror::Error;
 
 pub type MultiDeviceResult<T> = Result<T, MultiDeviceError>;
@@ -17,34 +22,34 @@ pub type MultiDeviceResult<T> = Result<T, MultiDeviceError>;
 )]
 pub enum MultiDeviceError {
     #[error("Failed to generate key: {0}")]
-    GenerateKey(String),
+    GenerateKey(#[source] getrandom::Error),
 
     #[error("Failed to generate id: {0}")]
-    GenerateId(String),
+    GenerateId(#[source] getrandom::Error),
 
-    #[error("Invalid recipient public key: {0}")]
-    InvalidRecipientPublicKey(String),
+    #[error("Invalid recipient public key.")]
+    InvalidRecipientPublicKey,
 
     #[error("Invalid auth envelope JSON")]
-    AuthEnvelopeJson(#[source] serde_json::Error),
+    AuthEnvelopeJson(#[source] JsonInputError),
 
     #[error("Auth envelope missing age-armored secrets_key or members_key.")]
     AuthEnvelopeMissingKeys,
 
     #[error("Invalid device identity: {0}")]
-    InvalidDeviceIdentity(String),
+    InvalidDeviceIdentity(#[from] DeviceIdentityFailure),
 
     #[error("Keyring label is required.")]
     #[strum_discriminants(serde(rename = "identityLabelEmpty"))]
     KeyringLabelEmpty,
 
-    #[error("Keyring directory contains duplicate keyring id {keyring_id}.")]
+    #[error("Keyring directory contains a duplicate keyring id.")]
     #[strum_discriminants(serde(rename = "duplicateIdentity"))]
-    DuplicateKeyring { keyring_id: String },
+    DuplicateKeyring,
 
-    #[error("Keyring {keyring_id} was not found.")]
+    #[error("The keyring was not found.")]
     #[strum_discriminants(serde(rename = "identityNotFound"))]
-    KeyringNotFound { keyring_id: KeyringId },
+    KeyringNotFound,
 
     #[error("App key must be explicitly enrolled before it can join this keyring.")]
     #[strum_discriminants(serde(rename = "identityEnrollmentRequired"))]
@@ -56,30 +61,28 @@ pub enum MultiDeviceError {
     #[error("Vault {store_id} is already associated with another keyring.")]
     DuplicateVaultOwnership { store_id: String },
 
-    #[error("This app key was revoked from keyring {keyring_id}.")]
+    #[error("This app key was revoked from this keyring.")]
     #[strum_discriminants(serde(rename = "appKeyRevokedFromIdentity"))]
-    AppKeyRevokedFromKeyring { keyring_id: String },
+    AppKeyRevokedFromKeyring,
 
-    #[error("This app key is not a member of keyring {keyring_id}.")]
+    #[error("This app key is not a member of this keyring.")]
     #[strum_discriminants(serde(rename = "appKeyNotIdentityMember"))]
-    AppKeyNotKeyringMember { keyring_id: KeyringId },
+    AppKeyNotKeyringMember,
 
-    #[error("Keyring {keyring_id} is already in use; it keeps its name.")]
+    #[error("This keyring is already in use and keeps its name.")]
     #[strum_discriminants(serde(rename = "identityAlreadyInUse"))]
-    KeyringAlreadyInUse { keyring_id: KeyringId },
+    KeyringAlreadyInUse,
 
-    #[error("Keyring {keyring_id} lists a signer for this key that its passkey does not derive.")]
-    PasskeySignerNotListed { keyring_id: String },
+    #[error("This keyring lists a signer for this key that its passkey does not derive.")]
+    PasskeySignerNotListed,
 
-    #[error("Keyring {keyring_id} already exists on this installation.")]
+    #[error("This keyring already exists on this installation.")]
     #[strum_discriminants(serde(rename = "replicatedIdentityAlreadyLocal"))]
-    ReplicatedKeyringAlreadyLocal { keyring_id: KeyringId },
+    ReplicatedKeyringAlreadyLocal,
 
-    #[error(
-        "This key already belongs to keyring {keyring_id}; join another keyring with its own key."
-    )]
+    #[error("This key already belongs to another keyring. Join each keyring with its own key.")]
     #[strum_discriminants(serde(rename = "appKeyBelongsToAnotherIdentity"))]
-    AppKeyBelongsToAnotherKeyring { keyring_id: KeyringId },
+    AppKeyBelongsToAnotherKeyring,
 
     #[error("Vault DEK epoch is stale: expected {expected}, found {actual}.")]
     StaleVaultDekEpoch { expected: String, actual: String },
@@ -91,21 +94,21 @@ pub enum MultiDeviceError {
     #[strum_discriminants(serde(rename = "invalidIdentitySelection"))]
     InvalidKeyringSelection,
 
-    #[error("Keyring {keyring_id} changed while staged vault ownership was pending.")]
+    #[error("The keyring changed while staged vault ownership was pending.")]
     #[strum_discriminants(serde(rename = "stagedIdentityConflict"))]
-    StagedKeyringConflict { keyring_id: String },
+    StagedKeyringConflict,
 
     #[error("Provider credential is not age-encrypted.")]
-    UnsealedProviderCredential,
+    UnsealedProviderCredential(#[source] ValidationError),
 
     #[error("Invalid join request JSON")]
-    JoinRequestJson(#[source] serde_json::Error),
+    JoinRequestJson(#[source] JsonInputError),
 
     #[error("Failed to serialize member entry")]
     MemberEntrySerialize(#[source] serde_json::Error),
 
     #[error("Invalid member entry JSON")]
-    MemberEntryJson,
+    MemberEntryJson(#[source] JsonInputError),
 
     #[error("Member record key mismatch: expected {expected_key}, got {actual_key}")]
     MemberRecordKeyMismatch {
@@ -126,7 +129,7 @@ pub enum MultiDeviceError {
     DeviceNotFound,
 
     #[error("Failed to serialize auth envelopes")]
-    AuthEnvelopesSerialize(#[source] serde_json::Error),
+    AuthEnvelopesSerialize(#[source] PayloadWriteError),
 
     #[error("Failed to serialize join request")]
     JoinRequestSerialize(#[source] serde_json::Error),
@@ -138,13 +141,13 @@ pub enum MultiDeviceError {
     SentinelShareNotFound { device_id: String },
 
     #[error("Invalid sentinel threshold policy.")]
-    InvalidSentinelThreshold,
+    InvalidSentinelThreshold(#[from] SentinelThresholdError),
 
     #[error("Invalid sentinel genesis session binding.")]
     InvalidSentinelGenesisSession,
 
     #[error("Invalid sentinel genesis participant response signature.")]
-    InvalidSentinelGenesisSignature,
+    InvalidSentinelGenesisSignature(#[source] SentinelSignatureError),
 
     #[error("Sentinel genesis participant already exists: {device_id}.")]
     DuplicateSentinelGenesisParticipant { device_id: crate::AppId },
@@ -153,7 +156,7 @@ pub enum MultiDeviceError {
     SentinelGenesisRosterFull,
 
     #[error("Sentinel participant count exceeds the supported range.")]
-    SentinelParticipantCountOverflow,
+    SentinelParticipantCountOverflow(#[source] TryFromIntError),
 
     #[error("Sentinel genesis needs {required} participants, but has {available}.")]
     SentinelGenesisIncomplete {
@@ -165,10 +168,10 @@ pub enum MultiDeviceError {
     SentinelGenesisDeliveryRecipientMismatch,
 
     #[error("Invalid sentinel genesis payload.")]
-    InvalidSentinelGenesisPayload,
+    InvalidSentinelGenesisPayload(#[source] SentinelPayloadError),
 
     #[error("Invalid compressed sealed payload.")]
-    InvalidCompressedPayload,
+    InvalidCompressedPayload(#[from] CompressedPayloadError),
 
     #[error(
         "Standalone Sentinel public-key announcements are rejected; participants must respond to an owner-issued invitation."
@@ -179,10 +182,10 @@ pub enum MultiDeviceError {
     InvalidSentinelUnlockSession,
 
     #[error("Invalid sentinel unlock signature.")]
-    InvalidSentinelUnlockSignature,
+    InvalidSentinelUnlockSignature(#[source] SentinelSignatureError),
 
     #[error("Invalid sentinel unlock payload.")]
-    InvalidSentinelUnlockPayload,
+    InvalidSentinelUnlockPayload(#[source] SentinelPayloadError),
 
     #[error("Sentinel unlock response already exists for device {device_id} or share index.")]
     DuplicateSentinelUnlockParticipant { device_id: String },
@@ -197,16 +200,16 @@ pub enum MultiDeviceError {
     },
 
     #[error("Invalid sentinel share record JSON")]
-    SentinelShareJson(#[source] serde_json::Error),
+    SentinelShareJson(#[source] JsonInputError),
 
     #[error("Failed to serialize sentinel share record")]
     SentinelShareSerialize(#[source] serde_json::Error),
 
     #[error("Invalid sentinel share payload")]
-    SentinelSharePayload,
+    SentinelSharePayload(#[source] SentinelPayloadError),
 
     #[error("Invalid sentinel share encoding.")]
-    InvalidSentinelShareEncoding,
+    InvalidSentinelShareEncoding(#[from] SentinelShareError),
 
     #[error(
         "Sentinel vault unlock requires an opened-share ceremony; per-device auth envelopes cannot unlock this vault."
@@ -221,22 +224,44 @@ pub enum MultiDeviceError {
     #[error("Failed to build member roster record.")]
     MemberRosterBuildFailed,
 
-    #[error("Secret {key} is missing required type metadata.")]
-    MissingSecretType { key: String },
+    #[error("Secret is missing required type metadata.")]
+    MissingSecretType,
 
-    #[error(transparent)]
+    #[error("{0}")]
     Validation(#[from] ValidationError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     VaultCrypto(#[from] VaultCryptoError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Age(#[from] AgeCryptoError),
 }
 
 #[cfg(test)]
 mod tests {
-    use super::MultiDeviceErrorKind;
+    use super::{MultiDeviceError, MultiDeviceErrorKind};
+    use getrandom::Error as RandomError;
+    use std::error::Error;
+
+    #[test]
+    fn key_and_id_generation_retain_the_random_source() {
+        let source = RandomError::UNSUPPORTED;
+        for (error, material) in [
+            (MultiDeviceError::GenerateKey(source), "key"),
+            (MultiDeviceError::GenerateId(source), "id"),
+        ] {
+            assert_eq!(
+                error.to_string(),
+                format!("Failed to generate {material}: {source}")
+            );
+            assert_eq!(
+                error
+                    .source()
+                    .and_then(|cause| cause.downcast_ref::<RandomError>()),
+                Some(&source)
+            );
+        }
+    }
 
     #[test]
     fn keyring_rejections_keep_their_wire_labels() -> serde_json::Result<()> {

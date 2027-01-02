@@ -27,8 +27,7 @@ use zeroize::Zeroizing;
 pub use seal::{RecoverySealedSecret, RecoverySecret};
 pub use words::{
     RecoveryWord, RecoveryWordCount, RecoveryWordDraw, RecoveryWordPosition, RecoveryWordSample,
-    RecoveryWordSuggestions, RecoveryWordTyping, TypedRecoveryWord, TypedRecoveryWords,
-    UnknownRecoveryWord,
+    RecoveryWordSuggestions, RecoveryWordTyping, TypedRecoveryWords, UnknownRecoveryWord,
 };
 
 /// How many words a recovery passphrase has.
@@ -104,11 +103,11 @@ pub enum RecoveryPassphraseError {
     NotTheShownWords,
     /// Every word is a list word, but they do not open this passphrase.
     #[error("These words do not open this recovery passphrase.")]
-    WrongWords,
+    WrongWords(#[source] age::DecryptError),
     #[error("The recovery passphrase is unreadable: {0}")]
-    Unreadable(String),
+    Unreadable(#[from] crate::RecoverySealError),
     #[error("Generating a recovery passphrase failed: {0}")]
-    Random(String),
+    Random(#[from] getrandom::Error),
 }
 
 /// The generated words of one recovery passphrase. Wiped when dropped and
@@ -130,6 +129,11 @@ impl fmt::Debug for RecoveryPhrase {
 impl RecoveryPhrase {
     /// Draw every word uniformly from the list.
     pub fn generate(strength: RecoveryStrength) -> Result<Self, RecoveryPassphraseError> {
+        Ok(Self::draw(strength)?)
+    }
+
+    /// Device passphrases share the sampler, without accepting recovery input errors.
+    pub(crate) fn draw(strength: RecoveryStrength) -> Result<Self, getrandom::Error> {
         let count = RecoveryWordCount::from(strength).len();
         let mut words = Zeroizing::new(Vec::with_capacity(count));
         for _ in 0..count {
@@ -185,6 +189,8 @@ impl RecoveryPhrase {
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error;
+
     use super::*;
 
     fn typed(text: &str) -> TypedRecoveryWords {
@@ -192,7 +198,27 @@ mod tests {
     }
 
     #[test]
-    fn standard_has_four_words_and_high_has_five() -> Result<(), RecoveryPassphraseError> {
+    fn generation_failures_retain_the_random_source_and_public_kind() {
+        let source = getrandom::Error::UNSUPPORTED;
+        let error = RecoveryPassphraseError::from(source);
+        assert_eq!(
+            error
+                .source()
+                .and_then(|cause| cause.downcast_ref::<getrandom::Error>()),
+            Some(&source)
+        );
+        assert_eq!(
+            RecoveryPassphraseErrorKind::from(&error),
+            RecoveryPassphraseErrorKind::Random
+        );
+        assert_eq!(
+            error.to_string(),
+            format!("Generating a recovery passphrase failed: {source}")
+        );
+    }
+
+    #[test]
+    fn standard_has_four_words_and_high_has_five() -> anyhow::Result<()> {
         assert_eq!(
             RecoveryPhrase::generate(RecoveryStrength::Standard)?
                 .words()
@@ -205,10 +231,7 @@ mod tests {
                 .len(),
             5
         );
-        assert_eq!(
-            serde_json::to_string(&RecoveryStrength::High).ok(),
-            Some("\"high\"".to_owned())
-        );
+        assert_eq!(serde_json::to_string(&RecoveryStrength::High)?, "\"high\"");
         Ok(())
     }
 

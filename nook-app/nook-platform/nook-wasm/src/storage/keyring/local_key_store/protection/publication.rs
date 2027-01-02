@@ -41,10 +41,8 @@ mod tests {
     async fn distinct_protected_keyrings_can_be_selected_independently() -> Result<(), NookError> {
         NookDatabase::clear_local_key_store_for_test().await?;
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let first_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
-        let second_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let first_key = AppKey::generate();
+        let second_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
 
@@ -70,13 +68,11 @@ mod tests {
         let first_signing_public_key = key_store
             .entry(&first.keyring.keyring_id)
             .require_protected()?
-            .signing_public_key(&first_key)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .signing_public_key(&first_key)?;
         let second_signing_public_key = key_store
             .entry(&second.keyring.keyring_id)
             .require_protected()?
-            .signing_public_key(&second_key)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .signing_public_key(&second_key)?;
         assert_ne!(first_signing_public_key, second_signing_public_key);
         NookDatabase::select_local_keyring(first.keyring.keyring_id.clone()).await?;
         let selected = match NookDatabase::load_selected_entry().await? {
@@ -87,9 +83,7 @@ mod tests {
         }?;
         assert_eq!(selected.app_id(), first_key.app_id());
         assert_eq!(
-            selected
-                .signing_public_key(&first_key)
-                .map_err(|error| NookError::Database(error.to_string()))?,
+            selected.signing_public_key(&first_key)?,
             first.signing_public_key
         );
 

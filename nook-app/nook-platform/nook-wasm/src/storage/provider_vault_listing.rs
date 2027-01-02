@@ -18,7 +18,7 @@ mod drive;
 mod manifest;
 pub(crate) use manifest::DirectLog;
 
-use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::provider_request::{ProviderOperationError, ProviderRequestExt};
 use nook_core::{
     AppId, BrowserKeyringVault, BrowserNames, BrowserVaultKeys, CheckedVaultEvents,
     DriveEventParent, EventError, EventId, EventLogLocation, EventLogNamespaceKind,
@@ -737,9 +737,7 @@ impl BrowserHeldVaults {
             keyring_logs,
         }
         .listing()
-        .map_err(|nook_core::MissingVaultInspection| {
-            NookError::Precondition(EnginePrecondition::StateInvariant)
-        })
+        .map_err(|source| ProviderOperationError::Inspection(source).into())
     }
 }
 
@@ -909,8 +907,8 @@ mod tests {
     async fn a_different_device_can_publish_signed_bytes_but_must_confirm_the_head()
     -> anyhow::Result<()> {
         let keyring_id = KeyringId::generate()?;
-        let founder = AppKey::generate()?;
-        let publisher = AppKey::generate()?;
+        let founder = AppKey::generate();
+        let publisher = AppKey::generate();
         let (signer, _) = SigningIdentity::generate()?;
         let created_at = IsoTimestamp::from_trusted("2026-10-12T00:00:00Z".to_owned());
         let event = KeyringEvent::genesis(KeyringGenesisRequest {

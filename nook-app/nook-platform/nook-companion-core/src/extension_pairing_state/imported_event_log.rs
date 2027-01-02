@@ -102,9 +102,7 @@ impl ImportedExtensionEventLog {
         if self.vault_store_id != *expected {
             return Err(ExtensionPairingStateError::ImportedVaultMismatch);
         }
-        match ImportedExtensionAccess::try_from(&self)
-            .map_err(|_| ExtensionPairingStateError::InvalidGrant)?
-        {
+        match ImportedExtensionAccess::try_from(&self)? {
             ImportedExtensionAccess::Denied => {
                 Err(ExtensionPairingStateError::ImportedAccessDenied)
             }
@@ -240,6 +238,6 @@ impl TryFrom<RefreshExtensionPairingGrantInput> for ExtensionPairingState {
     }
 }
 
-#[derive(Debug, Clone, Copy, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("imported extension event-log evidence is inconsistent")]
 pub struct ImportedExtensionEventLogError;

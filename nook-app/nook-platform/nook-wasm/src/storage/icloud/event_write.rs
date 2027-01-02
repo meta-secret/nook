@@ -8,7 +8,7 @@
 )]
 
 use super::diagnostics::{CloudKitQuery, CloudKitRequest};
-use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::provider_request::{ProviderOperationError, ProviderRequestExt, ResponseError};
 use nook_core::{EventCopyComparison, EventStorageText, ICloudRequest, ProtocolViolation};
 use reqwest::Client;
 
@@ -53,7 +53,7 @@ impl<'a> TryFrom<&'a CloudKitWrite<'_>> for ZoneRequest<'a, ICloudCreate<'a>> {
 
     fn try_from(write: &'a CloudKitWrite<'_>) -> Result<Self, Self::Error> {
         let value = EventStorageText::try_from(write.checked.storage())
-            .map_err(|_| NookError::Serialization("Event YAML must be UTF-8".into()))?;
+            .map_err(ProviderOperationError::CloudKitEvent)?;
         let target = write.store.target;
         let record = ICloudCreateRecord {
             record_type: ICLOUD_EVENT_RECORD_TYPE,
@@ -85,30 +85,43 @@ impl CloudKitWrite<'_> {
         self.checked.event_id()
     }
 
-    fn verify_record(self, record: &ICloudRecord) -> Result<(), ProtocolViolation> {
+    fn verify_record(
+        self,
+        record: &ICloudRecord,
+        operation: ICloudRequest,
+    ) -> Result<(), NookError> {
         let content = match (record.location(), record.event_id()) {
             (FieldText::Text(location), EventIdentity::Declared(id))
                 if location == self.store.placed.cloudkit_tag() && &id == self.event_id() =>
             {
                 record.content()
             }
-            _ => return Err(ProtocolViolation::EventContentDiverged),
+            (_, EventIdentity::Invalid(source)) => {
+                return Err(operation.response_error(ResponseError::Diverged(source)));
+            }
+            _ => return Err(operation.protocol(ProtocolViolation::EventContentDiverged)),
         };
         let FieldText::Text(text) = content else {
-            return Err(ProtocolViolation::EventContentDiverged);
+            return Err(operation.protocol(ProtocolViolation::EventContentDiverged));
         };
-        match self.checked.compare(&text.into_bytes().into()) {
+        match self
+            .checked
+            .compare(&text.into_bytes().into())
+            .map_err(|source| operation.response_error(ResponseError::Diverged(source)))?
+        {
             EventCopyComparison::KeepExisting | EventCopyComparison::PreferIncoming => Ok(()),
-            EventCopyComparison::Diverged => Err(ProtocolViolation::EventContentDiverged),
+            EventCopyComparison::Diverged => {
+                Err(operation.protocol(ProtocolViolation::EventContentDiverged))
+            }
         }
     }
 
     pub(super) async fn confirm(self) -> Result<(), NookError> {
         let existing = self.store.lookup_record(self.event_id()).await?;
         match existing {
-            RecordLookup::Loaded(record) => self
-                .verify_record(&record)
-                .map_err(|violation| ICloudRequest::RecordLookup.protocol(violation)),
+            RecordLookup::Loaded(record) => {
+                self.verify_record(&record, ICloudRequest::RecordLookup)
+            }
             RecordLookup::Missing => Err(NookError::CloudInventoryConflict),
         }
     }
@@ -136,9 +149,7 @@ impl CloudKitWrite<'_> {
             .lookup(self.store.target, &self.name)
             .map_err(|cause| operation.failure(cause))?
         {
-            RecordLookup::Loaded(record) => self
-                .verify_record(&record)
-                .map_err(|violation| operation.protocol(violation)),
+            RecordLookup::Loaded(record) => self.verify_record(&record, operation),
             RecordLookup::Missing => Err(NookError::CloudInventoryConflict),
         }
     }
@@ -146,10 +157,10 @@ impl CloudKitWrite<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::wire::{ICloudFieldValue, ICloudRecordReference, ICloudZone};
-    use super::super::{ICLOUD_CONTENT_FIELD, ICLOUD_LOCATION_FIELD, SharedTargetFixture};
+    use super::super::SharedTargetFixture;
+    use super::super::wire::{EventField, ICloudFieldValue, ICloudRecordReference, ICloudZone};
     use super::*;
-    use nook_core::ICloudShareRole;
+    use nook_core::{EventId, ICloudShareRole};
     use serde::Deserialize;
     use std::collections;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -171,7 +182,7 @@ mod tests {
     #[derive(Deserialize)]
     struct CreateRecord {
         parent: ICloudRecordReference,
-        fields: collections::HashMap<String, ICloudFieldValue>,
+        fields: collections::HashMap<EventField, ICloudFieldValue>,
     }
 
     #[wasm_bindgen_test]
@@ -210,10 +221,16 @@ mod tests {
         let record = &operation.record;
         let parent = &record.parent;
         assert_eq!(parent.record_name, "shared-root");
+        let identity = record
+            .fields
+            .get(&EventField::EventId)
+            .map(|field| EventId::parse(&field.value))
+            .transpose()?;
+        assert_eq!(identity.as_ref(), Some(&fixture.event_id));
         assert_eq!(
             record
                 .fields
-                .get(ICLOUD_CONTENT_FIELD)
+                .get(&EventField::Content)
                 .ok_or_else(|| anyhow::anyhow!("content field must be present"))?
                 .value,
             std::str::from_utf8(&fixture.bytes)?
@@ -223,7 +240,7 @@ mod tests {
         assert_eq!(
             record
                 .fields
-                .get(ICLOUD_LOCATION_FIELD)
+                .get(&EventField::Location)
                 .ok_or_else(|| anyhow::anyhow!("location field must be present"))?
                 .value,
             "vault:store_testtoken11:idn_abcdefghijk"
@@ -239,6 +256,7 @@ mod fetch_tests {
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use nook_core::{EventStorageBytes, ProviderSecretText};
     use serde::Serialize;
+    use std::error::Error;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     const LOOKUP: &str = "records/lookup";
@@ -342,12 +360,28 @@ mod fetch_tests {
             LOOKUP,
             &fixture.existing("different")?,
         )])?;
+        let Err(error) = store
+            .bind(&fixture.checked(location.location())?)?
+            .confirm()
+            .await
+        else {
+            anyhow::bail!("malformed stored content must reject replay")
+        };
+        assert!(matches!(
+            nook_core::NookFailure::from(&error),
+            nook_core::NookFailure::Provider(nook_core::ProviderFailure {
+                cause: nook_core::ProviderFailureCause::Protocol(
+                    ProtocolViolation::EventContentDiverged
+                ),
+                ..
+            })
+        ));
         assert!(
-            store
-                .bind(&fixture.checked(location.location())?)?
-                .confirm()
-                .await
-                .is_err()
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(Error::source)
+                .is_some_and(|cause| cause.is::<nook_core::EventError>())
         );
         Ok(())
     }

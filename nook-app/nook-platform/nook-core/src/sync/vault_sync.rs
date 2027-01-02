@@ -340,7 +340,8 @@ mod tests {
     use crate::test_support::SampleVault;
     use crate::{
         AppKey, GenesisMembersRecordsRequest, MemoryVaultStore, PreparedVaultSync,
-        VaultFormatError, VaultKeys, VaultMember, VaultRecordSet, VaultSyncPair, VaultVersionWrite,
+        VaultFormatError, VaultKeys, VaultMember, VaultRecordError, VaultRecordSet, VaultSyncPair,
+        VaultVersionWrite,
     };
 
     #[test]
@@ -391,8 +392,9 @@ mod tests {
         );
         assert!(matches!(
             VaultSyncBlob::try_from(malformed),
-            Err(VaultSyncError::VaultFormat(VaultFormatError::InvalidAuthRecord(detail)))
-                if detail == "invalid vault record"
+            Err(VaultSyncError::VaultFormat(
+                VaultFormatError::InvalidAuthRecord(VaultRecordError::InvalidRecord(_))
+            ))
         ));
     }
 
@@ -421,7 +423,7 @@ mod tests {
         use crate::{RecordTypeDeclarationV1, SecretId, SecretType, StoredSecretRecord};
 
         let keys = VaultKeys::generate()?;
-        let auth = AppKey::generate()?.auth_record(&keys.secrets_key, &keys.members_key)?;
+        let auth = AppKey::generate().auth_record(&keys.secrets_key, &keys.members_key)?;
         let misplaced = StoredSecretRecord {
             key: SecretId::generate()?,
             secret_type: RecordTypeDeclarationV1::Secret(SecretType::Login),
@@ -444,7 +446,7 @@ mod tests {
     #[test]
     fn sync_document_preserves_the_final_encrypted_payload_newline() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let records = VaultMember::genesis_members_records(GenesisMembersRecordsRequest {
             identity: &identity,
             members_key: &keys.members_key,

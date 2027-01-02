@@ -31,7 +31,7 @@ impl CanonicalEventBodyBytes {
         check
             .key
             .verify(&self.0, &check.signature)
-            .map_err(|_| EventError::SignatureVerificationFailed)
+            .map_err(EventError::SignatureVerificationFailed)
     }
 
     pub fn from_json(value: &Value) -> EventResult<Self> {

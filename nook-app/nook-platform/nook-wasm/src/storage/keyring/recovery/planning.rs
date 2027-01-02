@@ -12,6 +12,7 @@ use crate::LocalKeyStoreDbLoadForStore;
 #[cfg(test)]
 use crate::storage::indexed_db::StoredStringRecord;
 use crate::storage::keyring;
+use crate::storage::keyring::KeyringOperationError;
 #[cfg(test)]
 use crate::{
     KeyringDbEnsureLocalKeyringForAppKey, KeyringDbGenerateVaultDekForKeyring,
@@ -70,7 +71,7 @@ impl RecoveryPlanning<'_> {
         }
         directory
             .validate()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(KeyringOperationError::Membership)?;
         Ok(RecoveryState {
             directory,
             key_store: LocalKeyStore::empty(),
@@ -122,9 +123,9 @@ impl RecoveryPlanning<'_> {
             .await?;
         let scope = if let KeyringSelection::Selected(keyring_id) = self.target_entry(&key_store)? {
             let prior_selection = directory.selection().clone();
-            let removed = key_store.remove(&keyring_id).map_err(|rejected| {
-                NookError::Database(nook_core::MultiDeviceError::from(rejected).to_string())
-            })?;
+            let removed = key_store
+                .remove(&keyring_id)
+                .map_err(|rejected| KeyringOperationError::Membership(rejected.cause))?;
             key_store = removed.key_store;
             let entry = removed.entry;
             let retired_keyring_id = keyring_id;
@@ -133,7 +134,7 @@ impl RecoveryPlanning<'_> {
                     keyring_id: entry.keyring_id(),
                     app_id: entry.app_id(),
                 })
-                .map_err(|error| NookError::Database(error.to_string()))?;
+                .map_err(|rejected| KeyringOperationError::Membership(rejected.cause))?;
             let surviving_selection = match prior_selection {
                 KeyringSelection::Selected(keyring_id)
                     if matches!(
@@ -148,11 +149,11 @@ impl RecoveryPlanning<'_> {
             if let KeyringSelection::Selected(keyring_id) = surviving_selection {
                 directory = directory
                     .select(&keyring_id)
-                    .map_err(|error| NookError::Database(error.to_string()))?;
+                    .map_err(|rejected| KeyringOperationError::Membership(rejected.cause))?;
             } else if let Some(next) = key_store.entries().first() {
                 directory = directory
                     .select(next.keyring_id())
-                    .map_err(|error| NookError::Database(error.to_string()))?;
+                    .map_err(|rejected| KeyringOperationError::Membership(rejected.cause))?;
             } else {
                 directory = directory.clear_selection();
             }
@@ -176,7 +177,7 @@ impl RecoveryPlanning<'_> {
         };
         directory
             .validate()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(KeyringOperationError::Membership)?;
         Ok(RecoveryState {
             directory,
             key_store,
@@ -213,7 +214,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn destructive_recovery_forgets_stale_keyring_ownership() -> anyhow::Result<()> {
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let inaccessible_key = AppKey::generate()?;
+        let inaccessible_key = AppKey::generate();
         let wrapped = NookDatabase::passkey_fixture(&inaccessible_key)?;
         NookDatabase::save_protected_local_keyring(KeyringDbSaveProtectedLocalKeyring {
             app_key: &inaccessible_key,
@@ -271,7 +272,7 @@ mod tests {
             ))
         ));
 
-        let replacement_key = AppKey::generate()?;
+        let replacement_key = AppKey::generate();
         let replacement =
             NookDatabase::ensure_local_keyring_for_app_key(KeyringDbEnsureLocalKeyringForAppKey {
                 app_key: &replacement_key,
@@ -281,8 +282,7 @@ mod tests {
         assert_ne!(replacement.keyring_id, pending.keyring_id);
         NookDatabase::load_keyring_directory()
             .await?
-            .validate_vault_enrollment(&replacement_key, &store_id)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .validate_vault_enrollment(&replacement_key, &store_id)?;
         assert!(matches!(
             PendingSimpleGenesis::load_for_store(store_id.as_str()).await?,
             SimpleGenesisProgress::NotPending
@@ -303,11 +303,11 @@ mod tests {
     async fn destructive_recovery_bypasses_a_corrupt_keyring_directory() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
         let store_id = nook_core::StoreId::generate()?;
-        let earlier_key = AppKey::generate()?;
+        let earlier_key = AppKey::generate();
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: RETIRED_APP_IDS_KEY,
             value: &serde_json::to_string(&vec![earlier_key.app_id()])
-                .map_err(|error| NookError::IndexedDb(error.to_string()))?,
+                .map_err(NookError::JsonEncoding)?,
         })
         .await?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
@@ -413,8 +413,8 @@ mod tests {
     -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let first_key = AppKey::generate()?;
-        let second_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
+        let second_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         let first =
@@ -515,9 +515,9 @@ mod tests {
     async fn scoped_recovery_preserves_a_different_surviving_selection() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let first_key = AppKey::generate()?;
-        let second_key = AppKey::generate()?;
-        let third_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
+        let second_key = AppKey::generate();
+        let third_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         let third_wrapped = NookDatabase::passkey_fixture(&third_key)?;
@@ -606,8 +606,8 @@ mod tests {
     -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let first_key = AppKey::generate()?;
-        let second_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
+        let second_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
@@ -642,7 +642,7 @@ mod tests {
 
         assert!(matches!(
             result,
-            Err(NookError::IndexedDb(message)) if message == "Local key store decode error"
+            Err(error @ NookError::KeyringOperation(KeyringOperationError::KeysDecode(_))) if error.to_string() == "IndexedDB error: Local key store decode error"
         ));
         assert_eq!(
             NookDatabase::idb_get_string(KEYRING_DIRECTORY_KEY).await?,
@@ -668,8 +668,8 @@ mod tests {
     -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let first_key = AppKey::generate()?;
-        let second_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
+        let second_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         let first =
@@ -701,8 +701,7 @@ mod tests {
 
         let preserved = PendingSimpleGenesis::try_from(
             PendingSimpleGenesis::load_for_store(pending.store_id.as_str()).await?,
-        )
-        .map_err(|_| NookError::IndexedDb("Pending Simple genesis was erased".to_owned()))?;
+        )?;
         assert_eq!(preserved.keyring_id, first.keyring.keyring_id);
         recovery.complete().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
@@ -721,7 +720,7 @@ mod tests {
     {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let local_key = AppKey::generate()?;
+        let local_key = AppKey::generate();
         let wrapped = NookDatabase::passkey_fixture(&local_key)?;
         let saved =
             NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
@@ -730,7 +729,7 @@ mod tests {
                 label: "Personal",
             })
             .await?;
-        let peer_key = AppKey::generate()?;
+        let peer_key = AppKey::generate();
         let keyring_id = saved.keyring.keyring_id.clone();
         NookDatabase::update_keyring_directory(move |directory| {
             directory
@@ -764,7 +763,7 @@ mod tests {
             keyring_id
         );
         recovery.complete().await?;
-        let replacement_key = AppKey::generate()?;
+        let replacement_key = AppKey::generate();
         let replacement_wrapped = NookDatabase::passkey_fixture(&replacement_key)?;
         let replacement =
             NookDatabase::save_protected_local_keyring(KeyringDbSaveProtectedLocalKeyring {
@@ -789,8 +788,8 @@ mod tests {
     async fn scoped_recovery_rejects_an_unattributed_sentinel_marker() -> Result<(), NookError> {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let first_key = AppKey::generate()?;
-        let second_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
+        let second_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {

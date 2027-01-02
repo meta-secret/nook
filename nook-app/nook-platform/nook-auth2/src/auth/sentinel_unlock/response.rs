@@ -84,7 +84,9 @@ impl SentinelUnlockRequest {
     ) -> MultiDeviceResult<CheckedSentinelUnlockRequest> {
         self.validate()?;
         if &self.requester_signing_public_key != expected_signing_key {
-            return Err(MultiDeviceError::InvalidSentinelUnlockPayload);
+            return Err(MultiDeviceError::InvalidSentinelUnlockPayload(
+                crate::SentinelPayloadError::Invalid,
+            ));
         }
         Ok(CheckedSentinelUnlockRequest { request: self })
     }
@@ -106,7 +108,9 @@ impl CheckedSentinelUnlockRequest {
                 .share_index
                 .belongs_to(request.policy.required_participants)
         {
-            return Err(MultiDeviceError::InvalidSentinelUnlockPayload);
+            return Err(MultiDeviceError::InvalidSentinelUnlockPayload(
+                crate::SentinelPayloadError::Invalid,
+            ));
         }
         let participant_signing_public_key = DeviceSigningPublicKey::from(signing_key);
         let contribution = SentinelUnlockContribution {
@@ -120,7 +124,8 @@ impl CheckedSentinelUnlockRequest {
         };
         let plaintext = zeroize::Zeroizing::new(
             serde_json::to_vec(&contribution)
-                .map_err(|_| MultiDeviceError::InvalidSentinelUnlockPayload)?,
+                .map_err(crate::SentinelPayloadError::Serialize)
+                .map_err(MultiDeviceError::InvalidSentinelUnlockPayload)?,
         );
         let mut response = SentinelUnlockResponse {
             version: UNLOCK_VERSION,
@@ -169,13 +174,14 @@ impl SentinelUnlockResponse {
             self.share_index,
             &self.ciphertext,
         ))
-        .map_err(|_| MultiDeviceError::InvalidSentinelUnlockPayload)
+        .map_err(crate::SentinelPayloadError::Serialize)
+        .map_err(MultiDeviceError::InvalidSentinelUnlockPayload)
     }
     pub(super) fn verify_signature(&self) -> MultiDeviceResult<()> {
         self.participant_signing_public_key.verify_signature(
             &self.signature,
             &self.signing_bytes()?,
-            || MultiDeviceError::InvalidSentinelUnlockSignature,
+            MultiDeviceError::InvalidSentinelUnlockSignature,
         )
     }
 }

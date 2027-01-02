@@ -29,7 +29,10 @@ impl TryFrom<&str> for SentinelPayloadHeader {
     type Error = MultiDeviceError;
 
     fn try_from(payload: &str) -> MultiDeviceResult<Self> {
-        serde_json::from_str(payload).map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
+        serde_json::from_str(payload)
+            .map_err(crate::JsonInputError::from)
+            .map_err(crate::SentinelPayloadError::Json)
+            .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)
     }
 }
 

@@ -25,7 +25,8 @@ const IV_LEN: usize = 12;
 #[cfg(test)]
 impl EnrollmentCodeEnvelope {
     fn encode(&self) -> EnrollmentResult<String> {
-        let encoded = serde_json::to_vec(self).map_err(EnrollmentError::Serialize)?;
+        let encoded =
+            serde_json::to_vec(self).map_err(|error| EnrollmentError::Serialize(error.into()))?;
         Ok(Engine::encode(&URL_SAFE_NO_PAD, encoded.as_slice()))
     }
 }

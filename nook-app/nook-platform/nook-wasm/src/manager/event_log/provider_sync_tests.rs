@@ -37,7 +37,7 @@ pub(super) fn event_fixture() -> anyhow::Result<(EventId, EventStorageBytes, Vau
 
 #[test]
 fn projected_epoch_keys_use_the_current_auth_envelopes() -> anyhow::Result<()> {
-    let identity = AppKey::generate()?;
+    let identity = AppKey::generate();
     let keys = nook_core::VaultKeys::generate()?;
     let auth = identity.auth_record(&keys.secrets_key, &keys.members_key)?;
     let meta = VaultMetaState::try_from([auth].as_slice())?;
@@ -187,17 +187,17 @@ fn event_export_rejects_corrupt_local_bytes() -> anyhow::Result<()> {
         reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
     )
 )]
-fn wasm_projected_epoch_keys_reject_an_unknown_device() -> anyhow::Result<()> {
-    let identity = AppKey::generate()?;
-    let Err(error) = NookVaultManager::projected_epoch_keys(&VaultMetaState::default(), &identity)
-    else {
-        anyhow::bail!("missing auth envelope must fail closed");
-    };
-    assert!(matches!(
-        error,
-        NookError::Precondition(nook_core::EnginePrecondition::SecurityEpochUnauthorized)
-    ));
-    Ok(())
+fn wasm_projected_epoch_keys_reject_an_unknown_device() {
+    let identity = AppKey::generate();
+    assert!(
+        matches!(
+            NookVaultManager::projected_epoch_keys(&VaultMetaState::default(), &identity),
+            Err(NookError::Precondition(
+                nook_core::EnginePrecondition::SecurityEpochUnauthorized
+            ))
+        ),
+        "missing auth envelope must fail closed"
+    );
 }
 
 #[wasm_bindgen_test]
@@ -337,7 +337,8 @@ async fn local_outbox_queue_is_noop_without_a_provider_and_persists_with_one() -
         .await;
     assert!(matches!(
         rejected,
-        Err(NookError::Serialization(message)) if message == "Invalid stored vault event"
+        Err(error @ NookError::Storage(crate::storage::StorageError::StoredEvent(_)))
+        if error.to_string() == "Serialization error: Invalid stored vault event"
     ));
     assert!(
         NookDatabase::load_outbox("local-outbox-test")

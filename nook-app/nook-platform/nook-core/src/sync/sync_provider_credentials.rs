@@ -13,18 +13,31 @@ use crate::{
     ProviderRows, ProviderSecretText, Sha256Hex,
     errors::{MultiDeviceError, MultiDeviceResult, ValidationError},
 };
+use std::fmt;
 use zeroize::Zeroizing;
 
 mod storage_admission;
-pub use storage_admission::AdmittedProviderRow;
+pub use storage_admission::{AdmittedProviderRow, ProviderCredentialAdmissionError};
 
 /// Marker used in malformed-input fixtures. It never establishes admission.
 pub const AGE_ARMOR_MARKER: &str = "BEGIN AGE ENCRYPTED FILE";
 
 /// A rejected transition returns its original, untouched snapshot.
+#[derive(thiserror::Error)]
+#[error("{cause}")]
 pub struct ProviderCredentialRejection {
     pub snapshot: AuthProvidersSnapshot,
+    #[source]
     pub cause: MultiDeviceError,
+}
+
+impl fmt::Debug for ProviderCredentialRejection {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ProviderCredentialRejection")
+            .field("cause", &self.cause)
+            .finish_non_exhaustive()
+    }
 }
 
 impl From<ProviderCredentialRejection> for MultiDeviceError {
@@ -126,7 +139,10 @@ impl AuthenticatedRecipient {
 
 /// A malformed or passphrase-protected credential is unsealed for provider storage.
 pub(crate) enum ProviderCredentialEncoding<'a> {
-    Unsealed(&'a ProviderSecretText),
+    Unsealed {
+        secret: &'a ProviderSecretText,
+        cause: ValidationError,
+    },
     RecipientEnvelope(AgeArmoredCiphertext),
 }
 
@@ -134,7 +150,7 @@ impl<'a> From<&'a ProviderSecretText> for ProviderCredentialEncoding<'a> {
     fn from(secret: &'a ProviderSecretText) -> Self {
         match AgeArmoredCiphertext::try_from(secret) {
             Ok(envelope) => Self::RecipientEnvelope(envelope),
-            Err(_) => Self::Unsealed(secret),
+            Err(cause) => Self::Unsealed { secret, cause },
         }
     }
 }
@@ -142,7 +158,7 @@ impl<'a> From<&'a ProviderSecretText> for ProviderCredentialEncoding<'a> {
 impl ProviderCredentialEncoding<'_> {
     fn seal_for(self, key: &DevicePublicKey) -> MultiDeviceResult<ProviderSecretText> {
         let envelope = match self {
-            Self::Unsealed(secret) => secret.seal_for(key)?,
+            Self::Unsealed { secret, .. } => secret.seal_for(key)?,
             Self::RecipientEnvelope(envelope) => envelope,
         };
         Ok(ProviderSecretText::try_from(envelope)?)
@@ -150,7 +166,9 @@ impl ProviderCredentialEncoding<'_> {
 
     fn open_for(self, identity: &AppKey) -> MultiDeviceResult<ProviderSecretText> {
         match self {
-            Self::Unsealed(_) => Err(MultiDeviceError::UnsealedProviderCredential),
+            Self::Unsealed { cause, .. } => {
+                Err(MultiDeviceError::UnsealedProviderCredential(cause))
+            }
             Self::RecipientEnvelope(envelope) => Ok(ProviderSecretText::try_from(
                 identity.open_utf8(&envelope)?,
             )?),
@@ -238,6 +256,7 @@ mod tests {
         ProviderKind, ProviderSecretText, S3AccessKey, S3Connection, StorageProvider,
         StoredProvider,
     };
+    use std::error::Error;
 
     impl AuthProvidersSnapshot {
         /// One row of each credential-bearing provider, including an S3 spare.
@@ -280,7 +299,7 @@ mod tests {
 
     #[test]
     fn every_credential_seals_and_opens_back_to_its_text() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let plain = AuthProvidersSnapshot::credential_fixture()?;
         let sealed = plain.sealed_credentials_projection(&identity.public_key())?;
         let encrypted: &AuthProvidersSnapshot = (&sealed).into();
@@ -314,15 +333,26 @@ mod tests {
 
     #[test]
     fn opening_refuses_plaintext_and_another_devices_armor_whole() -> anyhow::Result<()> {
-        let identity = AppKey::generate()?;
-        let other = AppKey::generate()?;
+        let identity = AppKey::generate();
+        let other = AppKey::generate();
         let plain = AuthProvidersSnapshot::credential_fixture()?;
         let Err(rejected) = plain.open_credentials(&identity) else {
             anyhow::bail!("plaintext never opens");
         };
+        let Some(cause) = rejected.source() else {
+            anyhow::bail!("missing credential rejection cause");
+        };
+        assert!(cause.is::<MultiDeviceError>());
+        assert!(matches!(
+            cause
+                .source()
+                .and_then(|error| error.downcast_ref::<ValidationError>()),
+            Some(ValidationError::AgeArmoredInvalid)
+        ));
+        assert!(!format!("{rejected:?}").contains("private-spare"));
         assert!(matches!(
             rejected.cause,
-            MultiDeviceError::UnsealedProviderCredential
+            MultiDeviceError::UnsealedProviderCredential(ValidationError::AgeArmoredInvalid)
         ));
         assert_eq!(
             rejected.snapshot,
@@ -346,7 +376,7 @@ mod tests {
         };
         assert!(matches!(
             rejected.cause,
-            MultiDeviceError::UnsealedProviderCredential
+            MultiDeviceError::UnsealedProviderCredential(ValidationError::AgeArmoredInvalid)
         ));
         assert_eq!(rejected.snapshot, damaged);
         Ok(())
@@ -354,8 +384,8 @@ mod tests {
 
     #[test]
     fn pairing_authenticates_every_credential_for_its_recipient() -> anyhow::Result<()> {
-        let recipient = AppKey::generate()?;
-        let other = AppKey::generate()?;
+        let recipient = AppKey::generate();
+        let other = AppKey::generate();
         let sealed = AuthProvidersSnapshot::credential_fixture()?
             .seal_credentials_for(&recipient.public_key())
             .map_err(MultiDeviceError::from)?;
@@ -382,8 +412,7 @@ mod tests {
         assert_ne!(changed.companion_pairing_manifest_digest()?, digest);
         let wrong_spare = ProviderSecretText::try_from(other.seal_utf8("wrong-spare")?)?;
         let mixed = changed.with_spare_secret(wrong_spare)?;
-        let admitted = RecipientEnvelopes::try_from(mixed.clone())
-            .map_err(|_| anyhow::anyhow!("every envelope is structurally valid"))?;
+        let admitted = RecipientEnvelopes::try_from(mixed.clone())?;
         assert!(admitted.authenticate_for(&recipient).is_err());
         let Err(rejected) = mixed.clone().open_credentials(&recipient) else {
             anyhow::bail!("a spare for another app must block the entire load");
@@ -394,14 +423,13 @@ mod tests {
 
     #[test]
     fn an_authenticated_but_blank_spare_cannot_open_as_a_credential() -> anyhow::Result<()> {
-        let recipient = AppKey::generate()?;
+        let recipient = AppKey::generate();
         let sealed = AuthProvidersSnapshot::credential_fixture()?
             .sealed_credentials_projection(&recipient.public_key())?;
         let blank = ProviderSecretText::try_from(recipient.seal_utf8("  ")?)?;
         let encrypted = AuthProvidersSnapshot::from(sealed).with_spare_secret(blank)?;
-        let authenticated = RecipientEnvelopes::try_from(encrypted.clone())
-            .map_err(|_| anyhow::anyhow!("expected a complete envelope"))?
-            .authenticate_for(&recipient)?;
+        let authenticated =
+            RecipientEnvelopes::try_from(encrypted.clone())?.authenticate_for(&recipient)?;
         let Err(rejected) = encrypted.open_credentials(&recipient) else {
             anyhow::bail!("a valid envelope can still contain an invalid credential");
         };

@@ -6,7 +6,7 @@
 //! Archive traversal and per-entry byte bounds for Dashlane exports.
 use super::super::import_support::{
     CsvHeader,
-    archive::{ArchiveEntry, ArchiveIndex, EntryError, OpenedArchive},
+    archive::{ArchiveEntry, ArchiveIndex, CsvExportError, OpenedArchive},
 };
 use super::rows::{DashlaneCsvInput, DashlaneCsvKind, DashlaneCsvSelection};
 use super::{DashlaneImportError, DashlaneImportPlan};
@@ -22,7 +22,7 @@ impl<'a> DashlaneArchive<'a> {
     pub(super) fn plan(mut self) -> Result<DashlaneImportPlan, DashlaneImportError> {
         let mut selected = Vec::new();
         for index in self.archive.indices() {
-            let name = self.archive.name(index)?;
+            let name = self.archive.name(index).map_err(CsvExportError::from)?;
             if !(DashlaneEntryName { name: &name }).is_csv() {
                 continue;
             }
@@ -66,12 +66,7 @@ impl<'a> DashlaneArchive<'a> {
         let csv = self
             .archive
             .read(ArchiveEntry::Csv(index))
-            .map_err(|error| match error {
-                EntryError::TooLarge => DashlaneImportError::CsvTooLarge,
-                EntryError::Invalid | EntryError::Missing(_) => {
-                    DashlaneImportError::InvalidArchive("invalid export contents".to_owned())
-                }
-            })?;
+            .map_err(CsvExportError::from)?;
         Ok(ReadDashlaneEntry { archive: self, csv })
     }
 }
@@ -108,7 +103,7 @@ impl From<&DashlaneEntryName<'_>> for DashlaneEntryKind {
 }
 #[cfg(test)]
 pub(super) mod tests {
-    use super::super::DashlaneExport;
+    use super::super::{DashlaneArchiveError, DashlaneColumn, DashlaneExport};
     use super::{DashlaneCsvKind, DashlaneEntryKind, DashlaneEntryName, DashlaneImportError};
     use crate::SecretValue;
     use crate::secrets::import_support::csv_reader::BoundedCsv;
@@ -215,7 +210,7 @@ pub(super) mod tests {
         .build()?;
         assert!(matches!(
             DashlaneExport::from(zip.as_slice()).plan(),
-            Err(DashlaneImportError::MissingColumn("title"))
+            Err(DashlaneImportError::MissingColumn(DashlaneColumn::Title))
         ));
         let malformed = DashlaneZipFixture {
             entries: &[ZipFixtureEntry {
@@ -226,7 +221,9 @@ pub(super) mod tests {
         .build()?;
         assert!(matches!(
             DashlaneExport::from(malformed.as_slice()).plan(),
-            Err(DashlaneImportError::InvalidArchive(_))
+            Err(DashlaneImportError::InvalidArchive(
+                DashlaneArchiveError::InvalidContents(_)
+            ))
         ));
         Ok(())
     }
@@ -243,7 +240,7 @@ pub(super) mod tests {
         .build()?;
         assert!(matches!(
             DashlaneExport::from(zip.as_slice()).plan(),
-            Err(DashlaneImportError::CsvTooLarge)
+            Err(DashlaneImportError::CsvTooLarge(_))
         ));
         Ok(())
     }

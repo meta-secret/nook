@@ -5,6 +5,7 @@
 )]
 //! Signing material bound to independently protected local keyring entries.
 use crate::LocalKeyStoreDbLoadForStore;
+use crate::storage::keyring::{KeyringOperationError, KeyringStoreError};
 use crate::{NookDatabase, NookError};
 use nook_core::{AgeArmoredCiphertext, LocalKeyStoreEntry, WrappedDeviceIdentity};
 use nook_core::{
@@ -93,7 +94,7 @@ impl KeyringMemberSigner<'_> {
         }
         let seed = entry
             .open_signing_seed(self.app_key)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(KeyringOperationError::Membership)?;
         self.verify(seed)
     }
 
@@ -105,8 +106,8 @@ impl KeyringMemberSigner<'_> {
             MemberSigner::Passkey(seed) => self.verify(seed.clone()),
             MemberSigner::Installation => match self.history {
                 SignerHistory::Unassigned => {
-                    let (identity, seed) = SigningIdentity::generate()
-                        .map_err(|error| NookError::Database(error.to_string()))?;
+                    let (identity, seed) =
+                        SigningIdentity::generate().map_err(KeyringOperationError::Signing)?;
                     Ok(CheckedKeyringSigningMaterial {
                         keyring_id: self.keyring_id.clone(),
                         app_id: self.app_key.app_id().clone(),
@@ -125,8 +126,7 @@ impl KeyringMemberSigner<'_> {
     }
 
     fn verify(self, seed: SigningSeedHex) -> Result<CheckedKeyringSigningMaterial, NookError> {
-        let identity = SigningIdentity::try_from(&seed)
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        let identity = SigningIdentity::try_from(&seed).map_err(KeyringOperationError::Signing)?;
         if let SignerHistory::Established(expected) = self.history
             && *expected != DeviceSigningPublicKey::from(&identity)
         {
@@ -179,7 +179,8 @@ impl CheckedKeyringSigningMaterial {
         }
         self.seed
             .seal_for(owner.app_key)
-            .map_err(|error| NookError::Database(error.to_string()))
+            .map_err(KeyringOperationError::Membership)
+            .map_err(NookError::from)
     }
 
     pub(crate) fn identity(&self) -> &SigningIdentity {
@@ -222,12 +223,10 @@ impl LocalKeyringSigner<'_> {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadOnly)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Keyring signing key load error: {error:?}"))
-            })?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Keyring signing key store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::SigningLoad(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::SigningStore(error.into()))?;
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         let key_store = NookDatabase::load_local_key_store_for_store(LocalKeyStoreDbLoadForStore {
             store: &store,
@@ -254,9 +253,11 @@ impl LocalKeyringSigner<'_> {
             app_key,
         })?
         .open(existing)?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Keyring signing key completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| KeyringStoreError::SigningCompletion(error.into()))?;
         Ok(signing)
     }
 }
@@ -266,8 +267,8 @@ mod tests {
     use super::*;
     #[test]
     fn checked_signer_rejects_protection_by_another_app() -> Result<(), NookError> {
-        let owner = AppKey::generate()?;
-        let other = AppKey::generate()?;
+        let owner = AppKey::generate();
+        let other = AppKey::generate();
         let signer = KeyringMemberSigner {
             keyring_id: &KeyringId::generate()?,
             app_key: &owner,
@@ -277,16 +278,78 @@ mod tests {
         let request = other.prepare_local_protection(NookDatabase::passkey_fixture(&other)?)?;
         assert!(matches!(
             signer.protect(request),
-            Err(NookError::MultiDevice(nook_core::MultiDeviceError::InvalidDeviceIdentity(message)))
-                if message == "local key store app id does not match the unlocked app key"
+            Err(NookError::MultiDevice(
+                nook_core::MultiDeviceError::InvalidDeviceIdentity(
+                    nook_auth2::DeviceIdentityFailure::AppIdMismatch
+                )
+            ))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn directory_binding_errors_do_not_disclose_keyring_ids() -> anyhow::Result<()> {
+        use super::super::LocalKeyStoreDbValidateDirectoryBinding;
+        use nook_core::{
+            EngineFailure, EnginePrecondition, KeyringCreation, LocalKeyStore, MemberLabelState,
+            MultiDeviceError, NookFailure,
+        };
+
+        let member = AppKey::generate();
+        let created = KeyringDirectory::empty()
+            .create_keyring(KeyringCreation {
+                label: "Personal",
+                app_key: &member,
+                member_label: MemberLabelState::Unnamed,
+            })
+            .map_err(MultiDeviceError::from)?;
+        let other = AppKey::generate();
+        let signer = KeyringMemberSigner {
+            keyring_id: &created.keyring_id,
+            app_key: &other,
+            history: SignerHistory::Unassigned,
+        }
+        .provision(MemberSigner::Installation)?;
+        let request = other.prepare_local_protection(NookDatabase::passkey_fixture(&other)?)?;
+        let (entry, _) = signer.protect(request)?;
+        let key_store = LocalKeyStore::empty()
+            .insert(entry)
+            .map_err(MultiDeviceError::from)?;
+
+        for (directory, expected) in [
+            (
+                KeyringDirectory::empty(),
+                "Database error: Local key store entry is absent from the directory.",
+            ),
+            (
+                created.directory,
+                "Database error: Local keyring app id is not a member of the keyring.",
+            ),
+        ] {
+            let Err(error) = NookDatabase::validate_key_store_directory_binding(
+                LocalKeyStoreDbValidateDirectoryBinding {
+                    key_store: &key_store,
+                    directory: &directory,
+                },
+            ) else {
+                anyhow::bail!("invalid directory binding was accepted");
+            };
+            assert_eq!(error.to_string(), expected);
+            assert!(!format!("{error:?}").contains("idn_"));
+            assert_eq!(
+                NookFailure::from(&error),
+                NookFailure::Engine(EngineFailure::Precondition(
+                    EnginePrecondition::StateInvariant
+                ))
+            );
+        }
         Ok(())
     }
 
     #[test]
     fn existing_keyring_cannot_replace_a_missing_protected_signer() -> Result<(), NookError> {
         let keyring_id = KeyringId::generate()?;
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let (signer, _) = SigningIdentity::generate()?;
         let established = DeviceSigningPublicKey::from(&signer);
         for history in [

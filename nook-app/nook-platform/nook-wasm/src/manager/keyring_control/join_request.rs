@@ -492,7 +492,7 @@ mod browser_tests {
     /// Another app asks to join the keyring: its request, signed by its own
     /// key on the log's heads, lands in this browser's copy of the log.
     async fn asking_app(keyring_id: &KeyringId) -> anyhow::Result<AppId> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let signer = SigningIdentity::generate()?.0;
         let member = KeyringMemberKeys {
             app_id: app.app_id().clone(),
@@ -573,7 +573,7 @@ mod browser_tests {
             .insert(genesis)
             .map_err(|rejection| rejection.cause)?
             .log;
-        let foreign = AppKey::generate()?;
+        let foreign = AppKey::generate();
         let bad_grant = KeyringControlOperation::VaultRegistered {
             store_id: StoreId::generate()?,
             key_epoch: EventId::parse("sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo")?,

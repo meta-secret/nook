@@ -6,9 +6,9 @@
 //! Encoded ceremony data and ES256 credential material.
 use super::{
     DecodePrivateKey, Digest, ES256_ALGORITHM, MAX_CHALLENGE_BYTES, MIN_CHALLENGE_BYTES,
-    PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyPrivateKeyPkcs8,
-    PasskeyPublicKeyCose, Sec1Point, SecretKey, Serialize, Sha256, ToSec1Point, URL_SAFE_NO_PAD,
-    Value, Zeroizing, de, ser,
+    PasskeyAuthenticatorError, PasskeyAuthenticatorResult, PasskeyKeyError, PasskeyPrivateKeyPkcs8,
+    PasskeyPublicKeyCose, PasskeySerializationError, Sec1Point, SecretKey, Serialize, Sha256,
+    ToSec1Point, URL_SAFE_NO_PAD, Value, Zeroizing, de, ser,
 };
 use super::{
     PasskeyAssertionResult, PasskeyRegistrationResult, PasskeyRequestField, PasskeySecret,
@@ -16,6 +16,7 @@ use super::{
 };
 use base64::Engine;
 use coset::{CborSerializable, CoseKeyBuilder, iana};
+use nook_event_log::Base64EncodingError;
 /// Each incoming field owns its own limits and rejection category.
 pub(super) enum PasskeyInput<'a> {
     Challenge(&'a str),
@@ -39,8 +40,12 @@ impl PasskeyInput<'_> {
             ),
         };
         let mut bytes = Zeroizing::new(Vec::new());
-        Engine::decode_vec(&URL_SAFE_NO_PAD, value, &mut bytes)
-            .map_err(|_| PasskeyAuthenticatorError::InvalidRequest(name))?;
+        Engine::decode_vec(&URL_SAFE_NO_PAD, value, &mut bytes).map_err(|source| {
+            PasskeyAuthenticatorError::RequestEncoding {
+                field: name,
+                source: source.into(),
+            }
+        })?;
         match bytes.len() {
             len if lengths.contains(&len)
                 && Zeroizing::new(Engine::encode(&URL_SAFE_NO_PAD, bytes.as_slice())).as_str()
@@ -147,7 +152,8 @@ impl TryFrom<&super::PasskeyRegistrationRequest> for CreationReport {
         serde_json::to_vec(&client_data)
             .map(Zeroizing::new)
             .map(Self)
-            .map_err(|_| PasskeyAuthenticatorError::Serialization)
+            .map_err(PasskeySerializationError::ClientData)
+            .map_err(PasskeyAuthenticatorError::from)
     }
 }
 
@@ -170,7 +176,8 @@ impl TryFrom<&super::PasskeyAssertionRequest> for AssertionReport {
         serde_json::to_vec(&client_data)
             .map(Zeroizing::new)
             .map(Self)
-            .map_err(|_| PasskeyAuthenticatorError::Serialization)
+            .map_err(PasskeySerializationError::ClientData)
+            .map_err(PasskeyAuthenticatorError::from)
     }
 }
 
@@ -178,27 +185,23 @@ pub(in crate::secrets) struct CoseEncodedPoint<'a>(pub(in crate::secrets) &'a Se
 impl CoseEncodedPoint<'_> {
     pub(in crate::secrets) fn encode(self) -> PasskeyAuthenticatorResult<Vec<u8>> {
         let encoded_point = self.0;
-        let x = encoded_point
-            .x()
-            .ok_or(PasskeyAuthenticatorError::InvalidKeyMaterial)?;
-        let y = encoded_point
-            .y()
-            .ok_or(PasskeyAuthenticatorError::InvalidKeyMaterial)?;
+        let x = encoded_point.x().ok_or(PasskeyKeyError::PublicStructure)?;
+        let y = encoded_point.y().ok_or(PasskeyKeyError::PublicStructure)?;
         CoseKeyBuilder::new_ec2_pub_key(iana::EllipticCurve::P_256, x.to_vec(), y.to_vec())
             .algorithm(iana::Algorithm::ES256)
             .build()
             .to_vec()
-            .map_err(|_| PasskeyAuthenticatorError::Serialization)
+            .map_err(PasskeySerializationError::PublicKey)
+            .map_err(PasskeyAuthenticatorError::from)
     }
 }
 pub(super) struct CoseKeyBytes<'a>(pub(super) &'a [u8]);
 impl CoseKeyBytes<'_> {
-    pub(super) fn coordinates(self) -> PasskeyAuthenticatorResult<(Vec<u8>, Vec<u8>)> {
+    pub(super) fn coordinates(self) -> Result<(Vec<u8>, Vec<u8>), PasskeyKeyError> {
         let bytes = self.0;
-        let value: Value =
-            de::from_reader(bytes).map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
+        let value: Value = de::from_reader(bytes)?;
         let Value::Map(entries) = value else {
-            return Err(PasskeyAuthenticatorError::InvalidKeyMaterial);
+            return Err(PasskeyKeyError::PublicStructure);
         };
         let entries = CoseKeyEntries(entries);
         let x = entries.coordinate(-2)?;
@@ -209,7 +212,7 @@ impl CoseKeyBytes<'_> {
             || x.len() != 32
             || y.len() != 32
         {
-            return Err(PasskeyAuthenticatorError::InvalidKeyMaterial);
+            return Err(PasskeyKeyError::PublicStructure);
         }
         Ok((x, y))
     }
@@ -217,7 +220,7 @@ impl CoseKeyBytes<'_> {
 // Reverse typed lookup preserves the decoder's last valid occurrence rule.
 struct CoseKeyEntries(Vec<(Value, Value)>);
 impl CoseKeyEntries {
-    fn integer(&self, label: i128) -> PasskeyAuthenticatorResult<i128> {
+    fn integer(&self, label: i128) -> Result<i128, PasskeyKeyError> {
         self.0
             .iter()
             .rev()
@@ -227,9 +230,9 @@ impl CoseKeyEntries {
                 }
                 _ => None,
             })
-            .ok_or(PasskeyAuthenticatorError::InvalidKeyMaterial)
+            .ok_or(PasskeyKeyError::PublicStructure)
     }
-    fn coordinate(&self, label: i128) -> PasskeyAuthenticatorResult<Vec<u8>> {
+    fn coordinate(&self, label: i128) -> Result<Vec<u8>, PasskeyKeyError> {
         self.0
             .iter()
             .rev()
@@ -239,7 +242,7 @@ impl CoseKeyEntries {
                 }
                 _ => None,
             })
-            .ok_or(PasskeyAuthenticatorError::InvalidKeyMaterial)
+            .ok_or(PasskeyKeyError::PublicStructure)
     }
 }
 #[derive(Clone, Copy)]
@@ -248,22 +251,23 @@ pub(crate) enum Es256KeyValidation<'a> {
     CredentialPair(&'a PasskeyPublicKeyCose),
 }
 impl PasskeyPrivateKeyPkcs8 {
-    pub(super) fn decode_es256(&self) -> PasskeyAuthenticatorResult<SecretKey> {
+    pub(super) fn decode_es256(&self) -> Result<SecretKey, PasskeyKeyError> {
         let mut private_bytes = Zeroizing::new(Vec::new());
         Engine::decode_vec(&URL_SAFE_NO_PAD, self.encoded(), &mut private_bytes)
-            .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
-        SecretKey::from_pkcs8_der(&private_bytes)
-            .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)
+            .map_err(Base64EncodingError::from)
+            .map_err(PasskeyKeyError::PrivateEncoding)?;
+        SecretKey::from_pkcs8_der(&private_bytes).map_err(PasskeyKeyError::from)
     }
 
     pub(crate) fn validate_es256(
         &self,
         validation: Es256KeyValidation<'_>,
-    ) -> PasskeyAuthenticatorResult<()> {
+    ) -> Result<(), PasskeyKeyError> {
         let secret = self.decode_es256()?;
         if let Es256KeyValidation::CredentialPair(public_key) = validation {
             let public_bytes = Engine::decode(&URL_SAFE_NO_PAD, public_key.encoded())
-                .map_err(|_| PasskeyAuthenticatorError::InvalidKeyMaterial)?;
+                .map_err(Base64EncodingError::from)
+                .map_err(PasskeyKeyError::PublicEncoding)?;
             let (x, y) = CoseKeyBytes(&public_bytes).coordinates()?;
             let encoded = secret.public_key().to_sec1_point(false);
             if encoded
@@ -273,7 +277,7 @@ impl PasskeyPrivateKeyPkcs8 {
                     .y()
                     .is_none_or(|value| value.as_slice() != y.as_slice())
             {
-                return Err(PasskeyAuthenticatorError::InvalidKeyMaterial);
+                return Err(PasskeyKeyError::Mismatch);
             }
         }
         Ok(())
@@ -324,9 +328,7 @@ impl RegistrationAuthenticatorData<'_> {
         data.push(AuthenticatorDataKind::Registration.flags(verification));
         data.extend_from_slice(&0_u32.to_be_bytes());
         data.extend_from_slice(&NOOK_PASSKEY_AAGUID);
-        let credential_id_len = u16::try_from(credential_id.len()).map_err(|_| {
-            PasskeyAuthenticatorError::InvalidRequest(PasskeyRequestField::CredentialId)
-        })?;
+        let credential_id_len = u16::try_from(credential_id.len())?;
         data.extend_from_slice(&credential_id_len.to_be_bytes());
         data.extend_from_slice(credential_id);
         data.extend_from_slice(cose_key);
@@ -368,8 +370,7 @@ impl AttestationObject {
             ),
         ]);
         let mut bytes = Vec::new();
-        ser::into_writer(&value, &mut bytes)
-            .map_err(|_| PasskeyAuthenticatorError::Serialization)?;
+        ser::into_writer(&value, &mut bytes).map_err(PasskeySerializationError::Attestation)?;
         Ok(bytes)
     }
 }
@@ -380,13 +381,15 @@ mod tests {
         CheckedPasskeyRegistration, PasskeyCredentialKey, PasskeyRegistrationRequest,
     };
     use super::*;
+    use base64::DecodeError;
+    use std::error::Error;
 
     #[test]
     fn canonical_challenge_boundaries_and_noncanonical_encoding_fail_closed() {
         for length in [MIN_CHALLENGE_BYTES, MAX_CHALLENGE_BYTES] {
             let expected = vec![0x3c; length];
             let encoded = Engine::encode(&URL_SAFE_NO_PAD, &expected);
-            assert_eq!(PasskeyInput::Challenge(&encoded).validate(), Ok(()));
+            assert!(PasskeyInput::Challenge(&encoded).validate().is_ok());
         }
         let too_short = Engine::encode(&URL_SAFE_NO_PAD, [0x3c; MIN_CHALLENGE_BYTES - 1]);
         let too_long = Engine::encode(&URL_SAFE_NO_PAD, vec![0x3c; MAX_CHALLENGE_BYTES + 1]);
@@ -394,15 +397,35 @@ mod tests {
             "{}=",
             Engine::encode(&URL_SAFE_NO_PAD, [0x3c; MIN_CHALLENGE_BYTES])
         );
-        let malformed: [&str; 4] = [&too_short, &too_long, &padded, "not+base64/url"];
-        for value in malformed {
-            assert_eq!(
+        for value in [&too_short, &too_long] {
+            assert!(matches!(
                 PasskeyInput::Challenge(value).validate(),
                 Err(PasskeyAuthenticatorError::InvalidRequest(
                     PasskeyRequestField::Challenge
                 ))
-            );
+            ));
         }
+        let Err(
+            error @ PasskeyAuthenticatorError::RequestEncoding {
+                field: PasskeyRequestField::Challenge,
+                ..
+            },
+        ) = PasskeyInput::Challenge(&padded).validate()
+        else {
+            panic!("expected noncanonical padding");
+        };
+        let cause = error.source().and_then(Error::source);
+        assert_eq!(
+            cause.and_then(|error| error.downcast_ref::<DecodeError>()),
+            Some(&DecodeError::InvalidPadding)
+        );
+        assert!(matches!(
+            PasskeyInput::Challenge("not+base64/url").validate(),
+            Err(PasskeyAuthenticatorError::RequestEncoding {
+                field: PasskeyRequestField::Challenge,
+                source: Base64EncodingError::InvalidCharacter,
+            })
+        ));
     }
 
     #[test]
@@ -457,10 +480,10 @@ mod tests {
         let PasskeyCredentialKey::Es256 {
             public_key_cose, ..
         } = &second.key;
-        assert_eq!(
+        assert!(matches!(
             private_key_pkcs8.validate_es256(Es256KeyValidation::CredentialPair(public_key_cose)),
-            Err(PasskeyAuthenticatorError::InvalidKeyMaterial)
-        );
+            Err(PasskeyKeyError::Mismatch)
+        ));
         Ok(())
     }
 }

@@ -75,7 +75,7 @@ pub fn bind_icloud_share(
     let role = role.trim();
     let role = role
         .parse::<ICloudShareRole>()
-        .map_err(|_| NookError::invariant(&format!("Unknown iCloud share role: {role}")))?;
+        .map_err(NookError::ICloudShareRole)?;
     let share = ICloudShareTargetId::try_from(&ICloudSharedTarget::new(
         role,
         zone_name,

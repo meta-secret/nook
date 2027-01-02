@@ -4,6 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 use super::NookVaultManager;
+use crate::manager::ManagerError;
 use crate::manager::search_catalog::extension_hint::{
     ImportedSearchCatalogHintSource, NookEncryptedSearchCatalogHint,
 };
@@ -105,7 +106,7 @@ impl SecretImportRequest {
         if !manager
             .vault
             .architecture
-            .can_create_secret_with_records(&manager.stored_records_snapshot())
+            .can_create_secret_with_records(&manager.stored_records_snapshot()?)
         {
             return Err(NookError::Database(
                 "Sentinel vault is not ready for secret import.".to_owned(),
@@ -202,7 +203,7 @@ impl NookVaultManager {
     pub fn check_proton_pass_size(size: f64) -> Result<(), crate::NookRejection> {
         ProtonPassImportInput::check_file_size(
             Self::checked_export_length(size)
-                .map_err(|_| nook_core::ProtonPassImportError::ExportTooLarge)?,
+                .map_err(|_| nook_core::ProtonPassImportError::InvalidBrowserLength)?,
         )
         .map_err(Into::into)
     }
@@ -238,7 +239,7 @@ impl NookVaultManager {
         PasswordManagerExport::check_file_size(
             &prefix,
             Self::checked_export_length(size)
-                .map_err(|_| nook_core::PasswordManagerImportError::CsvTooLarge)?,
+                .map_err(|_| nook_core::PasswordManagerImportFailure::InvalidBrowserLength)?,
         )
         .map_err(Into::into)
     }
@@ -259,7 +260,7 @@ impl NookVaultManager {
             password: BitwardenExportAccess::PasswordProvided(password.as_str()),
         }
         .plan()
-        .map_err(|error| NookError::Database(error.to_string()))?;
+        .map_err(ManagerError::BitwardenImport)?;
         drop(password);
         drop(json);
         self.commit_secret_import(SecretImportRequest {
@@ -306,7 +307,7 @@ impl NookVaultManager {
         let csv = Zeroizing::new(csv);
         let plan = LastPassCsvInput::from(csv.as_str())
             .plan()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(ManagerError::LastPassImport)?;
         drop(csv);
         self.commit_secret_import(SecretImportRequest {
             items: plan.items.into(),
@@ -357,7 +358,7 @@ impl NookVaultManager {
         let archive = Zeroizing::new(archive);
         let plan = OnePasswordExport::from(archive.as_slice())
             .plan()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(ManagerError::OnePasswordImport)?;
         drop(archive);
         self.commit_secret_import(SecretImportRequest {
             items: plan.items.into(),
@@ -386,7 +387,7 @@ impl NookVaultManager {
         let export = Zeroizing::new(export);
         let plan = ApplePasswordsExportInput::from(export.as_slice())
             .plan()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(ManagerError::ApplePasswordsImport)?;
         drop(export);
         self.commit_secret_import(SecretImportRequest {
             items: plan.items.into(),
@@ -407,7 +408,7 @@ impl NookVaultManager {
         let csv = Zeroizing::new(csv);
         let plan = ChromePasswordsCsvInput::from(csv.as_str())
             .plan()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(ManagerError::ChromePasswordsImport)?;
         drop(csv);
         self.commit_secret_import(SecretImportRequest {
             items: plan.items.into(),
@@ -435,7 +436,7 @@ impl NookVaultManager {
         let export = Zeroizing::new(export);
         let plan = DashlaneExport::from(export.as_slice())
             .plan()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(ManagerError::DashlaneImport)?;
         drop(export);
         self.commit_secret_import(SecretImportRequest {
             items: plan.items.into(),
@@ -456,7 +457,7 @@ impl NookVaultManager {
         let migration_uris = Zeroizing::new(migration_uris);
         let plan = GoogleAuthenticatorMigrationInput::from(migration_uris.as_slice())
             .plan()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(ManagerError::GoogleAuthenticatorImport)?;
         drop(migration_uris);
         self.commit_secret_import(SecretImportRequest {
             items: plan.items.into(),
@@ -517,7 +518,7 @@ mod prepared_page_tests {
     )]
     async fn default_page_restores_crypto_from_the_cached_projection()
     -> Result<(), crate::NookRejection> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let mut manager = NookVaultManager::new();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.initialize_genesis_vault(&identity)?;
@@ -552,7 +553,7 @@ mod secret_import_browser_tests {
     async fn ready_manager() -> anyhow::Result<NookVaultManager> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
@@ -733,10 +734,10 @@ mod secret_import_browser_tests {
             WasmFixture::js(result.skipped_unsupported())?.js_value(),
             2_u32
         );
-        let [reason] = result
-            .passkey_skips()
-            .try_into()
-            .map_err(|_| anyhow::anyhow!("expected one reason"))?;
+        let reasons = result.passkey_skips();
+        let [reason] = reasons.as_slice() else {
+            anyhow::bail!("expected one reason");
+        };
         assert_eq!(
             WasmFixture::js(reason.translation_key())?.decode()?,
             CatalogMessage::from(keys::ImportFeedbackKey::PasskeyMalformedEntry)

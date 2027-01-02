@@ -1,6 +1,8 @@
 //! Signed admission of existing encrypted catalog buckets across app origins.
 
-use crate::errors::{SessionError, VaultError, VaultResult};
+use crate::errors::{
+    SearchCatalogError, SearchCatalogSerializationError, SessionError, VaultError, VaultResult,
+};
 use crate::{
     AgeArmoredCiphertext, AppId, CanonicalEventBodyBytes, DeviceSigningPublicKey, Ed25519Signature,
     EpochCheckpoint, EventGraph, EventGraphDeviceAccess, EventGraphDeviceAccessRequest, EventId,
@@ -95,7 +97,8 @@ struct SearchCatalogHintBody {
 impl SearchCatalogHintBody {
     fn canonical_bytes(&self) -> VaultResult<CanonicalEventBodyBytes> {
         let body = serde_json::to_value(self)
-            .map_err(|_| SessionError::SearchCatalogSerialize("hint body".to_owned()))?;
+            .map_err(SearchCatalogSerializationError::HintBody)
+            .map_err(SessionError::from)?;
         Ok(CanonicalEventBodyBytes::from_json(&body)?)
     }
 
@@ -149,7 +152,9 @@ impl TryFrom<&EncodedSearchCatalogHint> for SignedSearchCatalogHint {
         if encoded.len() > EncodedSearchCatalogHint::MAX_BYTES {
             return Err(Self::invalid());
         }
-        let signed: Self = serde_json::from_str(encoded).map_err(|_| Self::invalid())?;
+        let signed: Self = serde_json::from_str(encoded)
+            .map_err(|error| SearchCatalogError::HintData(error.into()))
+            .map_err(SessionError::from)?;
         signed.body.verify_shape()?;
         Ok(signed)
     }
@@ -157,7 +162,7 @@ impl TryFrom<&EncodedSearchCatalogHint> for SignedSearchCatalogHint {
 
 impl SignedSearchCatalogHint {
     fn invalid() -> VaultError {
-        SessionError::SearchCatalogInvalid("encrypted hint rejected".to_owned()).into()
+        SessionError::from(SearchCatalogError::InvalidHint).into()
     }
 
     pub fn sign(
@@ -193,7 +198,8 @@ impl SignedSearchCatalogHint {
             signature: signer.sign_bytes(&bytes),
         };
         let encoded = serde_json::to_string(&signed)
-            .map_err(|_| SessionError::SearchCatalogSerialize("signed hint".to_owned()))?;
+            .map_err(SearchCatalogSerializationError::SignedHint)
+            .map_err(SessionError::from)?;
         if encoded.len() > EncodedSearchCatalogHint::MAX_BYTES {
             return Err(Self::invalid());
         }
@@ -299,7 +305,8 @@ impl SignedSearchCatalogHint {
         } = request;
         heads
             .verify_publication(&self.body.heads)
-            .map_err(|_| Self::invalid())?;
+            .map_err(SearchCatalogError::Publication)
+            .map_err(SessionError::from)?;
         if &self.body.store_id != context.store_id
             || self.body.epoch != SearchCatalogHintEpoch::from(epoch)
         {
@@ -347,7 +354,7 @@ mod tests {
             let (signing, _) = SigningIdentity::generate()?;
             Ok(Self {
                 store_id: StoreId::generate()?,
-                identity: AppKey::generate()?,
+                identity: AppKey::generate(),
                 signing,
                 keys: VaultKeys::generate()?,
             })

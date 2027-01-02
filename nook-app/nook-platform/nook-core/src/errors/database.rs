@@ -1,7 +1,8 @@
 //! In-memory vault database errors.
 
+use super::SecretPayloadError;
 use super::vault_format::VaultFormatError;
-use nook_auth2::{SecretPayloadError, ValidationError, VaultCryptoError};
+use nook_auth2::{ValidationError, VaultCryptoError};
 use thiserror::Error;
 
 pub type DatabaseResult<T> = Result<T, DatabaseError>;
@@ -12,18 +13,18 @@ pub type DatabaseResult<T> = Result<T, DatabaseError>;
 #[strum_discriminants(serde(rename_all = "camelCase"))]
 #[strum_discriminants(doc = "Why a vault database operation failed, without its identifiers.")]
 pub enum DatabaseError {
-    #[error("Secret {key} is missing required type metadata.")]
-    MissingSecretType { key: crate::SecretId },
+    #[error("Secret is missing required type metadata.")]
+    MissingSecretType,
 
-    #[error(transparent)]
+    #[error("{0}")]
     VaultFormat(#[from] VaultFormatError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     VaultCrypto(#[from] VaultCryptoError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     SecretPayload(#[from] SecretPayloadError),
 
-    #[error(transparent)]
+    #[error("{0}")]
     Validation(#[from] ValidationError),
 }

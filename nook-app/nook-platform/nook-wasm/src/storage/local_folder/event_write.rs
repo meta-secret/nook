@@ -9,6 +9,7 @@
 use super::handles::{ChildLookup, FolderCallArgument, FolderObject};
 use super::{FileLookup, FolderDirectory, FolderFile, LocalFolderEventName, OpenedLocalFolder};
 use crate::NookError;
+use crate::storage::provider_request::{ProviderOperationError, folder::FolderMember};
 use crate::storage::provider_vault_listing::CheckedKeyringWrite;
 use js_sys::{JsString, Object};
 use nook_core::{EventId, EventStorageText};
@@ -32,7 +33,7 @@ impl WritableLocalFolderEvent {
         let content: Object = content.unchecked_into();
         FolderObject::from(&self.stream)
             .call_with(FolderCallArgument {
-                name: "write",
+                name: FolderMember::Write,
                 argument: &content,
             })
             .await?;
@@ -43,7 +44,9 @@ impl WritableLocalFolderEvent {
 }
 impl WrittenLocalFolderEvent {
     async fn close(self) -> Result<(), NookError> {
-        FolderObject::from(&self.stream).call("close").await?;
+        FolderObject::from(&self.stream)
+            .call(FolderMember::Close)
+            .await?;
         Ok(())
     }
 }
@@ -55,9 +58,9 @@ impl OpenedLocalFolder {
         write: CheckedKeyringWrite<'_>,
     ) -> Result<(), NookError> {
         let document = EventStorageText::try_from(write.event().storage())
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+            .map_err(ProviderOperationError::FolderEvent)?;
         let content = serde_wasm_bindgen::to_value(&document)
-            .map_err(|error| NookError::Serialization(error.to_string()))?
+            .map_err(|error| ProviderOperationError::FolderContent(error.into()))?
             .unchecked_into::<JsString>();
         let FolderDirectory::Opened(dir) = FolderObject::from(self)
             .event_directory(write.namespace(), ChildLookup::Create)
@@ -134,7 +137,9 @@ impl BrowserEventWrite<'_> {
         else {
             return Err(name.creation_failure());
         };
-        let stream = FolderObject::from(&file).call("createWritable").await?;
+        let stream = FolderObject::from(&file)
+            .call(FolderMember::CreateWritable)
+            .await?;
         WritableLocalFolderEvent { stream }
             .write(self.content)
             .await?
@@ -149,12 +154,12 @@ pub(super) mod tests {
     use super::super::*;
     use super::*;
     use futures_util::FutureExt;
-    use js_sys::{Array, Promise, Reflect};
+    use js_sys::{Array, Function, Promise, Reflect};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen_test::wasm_bindgen_test;
-    use web_sys::File as BrowserFile;
+    use web_sys::{DomException, File as BrowserFile};
 
     pub(crate) fn fixture_location() -> anyhow::Result<nook_core::PlacedNamespace> {
         Ok(nook_core::PlacedNamespace::vault(
@@ -185,6 +190,15 @@ pub(super) mod tests {
     }
 
     impl EventFixture {
+        pub(in super::super) fn missing() -> Result<DomException, NookError> {
+            DomException::new_with_message_and_name("private filename", "NotFoundError").map_err(
+                |error| {
+                    FolderFailure::from(error.unchecked_ref::<Object>())
+                        .into_error(FolderOperation::Fixture)
+                },
+            )
+        }
+
         fn install(&mut self, method: FixtureMethod<'_>) -> Result<(), NookError> {
             Reflect::set(
                 method.target,
@@ -192,7 +206,8 @@ pub(super) mod tests {
                 method.callback.as_ref(),
             )
             .map_err(|error| {
-                FolderFailure::from(error.unchecked_ref::<Object>()).into_error("fixture method")
+                FolderFailure::from(error.unchecked_ref::<Object>())
+                    .into_error(FolderOperation::Fixture)
             })?;
             self.callbacks.push(method.callback);
             Ok(())
@@ -218,23 +233,24 @@ pub(super) mod tests {
                     Promise::resolve(&parent).unchecked_into::<Promise>()
                 }),
             })?;
+            let missing = Self::missing()?;
             let found = Rc::new(Cell::new(false));
             let child = file.clone();
             fixture.install(FixtureMethod {
                 target: &directory,
                 name: "getFileHandle",
                 callback: Closure::new(move |_, options: Object| {
-                    let create = Reflect::get(&options, &JsString::from("create"))
-                        .ok()
-                        .and_then(|value| value.as_bool())
-                        == Some(true);
+                    let create = match Reflect::get(&options, &JsString::from("create")) {
+                        Ok(value) => value.as_bool() == Some(true),
+                        Err(error) => return Promise::reject(&error),
+                    };
                     if create {
                         found.set(true);
                     }
                     if found.get() {
                         Promise::resolve(&child).unchecked_into::<Promise>()
                     } else {
-                        Promise::reject(&JsString::from("fixture file absent"))
+                        Promise::reject(&missing)
                     }
                 }),
             })?;
@@ -362,6 +378,93 @@ pub(super) mod tests {
             reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
         )
     )]
+    async fn failed_file_lookup_never_retries_with_create_or_overwrites_content()
+    -> anyhow::Result<()> {
+        for (failure, expected) in [
+            (
+                "throw new DOMException('private filename', 'NotAllowedError');",
+                "getFileHandle call failed",
+            ),
+            (
+                "return Promise.reject(new DOMException('private filename', 'NotAllowedError'));",
+                "getFileHandle failed",
+            ),
+            (
+                "return Promise.reject(new Error('NotFoundError'));",
+                "getFileHandle failed",
+            ),
+            (
+                "const denied = new DOMException('private filename', 'NotAllowedError');
+                 Object.defineProperty(denied, 'name', { value: 'NotFoundError' });
+                 throw denied;",
+                "getFileHandle call failed",
+            ),
+            (
+                "const denied = new DOMException('private filename', 'NotAllowedError');
+                 Object.defineProperty(denied, 'name', { get: () => {
+                     this.nameRead = true;
+                     throw new Error('private filename');
+                 } });
+                 return Promise.reject(denied);",
+                "getFileHandle failed",
+            ),
+            (
+                "return Promise.reject(Object.create(DOMException.prototype));",
+                "getFileHandle failed",
+            ),
+        ] {
+            let fixture = EventFixture::new(StreamOutcome::Success)?;
+            EventFixture::record("original")
+                .write_into(&fixture.directory)
+                .await?;
+            fixture.calls.borrow_mut().clear();
+            let directory = &fixture.directory;
+            let fail = |error| {
+                FolderFailure::from(JsCast::unchecked_ref::<Object>(&error))
+                    .into_error(FolderOperation::Fixture)
+            };
+            Reflect::set(directory, &JsString::from("file"), &fixture.file).map_err(fail)?;
+            let lookup = Function::new_with_args(
+                "name, options",
+                &format!(
+                    "if (options.create) {{ this.retried = true; return Promise.resolve(this.file); }} {failure}"
+                ),
+            );
+            Reflect::set(directory, &JsString::from("getFileHandle"), &lookup).map_err(fail)?;
+            let Err(error @ NookError::ProviderOperation(ProviderOperationError::Folder { .. })) =
+                EventFixture::record("replacement")
+                    .write_into(directory)
+                    .await
+            else {
+                anyhow::bail!("failed lookup must not permit creation")
+            };
+            assert_eq!(
+                error.to_string(),
+                format!("Database error: {expected}: JavaScript error")
+            );
+            assert!(!format!("{error:?}").contains("private filename"));
+            for property in ["nameRead", "retried"] {
+                assert!(
+                    Reflect::get(directory, &JsString::from(property))
+                        .map_err(fail)?
+                        .is_undefined(),
+                    "{property} must remain unset"
+                );
+            }
+            assert!(fixture.calls.borrow().is_empty());
+            assert_eq!(*fixture.content.borrow(), "original");
+        }
+        Ok(())
+    }
+
+    #[wasm_bindgen_test]
+    #[cfg_attr(
+        dylint_lib = "nook_domain_api",
+        expect(
+            unowned_function,
+            reason = "framework boundary: wasm-bindgen-test browser test entrypoint"
+        )
+    )]
     async fn failed_write_never_closes_and_failed_close_is_propagated() -> anyhow::Result<()> {
         for outcome in [StreamOutcome::WriteRejected, StreamOutcome::CloseRejected] {
             let write_rejected = matches!(outcome, StreamOutcome::WriteRejected);
@@ -370,13 +473,16 @@ pub(super) mod tests {
                 .write_into(&fixture.directory)
                 .await
             {
-                Err(NookError::Database(message)) => {
+                Err(
+                    error @ NookError::ProviderOperation(ProviderOperationError::Folder { .. }),
+                ) => {
+                    assert!(!format!("{error:?}").contains("fixture"));
                     assert_eq!(
-                        message,
+                        error.to_string(),
                         if write_rejected {
-                            "write failed: fixture write rejected"
+                            "Database error: write failed: JavaScript error"
                         } else {
-                            "close failed: fixture close rejected"
+                            "Database error: close failed: JavaScript error"
                         }
                     );
                 }
@@ -415,9 +521,7 @@ pub(super) mod tests {
             )
             .await
         {
-            Err(NookError::Event(nook_core::EventError::EventIdMissingPrefix { raw })) => {
-                assert_eq!(raw, "invalid");
-            }
+            Err(NookError::Event(nook_core::EventError::EventIdMissingPrefix)) => {}
             Err(error) => return Err(error.into()),
             Ok(()) => anyhow::bail!("later invalid event id must reject"),
         }

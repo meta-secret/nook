@@ -55,17 +55,17 @@ pub use device_access::{
     AppProtectionAppBinding, AppProtectionAppBindingRequest, AuthenticatorGuidEvidence,
     DEVICE_ACCESS_PROFILE_VERSION, DEVICE_ACCESS_PROVIDER_LABEL_MAX_CHARS,
     DeviceAccessCredentialKind, DeviceAccessKeyringObservation, DeviceAccessKeyringState,
-    DeviceAccessProfile, DeviceAccessProfileDecodeResult, DeviceAccessProfileTransitionError,
-    DeviceAccessProfileV1, DeviceAccessProfileVersion, DeviceAccessProfileVersions,
-    DeviceAccessProtectionKind, DeviceAccessProviderLabelError, DeviceCredentialProfile,
-    KeyringAppInventory, KeyringAppInventoryError, KeyringAppInventoryErrorKind, KeyringKeyKind,
-    KeyringVaultAppGrant, KeyringVaultAppGrantKind, KeyringVaultAppInventoryRequest,
-    KeyringVaultLinks, KeyringVaultLinksRequest, PasskeyAccessProfile,
-    PasskeyAuthenticatorAttachment, PasskeyBackupState, PasskeyBrowserObservation,
-    PasskeyCreatedAtEvidence, PasskeyCreationCeremony, PasskeyKeeperKind,
-    PasskeyLastUsedAtEvidence, PasskeyMetadataUnrecorded, PasskeyObservedBrowser,
-    PasskeyObservedPlatform, PasskeyTransport, PersistedDeviceIdentityState,
-    UnsupportedDeviceAccessProfileVersion, VerifiedVaultAccess,
+    DeviceAccessProfile, DeviceAccessProfileDecodeError, DeviceAccessProfileDecodeResult,
+    DeviceAccessProfileTransitionError, DeviceAccessProfileV1, DeviceAccessProfileVersion,
+    DeviceAccessProfileVersions, DeviceAccessProtectionKind, DeviceAccessProviderLabelError,
+    DeviceCredentialProfile, KeyringAppInventory, KeyringAppInventoryError,
+    KeyringAppInventoryErrorKind, KeyringKeyKind, KeyringVaultAppGrant, KeyringVaultAppGrantKind,
+    KeyringVaultAppInventoryRequest, KeyringVaultLinks, KeyringVaultLinksRequest,
+    PasskeyAccessProfile, PasskeyAuthenticatorAttachment, PasskeyBackupState,
+    PasskeyBrowserObservation, PasskeyCreatedAtEvidence, PasskeyCreationCeremony,
+    PasskeyKeeperKind, PasskeyLastUsedAtEvidence, PasskeyMetadataUnrecorded,
+    PasskeyObservedBrowser, PasskeyObservedPlatform, PasskeyTransport,
+    PersistedDeviceIdentityState, UnsupportedDeviceAccessProfileVersion, VerifiedVaultAccess,
 };
 pub use nook_auth2::MemberLabelState;
 pub use nook_auth2::SecretCategory;
@@ -106,10 +106,10 @@ pub use vault::secret_history::{
 pub use vault::vault_generation::{
     SimpleVaultSchema, VaultGenerationFormat, VaultGenerationFormatV1,
     VaultGenerationFormatVersions, VaultGenerationImage, VaultGenerationLineage,
-    VaultGenerationMigrationError, VaultGenerationOpen, VaultGenerationRetention,
-    VaultGenerationStore, VaultGenerationStoreV1, VaultGenerationStoreVersions,
-    VaultGenerationValue, VaultGenerationValueV1, VaultGenerationValueVersions, VaultMigrationPlan,
-    VerifiedVaultGeneration,
+    VaultGenerationMigrationError, VaultGenerationOpen, VaultGenerationRecordError,
+    VaultGenerationRetention, VaultGenerationStore, VaultGenerationStoreV1,
+    VaultGenerationStoreVersions, VaultGenerationValue, VaultGenerationValueV1,
+    VaultGenerationValueVersions, VaultMigrationPlan, VerifiedVaultGeneration,
 };
 pub(crate) use vault::{
     database, device_access, keyring_health, vault_access_diagnostics, vault_architecture,
@@ -119,8 +119,8 @@ pub(crate) use vault::{
 };
 
 pub use apple_passwords_import::{
-    ApplePasswordsCsvInput, ApplePasswordsExportInput, ApplePasswordsImportError,
-    ApplePasswordsImportPlan,
+    ApplePasswordsArchiveError, ApplePasswordsColumn, ApplePasswordsCsvInput,
+    ApplePasswordsExportInput, ApplePasswordsImportError, ApplePasswordsImportPlan,
 };
 pub use authenticator::{
     AuthenticatorEnrollmentError, AuthenticatorEnrollmentErrorKind, AuthenticatorEnrollmentSave,
@@ -143,13 +143,17 @@ pub use bip39::{
     Bip39WordSuggestionLimit, Bip39WordSuggestions,
 };
 pub use bitwarden_import::{
-    BitwardenExport, BitwardenExportAccess, BitwardenImportError, BitwardenImportPlan,
+    BitwardenArgonField, BitwardenEncryptedExportError, BitwardenExport, BitwardenExportAccess,
+    BitwardenImportError, BitwardenImportPlan, BitwardenKdfRange, UnsupportedBitwardenKdf,
 };
 pub use chrome_passwords_import::{
-    ChromePasswordsCsvInput, ChromePasswordsImportError, ChromePasswordsImportPlan,
+    ChromePasswordsColumn, ChromePasswordsCsvInput, ChromePasswordsImportError,
+    ChromePasswordsImportPlan,
 };
 pub use credit_card::{CreditCardFields, CreditCardSecret};
-pub use dashlane_import::{DashlaneExport, DashlaneImportError, DashlaneImportPlan};
+pub use dashlane_import::{
+    DashlaneArchiveError, DashlaneColumn, DashlaneExport, DashlaneImportError, DashlaneImportPlan,
+};
 pub use database::{Database, SecretRemoval};
 pub use device_key_protection::{
     AwaitingPasskeyAssertion, ConfirmedDevicePassphrase, DeviceIdentityProtection,
@@ -163,19 +167,20 @@ pub use device_key_protection::{
 };
 pub use enrollment::{
     CheckedEnrollmentEnvelope, CheckedEnrollmentIssuance, DecryptedEnrollmentPayload, DriveInvite,
-    DriveInvitePassphrase, DriveInviteRecipient, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
-    EnrollmentInvite, EnrollmentInviteVault, EnrollmentIssuance, EnrollmentIssueInput,
-    EnrollmentKeyringTarget, EnrollmentLinkInput, EnrollmentProvider, EnrollmentProviderDataRef,
-    EnrollmentProviders, GithubEnrollmentToken, InviteSigningSeed, OAuthAccountIdentity,
-    OAuthFileEnrollment, PersonalEnrollmentProvider, PersonalEnrollmentProviderData,
-    S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation, SharedEnrollmentProvider,
-    SharedEnrollmentProviderData,
+    DriveInviteError, DriveInvitePassphrase, DriveInviteRecipient, EnrollmentCodeEnvelope,
+    EnrollmentEntryLabel, EnrollmentInvite, EnrollmentInviteVault, EnrollmentIssuance,
+    EnrollmentIssueInput, EnrollmentKeyringTarget, EnrollmentLinkInput, EnrollmentProvider,
+    EnrollmentProviderDataRef, EnrollmentProviders, GithubEnrollmentToken, InviteSigningSeed,
+    OAuthAccountIdentity, OAuthFileEnrollment, PersonalEnrollmentProvider,
+    PersonalEnrollmentProviderData, S3EnrollmentConnection, S3EnrollmentKey, S3EnrollmentLocation,
+    SharedEnrollmentProvider, SharedEnrollmentProviderData,
 };
 pub use errors::{
     AgeCryptoError, AgeCryptoErrorKind, AnswerDefect, AppProtectionFailure, BrowserFailure,
     CryptoFailure, DatabaseError, DatabaseErrorKind, DeviceKeyProtectionError,
-    DeviceKeyProtectionErrorKind, DriveRequest, EngineFailure, EnginePrecondition, EnrollmentError,
-    EnrollmentErrorKind, EventError, EventErrorKind, EventResult, FailureReport,
+    DeviceKeyProtectionErrorKind, DeviceKeyProtectionField, DriveRequest,
+    EncodedDeviceKeyProtectionField, EngineFailure, EnginePrecondition, EnrollmentError,
+    EnrollmentErrorKind, EnrollmentField, EventError, EventErrorKind, EventResult, FailureReport,
     FailureReportRequest, FlowFailure, ForeignErrorClass, ForeignThrow, FormatFailure,
     GitHubRequest, ICloudRequest, InviteContinuation, InviteGrant, InviteJoinFailure,
     InviteJoinStep, InviteRefusal, LocalStoreFailure, MessageKey, MultiDeviceError,
@@ -183,11 +188,18 @@ pub use errors::{
     ProtocolViolation, ProtonPassImportRefusal, ProviderAnswer, ProviderAnswerMismatch,
     ProviderFailure, ProviderFailureCause, ProviderJoinStep, ProviderRequest, ProviderSwitchBack,
     ProviderSyncFailure, ProviderSyncOrigin, RecoveryPassphraseErrorKind, Refusal, S3Request,
-    SecretPayloadError, SecretPayloadErrorKind, SessionError, SessionErrorKind, SignInFailure,
-    StatusMeaning, TokenSource, TransportFailure, UnknownMessageKey, ValidationError,
-    ValidationKind, VaultCryptoError, VaultCryptoErrorKind, VaultEpochError, VaultEpochErrorKind,
-    VaultError, VaultFailure, VaultFormatError, VaultFormatErrorKind, VaultResult, VaultSyncError,
-    VaultSyncErrorKind,
+    SecretPayloadError, SecretPayloadErrorKind, SeedPhraseError, SessionError, SessionErrorKind,
+    SignInFailure, StatusMeaning, TokenSource, TransportFailure, UnknownMessageKey,
+    ValidationError, ValidationKind, VaultCryptoError, VaultCryptoErrorKind, VaultEpochError,
+    VaultEpochErrorKind, VaultError, VaultFailure, VaultFormatError, VaultFormatErrorKind,
+    VaultResult, VaultSyncError, VaultSyncErrorKind,
+};
+pub use errors::{
+    DeviceIdentityError, DeviceKeyDecryptionError, DeviceKeyDerivationError, DeviceKeyRandomError,
+    EnrollmentRandomError, JsonFailure, JsonInputError, KeyringControlError, ProtectionFieldError,
+    SearchCatalogError, SearchCatalogSerializationError, SigningSeedError, SymmetricKeyError,
+    VaultHistoryError, VaultRecordError, VaultRecordFailure, VaultRecordValidationError,
+    VaultYamlError,
 };
 pub use errors::{GitHubRepositoryOutcome, ICloudViolation, VaultRecoveryErrorKind};
 pub use errors::{PasskeyAction, PasskeyDisposition, PasskeyFailureReport, PasskeyFailureRequest};
@@ -199,8 +211,10 @@ pub use import_support::{
     ImportedRecordCount, SecretImportCounts, SecretImportDuplicateCount, SecretImportLogContext,
     SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount,
 };
-pub use keepassxc_import::{KeePassXcCsvInput, KeePassXcImportError, KeePassXcImportPlan};
-pub use keeper_import::{KeeperCsvInput, KeeperImportError, KeeperImportPlan};
+pub use keepassxc_import::{
+    KeePassXcColumn, KeePassXcCsvInput, KeePassXcImportError, KeePassXcImportPlan,
+};
+pub use keeper_import::{KeeperColumn, KeeperCsvInput, KeeperImportError, KeeperImportPlan};
 pub use keyring_health::{
     BrowserExtensionInstallation, BrowserExtensionMembership, KeyringChecklistState,
     KeyringExtensionStep, KeyringHealth, KeyringHealthAssessment, KeyringHealthStage,
@@ -208,7 +222,9 @@ pub use keyring_health::{
     KeyringProtectionStep, KeyringProtectionStepCount, KeyringProtectionTask,
     KeyringProtectionTaskState,
 };
-pub use lastpass_import::{LastPassCsvInput, LastPassImportError, LastPassImportPlan};
+pub use lastpass_import::{
+    LastPassColumn, LastPassCsvInput, LastPassHeaderError, LastPassImportError, LastPassImportPlan,
+};
 pub use nook_auth2::{
     CloudKitWebAuthToken, ContextBoundSentinelUnlock, CredentialGeneration,
     LOCAL_KEY_STORE_VERSION, LocalKeyProtection, LocalKeyStore, LocalKeyStoreEntry,
@@ -251,8 +267,8 @@ pub use nook_companion_core::{
 };
 pub use nook_i18n::{AppLocale, SupportedAppLocale};
 pub use onepassword_import::{
-    OnePasswordExport, OnePasswordImportError, OnePasswordImportPlan,
-    UnsupportedOnePasswordExportVersion,
+    OnePasswordArchiveError, OnePasswordEntry, OnePasswordExport, OnePasswordImportError,
+    OnePasswordImportPlan, UnsupportedOnePasswordExportVersion,
 };
 pub use passkey_authenticator::{
     CheckedPasskeyAssertion, CheckedPasskeyRegistration,
@@ -268,12 +284,12 @@ pub use personal_data::{
     PersonSecret,
 };
 pub use proton_pass_import::{
-    ProtonPassDecryptor, ProtonPassImportError, ProtonPassImportInput, ProtonPassImportPlan,
-    ProtonPassMessage, ProtonPassMessagePackFailure, ProtonPassPasskeyAlgorithm,
-    ProtonPassPasskeyCurve, ProtonPassPasskeyField, ProtonPassPasskeyFormatVersion,
-    ProtonPassPasskeyKeyParameter, ProtonPassPasskeyKeyType, ProtonPassPasskeyMember,
-    ProtonPassPasskeySkip, ProtonPassPasskeySkipLabel, ProtonPassPasskeySkipReason,
-    ProtonPassPasskeySkips, ProtonPassPlaintext,
+    ProtonPassDecryptor, ProtonPassExportError, ProtonPassImportError, ProtonPassImportInput,
+    ProtonPassImportPlan, ProtonPassMessage, ProtonPassMessagePackFailure,
+    ProtonPassPasskeyAlgorithm, ProtonPassPasskeyCurve, ProtonPassPasskeyField,
+    ProtonPassPasskeyFormatVersion, ProtonPassPasskeyKeyParameter, ProtonPassPasskeyKeyType,
+    ProtonPassPasskeyMember, ProtonPassPasskeySkip, ProtonPassPasskeySkipLabel,
+    ProtonPassPasskeySkipReason, ProtonPassPasskeySkips, ProtonPassPlaintext,
 };
 pub use secret_types::{
     ApiKeySecret, FILE_ATTACHMENT_MAX_BYTES, FileAttachmentByteCount, FileAttachmentSecret,
@@ -302,8 +318,8 @@ pub use secret_view::{
     SeedPhraseWordCount, WebsiteHost, WebsiteHostError,
 };
 pub use secrets::password_manager_import::{
-    PasswordManagerExport, PasswordManagerImportError, PasswordManagerImportPlan,
-    PasswordManagerSource,
+    PasswordManagerExport, PasswordManagerImportError, PasswordManagerImportFailure,
+    PasswordManagerImportPlan, PasswordManagerSource,
 };
 pub use vault_sentinel_onboarding::{
     AcceptedSentinelOnboarding, SentinelOnboardingIssuance, SentinelOnboardingPackage,
@@ -389,17 +405,17 @@ pub use nook_event_log::{
     EpochMetadataState, EpochRecord, EpochRecoveryDocuments, EpochRotationReason, EpochTransition,
     EpochVaultName, EventCount, EventFileName, EventGraph, EventGraphInsert, EventGraphInsertion,
     EventGraphRejection, EventGraphVaultArchitecture, EventId, EventInsertStatus, EventLookup,
-    EventPendingReason, EventStorageBytes, EventStorageDocument, EventStorageText,
-    GenesisImportPayload, GenesisImportRequest, GitBlobChecksum, GitObjectId, InvalidGitObjectId,
-    KeyEpoch, LocalEventAppend, LocalEventAppendOutcome, LocalEventBytes, LocalEventStore,
-    LocalEventStoreRejection, LocalEventWrite, LocalOutboxRemoval, LocalOutboxRemovalResult,
-    LocalOutboxRemoved, LocalOutboxWrite, LocalRemoteUnion, LocalRemoteUnionOutcome,
-    MultipartEvent, NativeHistory, NativePublication, ObservedHeads, ProjectedSecret,
-    ProjectedSecretLifecycle, ProjectedSecretOrigin, ProjectedVaultName, ProjectionEpoch,
-    RemoteEventBatch, RemoteEventLogClassification, RemoteEventWrites, RemoteStoreIdentity,
-    SecretFingerprint, SecretReplacementConflict, SecurityConflict, SentinelShareIssuedPayload,
-    SigningIdentity, VaultEvent, VaultEventBody, VaultEventSchemaVersion, VaultEventV2,
-    VaultOperation, VaultProjection,
+    EventPendingReason, EventQuarantineReason, EventStorageBytes, EventStorageDocument,
+    EventStorageText, GenesisImportPayload, GenesisImportRequest, GitBlobChecksum, GitObjectId,
+    InvalidGitObjectId, KeyEpoch, LocalEventAppend, LocalEventAppendOutcome, LocalEventBytes,
+    LocalEventStore, LocalEventStoreRejection, LocalEventWrite, LocalOutboxRemoval,
+    LocalOutboxRemovalResult, LocalOutboxRemoved, LocalOutboxWrite, LocalRemoteUnion,
+    LocalRemoteUnionOutcome, MultipartEvent, NativeHistory, NativePublication, ObservedHeads,
+    ProjectedSecret, ProjectedSecretLifecycle, ProjectedSecretOrigin, ProjectedVaultName,
+    ProjectionEpoch, RemoteEventBatch, RemoteEventLogClassification, RemoteEventWrites,
+    RemoteStoreIdentity, SecretFingerprint, SecretReplacementConflict, SecurityConflict,
+    SentinelShareIssuedPayload, SigningIdentity, VaultEvent, VaultEventBody,
+    VaultEventSchemaVersion, VaultEventV2, VaultOperation, VaultProjection,
 };
 pub use nook_event_log::{
     CloudInventory, CloudInventoryCheckpoint, CloudInventorySave, CloudInventoryUpdate,
@@ -428,8 +444,8 @@ pub use authorized_accounts::{
     AuthorizedAccount, AuthorizedAccountAddition, AuthorizedAccountEmail, AuthorizedAccountList,
     AuthorizedAccountRemoval, AuthorizedAccountRole, AuthorizedAccountStatus,
     DriveFolderPermissions, DrivePermissionObservation, DrivePermissionRole, DrivePermissionType,
-    ICloudAcceptanceStatus, ICloudParticipantObservation, ICloudParticipantPermission,
-    ICloudParticipantType, ICloudShareObservation, JoinerAccountCheck,
+    DrivePermissionUrlError, ICloudAcceptanceStatus, ICloudParticipantObservation,
+    ICloudParticipantPermission, ICloudParticipantType, ICloudShareObservation, JoinerAccountCheck,
 };
 pub use drive_vault_folder::{
     DRIVE_FOLDER_MIME_TYPE, DriveMimeType, DriveVaultFolderLookup, DriveVaultFolderObservation,
@@ -479,7 +495,7 @@ pub use s3_protocol::{
     S3ObjectUpload, S3ObjectWrite, S3Placement, S3PlacementAnswer, S3PlacementClaim,
     S3PlacementDelete, S3PlacementRemoval, S3PreviousSegment, S3PublisherHeads, S3RequestFailure,
     S3RequestSigner, S3Response, S3Segment, S3SegmentEntry, S3SegmentSize, S3SegmentWrite,
-    S3SigningError, S3VerifiedPlacementDelete,
+    S3SigningError, S3SigningFailure, S3VerifiedPlacementDelete,
 };
 pub use secrets::SecretRecordFilter;
 pub use session::{
@@ -492,7 +508,7 @@ pub use session::{
 pub(crate) use sync_provider_credentials::ProviderCredentialEncoding;
 pub use sync_provider_credentials::{
     AGE_ARMOR_MARKER, AdmittedProviderRow, AuthenticatedRecipient, OpenedCredentials,
-    ProviderCredentialRejection, RecipientEnvelopes,
+    ProviderCredentialAdmissionError, ProviderCredentialRejection, RecipientEnvelopes,
 };
 pub use sync_provider_store::{
     ActiveProviderCredentialsRequest, ActiveProviderLoginSetup, ActiveVaultProviderRows,
@@ -524,9 +540,9 @@ pub use validation::{
     DEFAULT_GITHUB_REPO_NAME, DriveEventParent, GithubPat, GithubPatMask, GithubRepoName,
     GoogleDriveFolderId, ICloudShareRole, ICloudShareTargetId, ICloudSharedTarget, OAuthFilePreset,
     OauthAccessToken, ProviderKind, ProviderSetupHeading, ProviderSetupNameRequest,
-    ProviderTargetKey, S3AccessKey, S3Connection, S3ConnectionDraft, S3DraftField,
-    S3DraftFieldError, S3DraftValidation, S3EndpointService, S3KeyDraft, S3KnownService,
-    S3Location, S3ServiceGuide, StorageMode,
+    ProviderTargetKey, ProviderValidationError, S3AccessKey, S3Connection, S3ConnectionDraft,
+    S3DraftField, S3DraftFieldError, S3DraftValidation, S3EndpointService, S3KeyDraft,
+    S3KnownService, S3Location, S3ServiceGuide, StorageMode,
 };
 pub use vault::passkey_device_hint::PasskeyDeviceHint;
 pub use vault_access_check::{
@@ -673,7 +689,7 @@ mod test_support {
 
     pub(crate) fn simple_genesis_projection() -> VaultResult<(VaultKeys, AppKey, StoredVaultYaml)> {
         let keys = crate::VaultKeys::generate()?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let mut records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
         records.extend(VaultMember::genesis_members_records(
             GenesisMembersRecordsRequest {

@@ -23,6 +23,7 @@ use crate::{
     IsoTimestamp, KeyringControlLog, KeyringControlState, KeyringEventSigning, KeyringId,
     KeyringMemberAdd, KeyringMemberKeys, KeyringMemberKind, SigningIdentity,
 };
+use nook_event_log::KeyringControlError;
 
 /// One keyring's log at a provider and the key in use here.
 pub struct ProviderKeyringKeyInUse<'a> {
@@ -59,10 +60,7 @@ impl<'a> ProviderKeyringKeyInUse<'a> {
     /// members. A log the provider does not hold is refused too.
     pub fn verify(self) -> VaultResult<KeyInUseMembership<'a>> {
         if self.events.is_empty() {
-            return Err(KeyInUseMembership::refused(
-                "the provider holds no control log for this keyring",
-            )
-            .into());
+            return Err(EventError::from(KeyringControlError::MissingControlLog).into());
         }
         let log = KeyringControlLog::from(self.keyring_id.clone())
             .union_storage_bytes(self.events)
@@ -76,10 +74,7 @@ impl<'a> ProviderKeyringKeyInUse<'a> {
                 member.keys.signing_public_key.clone()
             }
             Some(_) | None => {
-                return Err(KeyInUseMembership::refused(
-                    "the key in use here is not a member of this keyring",
-                )
-                .into());
+                return Err(EventError::from(KeyringControlError::KeyInUseNotMember).into());
             }
         };
         Ok(KeyInUseMembership {
@@ -99,12 +94,8 @@ impl<'a> KeyInUseMembership<'a> {
                 membership: self,
                 signing,
             }),
-            _ => Err(Self::refused("the signer does not belong to the key in use").into()),
+            _ => Err(EventError::from(KeyringControlError::KeyInUseSignerMismatch).into()),
         }
-    }
-
-    fn refused(reason: &str) -> EventError {
-        EventError::KeyringControlInvalid(reason.to_owned())
     }
 }
 
@@ -158,7 +149,7 @@ mod tests {
     impl Device {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                app: AppKey::generate()?,
+                app: AppKey::generate(),
                 signer: SigningIdentity::generate()?.0,
             })
         }
@@ -269,7 +260,7 @@ mod tests {
             member_label: MemberLabelState::Unnamed,
         })?;
         let personal = created.keyring_id;
-        let new_key = AppKey::generate()?;
+        let new_key = AppKey::generate();
         let (new_signing, new_signer) = SigningIdentity::generate()?;
         let mut events = provider.events()?;
         let write = provider

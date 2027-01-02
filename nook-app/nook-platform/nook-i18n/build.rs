@@ -14,7 +14,7 @@ enum BuildError {
     ManifestDirectory(#[source] env::VarError),
     #[error("cannot read OUT_DIR")]
     OutputDirectory(#[source] env::VarError),
-    #[error(transparent)]
+    #[error("{0}")]
     Catalog(#[from] CatalogError),
     #[error("cannot serialize translation catalog")]
     Serialize(#[from] serde_json::Error),

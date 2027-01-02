@@ -5,6 +5,7 @@ use crate::NookDatabase;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::SentinelDbLoadSentinelGenesisShareDelivery;
 use crate::SentinelDbSaveSentinelGenesisShareDelivery;
+use crate::manager::ManagerError;
 use crate::storage::indexed_db::SentinelFinalizationJournal;
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::storage::indexed_db::StoredSentinelShareDelivery;
@@ -59,7 +60,7 @@ impl PendingSentinelGenesisFinalization {
 
     pub(crate) fn validate_for_storage(json: &str) -> Result<(), NookError> {
         let pending: Self = serde_json::from_str(json)
-            .map_err(|_| NookError::invariant("Invalid Sentinel finalization."))?;
+            .map_err(|source| ManagerError::SentinelFinalization(source.into()))?;
         let document = nook_core::VaultFormatDocument::from(pending.yaml.as_str());
         document.validate_for_storage()?;
         let request = &pending.request;
@@ -71,7 +72,10 @@ impl PendingSentinelGenesisFinalization {
             || pending.architecture != document.architecture()?
             || !matches!(document.store_id()?, nook_core::VaultStoreIdentity::Assigned(id) if id == pending.store_id)
         {
-            return Err(nook_core::MultiDeviceError::InvalidSentinelGenesisPayload.into());
+            return Err(nook_core::MultiDeviceError::InvalidSentinelGenesisPayload(
+                nook_auth2::SentinelPayloadError::Invalid,
+            )
+            .into());
         }
         let mut recipients = BTreeSet::new();
         for delivery in &pending.deliveries {
@@ -79,7 +83,10 @@ impl PendingSentinelGenesisFinalization {
             if delivery.store_id.as_str() != pending.store_id
                 || !recipients.insert(&delivery.device_id)
             {
-                return Err(nook_core::MultiDeviceError::InvalidSentinelGenesisPayload.into());
+                return Err(nook_core::MultiDeviceError::InvalidSentinelGenesisPayload(
+                    nook_auth2::SentinelPayloadError::Invalid,
+                )
+                .into());
             }
         }
         for participant in &pending.participants {
@@ -90,7 +97,10 @@ impl PendingSentinelGenesisFinalization {
                         && delivery.encryption_public_key == participant.encryption_public_key
                 })
             {
-                return Err(nook_core::MultiDeviceError::InvalidSentinelGenesisPayload.into());
+                return Err(nook_core::MultiDeviceError::InvalidSentinelGenesisPayload(
+                    nook_auth2::SentinelPayloadError::Invalid,
+                )
+                .into());
             }
         }
         Ok(())
@@ -119,8 +129,8 @@ impl NookVaultManager {
                 Err(NookError::invariant("No Sentinel finalization is pending."))
             }
         }?;
-        let pending: PendingSentinelGenesisFinalization = serde_json::from_str(&pending_json)
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let pending: PendingSentinelGenesisFinalization =
+            serde_json::from_str(&pending_json).map_err(NookError::from)?;
         self.complete_sentinel_genesis_finalization(pending)
             .await
             .map_err(Into::into)
@@ -137,8 +147,7 @@ impl NookVaultManager {
             self.observe_sentinel_genesis_journal(pending)?
         {
             let pending: PendingSentinelGenesisFinalization =
-                serde_json::from_str(&pending_json)
-                    .map_err(|error| NookError::Serialization(error.to_string()))?;
+                serde_json::from_str(&pending_json).map_err(NookError::from)?;
             return self
                 .complete_sentinel_genesis_finalization(pending)
                 .await
@@ -204,8 +213,7 @@ impl NookVaultManager {
             genesis_request,
             self.vault.vault_name.clone(),
         )?;
-        let pending_json = serde_json::to_string(&pending)
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let pending_json = serde_json::to_string(&pending).map_err(NookError::JsonEncoding)?;
         // This public/encrypted plan is the commit marker. Every subsequent
         // write is idempotent and a retry resumes this exact store/root.
         #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
@@ -224,7 +232,10 @@ impl NookVaultManager {
         pending: PendingSentinelGenesisFinalization,
     ) -> Result<NookSentinelGenesisFinalizeResult, NookError> {
         let records = nook_core::VaultFormatDocument::from(pending.yaml.as_str()).read_records()?;
-        pending.architecture.validate_records(&records)?;
+        pending
+            .architecture
+            .validate_records(&records)
+            .map_err(nook_core::VaultFormatError::from)?;
         let meta = VaultMetaState::try_from(records.as_slice())?;
 
         NookDatabase::save_to_indexed_db(&pending.yaml).await?;
@@ -258,7 +269,7 @@ impl NookVaultManager {
             request: pending.request.clone(),
             delivery: own_delivery.clone(),
         })
-        .map_err(|error| NookError::Serialization(error.to_string()))?;
+        .map_err(NookError::JsonEncoding)?;
         NookDatabase::save_sentinel_genesis_share_delivery(
             SentinelDbSaveSentinelGenesisShareDelivery {
                 store_id: &pending.store_id,
@@ -309,6 +320,8 @@ impl IssuanceCheckpoint {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod tests {
     use super::*;
+    use crate::test_fixtures::FixtureFailure;
+    use anyhow::Context as _;
     use nook_core::{AppKey, SentinelGenesisPhase, StartSentinelGenesisArgs};
     use std::future::Future;
     use std::task::{Context, Poll, Waker};
@@ -322,7 +335,7 @@ mod tests {
     impl Fixture {
         async fn new() -> anyhow::Result<Self> {
             NookDatabase::clear_sentinel_genesis_finalization_pending().await?;
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             let mut manager = NookVaultManager::new();
             manager.protect_test_identity(&identity).await?;
             let signer = manager.ensure_signing_identity().await?;
@@ -373,7 +386,7 @@ mod tests {
             else {
                 return Err(anyhow::anyhow!("fixture session missing"));
             };
-            let peer = AppKey::generate()?;
+            let peer = AppKey::generate();
             let peer_signer = SigningIdentity::generate()?.0;
             let response = session
                 .request()
@@ -401,13 +414,15 @@ mod tests {
         let request = fixture
             .manager
             .sentinel_genesis_request_json()
-            .map_err(|_| anyhow::anyhow!("initial ceremony request unavailable"))?;
+            .map_err(FixtureFailure::from)
+            .context("initial ceremony request unavailable")?;
         fixture.reject_failed_journal_read()?;
         assert_eq!(
             fixture
                 .manager
                 .sentinel_genesis_request_json()
-                .map_err(|_| anyhow::anyhow!("retained ceremony request unavailable"))?,
+                .map_err(FixtureFailure::from)
+                .context("retained ceremony request unavailable")?,
             request
         );
         assert_eq!(
@@ -438,7 +453,8 @@ mod tests {
             .manager
             .start_sentinel_genesis(&Fixture::args().into_ts()?)
             .await
-            .map_err(|_| anyhow::anyhow!("explicit start after confirmed absence failed"))?;
+            .map_err(FixtureFailure::from)
+            .context("explicit start after confirmed absence failed")?;
         assert_eq!(
             fixture.manager.sentinel_genesis_status().phase(),
             SentinelGenesisPhase::CollectingParticipants
@@ -560,12 +576,13 @@ mod tests {
             .manager
             .finalize_sentinel_genesis()
             .await
-            .map_err(|_| anyhow::anyhow!("durable genesis completion failed"))?;
+            .map_err(FixtureFailure::from)
+            .context("durable genesis completion failed")?;
         assert_eq!(result.store_id(), pending.store_id);
         assert_eq!(fixture.manager.vault.store_id, pending.store_id);
         let expected =
             nook_core::VaultFormatDocument::from(pending.yaml.as_str()).read_records()?;
-        let actual = fixture.manager.stored_records_snapshot();
+        let actual = fixture.manager.stored_records_snapshot()?;
         assert_eq!(actual.len(), expected.len());
         assert!(expected.iter().all(|record| actual.contains(record)));
         assert_eq!(

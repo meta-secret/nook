@@ -24,7 +24,7 @@ impl Keyring {
         } = request;
         if keyring.members.is_empty() {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "keyring must have at least one app key before vault genesis".to_owned(),
+                crate::DeviceIdentityFailure::GenesisNeedsApp,
             ));
         }
         let mut records = Vec::with_capacity(keyring.members.len().saturating_mul(2));
@@ -34,7 +34,7 @@ impl Keyring {
                 || member.public_key.auth_id()? != member.auth_id
             {
                 return Err(MultiDeviceError::InvalidDeviceIdentity(
-                    "keyring member key material does not match its identifiers".to_owned(),
+                    crate::DeviceIdentityFailure::MemberKeyMismatch,
                 ));
             }
             records.push(
@@ -71,8 +71,8 @@ mod tests {
 
     #[test]
     fn genesis_authorizes_every_keyring_member() -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let first = AppKey::generate();
+        let second = AppKey::generate();
         let mut keyring =
             Keyring::create_with_app_key("Personal", &first, MemberLabelState::Unnamed)?;
         keyring = keyring.add_member(KeyringMember {

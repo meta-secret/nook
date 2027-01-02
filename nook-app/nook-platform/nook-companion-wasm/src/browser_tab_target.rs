@@ -1,4 +1,5 @@
 //! Typed export of the Rust-owned browser tab target classifier.
+use crate::WasmValueError;
 use nook_companion_core::{BrowserTabTarget, BrowserTabUrlObservation};
 use tsify::{Ts, Tsify};
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
@@ -13,10 +14,10 @@ pub fn classify_browser_tab_target(
 ) -> Result<Ts<BrowserTabTarget>, JsError> {
     let observation = observation
         .to_rust()
-        .map_err(|_| JsError::new("Invalid browser tab observation."))?;
+        .map_err(|_: tsify::Error| WasmValueError::BrowserObservation)?;
     BrowserTabTarget::from(observation)
         .into_ts()
-        .map_err(|_| JsError::new("Browser tab target could not be encoded."))
+        .map_err(|_: tsify::Error| WasmValueError::BrowserTarget.into())
 }
 
 #[cfg(test)]
@@ -62,8 +63,10 @@ mod wasm_tests {
                 "https://alice:secret@www.example.com:8443/login?x=1".to_owned(),
             ),
         };
-        let target = classify_browser_tab_target(&observed.into_ts()?)?;
-        let actual: serde_json::Value = serde_wasm_bindgen::from_value(target.js_value())?;
+        let target =
+            classify_browser_tab_target(&observed.into_ts().map_err(WasmValueError::encode)?)?;
+        let actual: serde_json::Value = serde_wasm_bindgen::from_value(target.js_value())
+            .map_err(WasmValueError::deserialize)?;
         assert_eq!(
             actual,
             serde_json::json!({
@@ -90,8 +93,11 @@ mod wasm_tests {
                 kind: "NookVaultApp",
             },
         ] {
-            let target = classify_browser_tab_target(&case.observation.into_ts()?)?;
-            let actual: serde_json::Value = serde_wasm_bindgen::from_value(target.js_value())?;
+            let target = classify_browser_tab_target(
+                &case.observation.into_ts().map_err(WasmValueError::encode)?,
+            )?;
+            let actual: serde_json::Value = serde_wasm_bindgen::from_value(target.js_value())
+                .map_err(WasmValueError::deserialize)?;
             assert_eq!(actual, serde_json::json!({ "kind": case.kind }));
         }
         Ok(())
@@ -105,7 +111,9 @@ mod wasm_tests {
             serde_json::json!({ "kind": "Observed", "url": "https://example.com", "tab_id": 4 }),
             serde_json::json!({ "kind": "Unavailable", "url": "https://example.com" }),
         ] {
-            let observation = Ts::new_unchecked(serde_wasm_bindgen::to_value(&value)?);
+            let observation = Ts::new_unchecked(
+                serde_wasm_bindgen::to_value(&value).map_err(WasmValueError::serialize)?,
+            );
             assert!(classify_browser_tab_target(&observation).is_err());
         }
         Ok(())

@@ -7,46 +7,59 @@
 use super::VaultEventPersistence;
 use crate::NookDatabase;
 use crate::NookError;
+use crate::storage::error::StoreOperation;
 use crate::storage::event_db::{EventDbLoadLocalEventStoreFromStore, IndexedEvents};
-use crate::storage::indexed_db::StoredStringRecord;
+use crate::storage::indexed_db::{RecordContext, StoredStringRecord};
 use nook_core::{EventId, LocalEventStore};
 use rexie::{Store, Transaction, TransactionMode};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt};
 
 const STORE_EVENTS: &str = "events";
 const STORE_PROJECTIONS: &str = "projections";
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) enum AppendKind {
     Single,
     EpochPair,
     Remote,
 }
-struct AppendContext {
-    event: &'static str,
-    projection: &'static str,
-    completion: &'static str,
+
+#[derive(Debug)]
+enum AppendPhase {
+    Begin,
+    Events,
+    Projections,
+    Completion,
 }
 
-impl From<AppendKind> for AppendContext {
-    fn from(kind: AppendKind) -> Self {
-        match kind {
-            AppendKind::Single => Self {
-                event: "Event store error",
-                projection: "Projection store error",
-                completion: "Event transaction completion error",
-            },
-            AppendKind::EpochPair => Self {
-                event: "Epoch events store error",
-                projection: "Epoch projections store error",
-                completion: "Epoch transaction completion error",
-            },
-            AppendKind::Remote => Self {
-                event: "Remote events store error",
-                projection: "Remote projections store error",
-                completion: "Remote event transaction completion error",
-            },
-        }
+#[derive(Debug)]
+pub struct AppendOperation {
+    kind: AppendKind,
+    phase: AppendPhase,
+}
+
+impl AppendKind {
+    fn at(self, phase: AppendPhase) -> StoreOperation {
+        StoreOperation::Append(AppendOperation { kind: self, phase })
+    }
+}
+
+impl fmt::Display for AppendOperation {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use AppendKind::{EpochPair, Remote, Single};
+        use AppendPhase::{Begin, Completion, Events, Projections};
+        formatter.write_str(match (self.kind, &self.phase) {
+            (_, Begin) => "Event transaction error",
+            (Single, Events) => "Event store error",
+            (Single, Projections) => "Projection store error",
+            (Single, Completion) => "Event transaction completion error",
+            (EpochPair, Events) => "Epoch events store error",
+            (EpochPair, Projections) => "Epoch projections store error",
+            (EpochPair, Completion) => "Epoch transaction completion error",
+            (Remote, Events) => "Remote events store error",
+            (Remote, Projections) => "Remote projections store error",
+            (Remote, Completion) => "Remote event transaction completion error",
+        })
     }
 }
 
@@ -56,7 +69,7 @@ pub(super) struct EventTransaction {
     transaction: Transaction,
     pub(super) events: Store,
     pub(super) projections: Store,
-    completion: &'static str,
+    kind: AppendKind,
 }
 impl EventTransaction {
     pub(super) async fn begin(kind: AppendKind) -> Result<Self, NookError> {
@@ -66,24 +79,19 @@ impl EventTransaction {
                 &[STORE_EVENTS, STORE_PROJECTIONS],
                 TransactionMode::ReadWrite,
             )
-            .map_err(|error| NookError::IndexedDb(format!("Event transaction error: {error:?}")))?;
-        let AppendContext {
-            event,
-            projection,
-            completion,
-        } = kind.into();
+            .map_err(|source| kind.at(AppendPhase::Begin).failed(source))?;
         let events = transaction
             .store(STORE_EVENTS)
-            .map_err(|error| NookError::IndexedDb(format!("{event}: {error:?}")))?;
+            .map_err(|source| kind.at(AppendPhase::Events).failed(source))?;
         let projections = transaction
             .store(STORE_PROJECTIONS)
-            .map_err(|error| NookError::IndexedDb(format!("{projection}: {error:?}")))?;
+            .map_err(|source| kind.at(AppendPhase::Projections).failed(source))?;
         Ok(Self {
             _connection: connection,
             transaction,
             events,
             projections,
-            completion,
+            kind,
         })
     }
     pub(super) async fn finish(
@@ -97,8 +105,7 @@ impl EventTransaction {
             }
             Err(error) => {
                 // A Rust error does not cancel requests already queued in IndexedDB.
-                drop(self.transaction.abort().await);
-                Err(error)
+                Err(error.abort_transaction(self.transaction).await)
             }
         }
     }
@@ -108,14 +115,14 @@ impl EventTransaction {
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| NookError::IndexedDb(format!("{}: {error:?}", self.completion)))?;
+            .map_err(|source| self.kind.at(AppendPhase::Completion).failed(source))?;
         Ok(())
     }
 }
 pub(super) struct EventString<'a> {
     pub(super) store: &'a Store,
     pub(super) key: &'a str,
-    pub(super) context: &'static str,
+    pub(super) context: RecordContext,
 }
 pub(super) struct TransactionEvents<'a> {
     pub(super) store: &'a Store,
@@ -132,11 +139,11 @@ impl EventString<'_> {
             context,
         } = *self;
         let key = serde_wasm_bindgen::to_value(key)
-            .map_err(|error| NookError::IndexedDb(format!("{context} key error: {error:?}")))?;
+            .map_err(|source| StoreOperation::RecordKey(context).failed(source))?;
         let value = store
             .get(key)
             .await
-            .map_err(|error| NookError::IndexedDb(format!("{context} read error: {error:?}")))?;
+            .map_err(|source| StoreOperation::RecordRead(context).failed(source))?;
         match value {
             None => Ok(StoredStringRecord::MissingKey),
             Some(value) if value.is_undefined() || value.is_null() => {
@@ -144,9 +151,7 @@ impl EventString<'_> {
             }
             Some(value) => serde_wasm_bindgen::from_value(value)
                 .map(StoredStringRecord::Stored)
-                .map_err(|error| {
-                    NookError::IndexedDb(format!("{context} decode error: {error:?}"))
-                }),
+                .map_err(|source| StoreOperation::RecordDecode(context).failed(source)),
         }
     }
 }
@@ -161,13 +166,13 @@ impl EventString<'_> {
             context,
         } = *self;
         let key = serde_wasm_bindgen::to_value(key)
-            .map_err(|error| NookError::IndexedDb(format!("{context} key error: {error:?}")))?;
+            .map_err(|source| StoreOperation::RecordKey(context).failed(source))?;
         let value = serde_wasm_bindgen::to_value(value)
-            .map_err(|error| NookError::IndexedDb(format!("{context} encode error: {error:?}")))?;
+            .map_err(|source| StoreOperation::RecordEncode(context).failed(source))?;
         store
             .put(&value, Some(&key))
             .await
-            .map_err(|error| NookError::IndexedDb(format!("{context} write error: {error:?}")))?;
+            .map_err(|source| StoreOperation::RecordWrite(context).failed(source))?;
         Ok(())
     }
 }
@@ -175,10 +180,11 @@ impl TransactionEvents<'_> {
     pub(super) async fn delete(&self, event_id: &str) -> Result<(), NookError> {
         let events = self.store;
         let key = serde_wasm_bindgen::to_value(&self.vault.event_key(event_id))
-            .map_err(|error| NookError::IndexedDb(format!("Remote event key error: {error:?}")))?;
-        events.delete(key).await.map_err(|error| {
-            NookError::IndexedDb(format!("Remote event delete error: {error:?}"))
-        })?;
+            .map_err(|source| StoreOperation::RemoteEventKey.failed(source))?;
+        events
+            .delete(key)
+            .await
+            .map_err(|source| StoreOperation::RemoteEventDelete.failed(source))?;
         Ok(())
     }
 }
@@ -221,14 +227,13 @@ impl TransactionEvents<'_> {
         let mut ids: Vec<String> = match (EventString {
             store: events,
             key: &self.vault.index_key(),
-            context: "Epoch index",
+            context: RecordContext::EpochIndex,
         })
         .read()
         .await?
         {
             StoredStringRecord::MissingKey => Vec::new(),
-            StoredStringRecord::Stored(json) => serde_json::from_str(&json)
-                .map_err(|error| NookError::Serialization(error.to_string()))?,
+            StoredStringRecord::Stored(json) => serde_json::from_str(&json)?,
         };
         IndexedEvents::validate_physical_ids(&ids)?;
         ids.sort();
@@ -237,7 +242,7 @@ impl TransactionEvents<'_> {
             if let StoredStringRecord::Stored(bytes) = (EventString {
                 store: events,
                 key: &self.vault.event_key(raw_id),
-                context: "Epoch event",
+                context: RecordContext::EpochEvent,
             })
             .read()
             .await?
@@ -255,8 +260,39 @@ impl TransactionEvents<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::PersistedEventIds;
+    use super::{AppendKind, AppendPhase, PersistedEventIds};
     use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[test]
+    fn append_diagnostics_keep_the_kind_and_failed_phase() {
+        use nook_core::{LocalStoreFailure, NookFailure};
+        use rexie::Error;
+
+        for (kind, phase, expected) in [
+            (
+                AppendKind::Single,
+                AppendPhase::Events,
+                "IndexedDB error: Event store error",
+            ),
+            (
+                AppendKind::EpochPair,
+                AppendPhase::Projections,
+                "IndexedDB error: Epoch projections store error",
+            ),
+            (
+                AppendKind::Remote,
+                AppendPhase::Completion,
+                "IndexedDB error: Remote event transaction completion error",
+            ),
+        ] {
+            let error = kind.at(phase).failed(Error::TransactioncommitFailed);
+            assert_eq!(error.to_string(), expected);
+            assert_eq!(
+                NookFailure::from(&error),
+                NookFailure::LocalStore(LocalStoreFailure::Transaction)
+            );
+        }
+    }
 
     #[wasm_bindgen_test]
     #[cfg_attr(

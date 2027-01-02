@@ -1,5 +1,6 @@
 use super::*;
 use crate::storage::local_folder::{LocalFolderEventWrite, LocalFolderHandles};
+use crate::test_fixtures::FixtureFailure;
 use crate::{NookRemoteSource, TypedOutput};
 use nook_core::{PlacedNamespace, VaultEvent};
 
@@ -93,7 +94,8 @@ async fn listed_vault_opens_only_the_selected_stores_signed_grant() -> anyhow::R
     let page = manager
         .open_listed_vault(&source, target.as_str(), 20)
         .await
-        .map_err(|error| anyhow::anyhow!("open signed device grant: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("open signed device grant")?;
     assert_eq!(page.total(), 0);
     assert_eq!(manager.vault.store_id, target.as_str());
     assert!(manager.vault.crypto.is_unlocked());
@@ -119,7 +121,7 @@ async fn listed_vault_unrelated_device_cannot_mint_a_signer_or_cache_the_vault()
     let source = fixture.listed_source(&target).await?.encode()?;
     let (mut manager, previous) = replacement_manager(&fixture).await?;
     NookDatabase::remove_local_vault(target.as_str()).await?;
-    let unrelated = AppKey::generate()?;
+    let unrelated = AppKey::generate();
     manager.use_unlocked_app_key(&unrelated, Default::default());
     let (signer, _) = SigningIdentity::generate()?;
     for key in [

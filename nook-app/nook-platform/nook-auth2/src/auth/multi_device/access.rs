@@ -72,7 +72,7 @@ mod tests {
     #[test]
     fn sentinel_member_row_without_auth_counts_as_enrolled() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
-        let participant = AppKey::generate()?;
+        let participant = AppKey::generate();
         let members = VaultMember::genesis_members_records(GenesisMembersRecordsRequest {
             identity: &participant,
             members_key: &keys.members_key,
@@ -98,8 +98,8 @@ mod tests {
     -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
         let (genesis, mut records) = EnrollmentFixture { keys: &keys }.genesis_vault()?;
-        let pending = AppKey::generate()?;
-        let stranger = AppKey::generate()?;
+        let pending = AppKey::generate();
+        let stranger = AppKey::generate();
 
         records.push(
             JoinRequestIssuance::with_signing_key(

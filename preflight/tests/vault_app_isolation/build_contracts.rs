@@ -19,7 +19,7 @@ fn docker_script_fixture(
     fake_docker: &Path,
 ) -> anyhow::Result<PathBuf> {
     let fake = fake_docker.to_string_lossy();
-    let mut source = (root).read(relative);
+    let mut source = (root).read(relative)?;
     for candidate in TRUSTED_DOCKER_PATHS {
         anyhow::ensure!(source.matches(candidate).count() == 2);
         source = source.replace(candidate, &fake);
@@ -37,7 +37,7 @@ fn docker_script_fixture(
 #[test]
 fn focused_playwright_task_runs_only_matching_projects() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let web_tasks = root.read("nook-app/nook-web/Taskfile.yml");
+    let web_tasks = root.read("nook-app/nook-web/Taskfile.yml")?;
     let focused = section(
         &web_tasks,
         "  _web:test:e2e:file:",
@@ -57,7 +57,7 @@ fn focused_playwright_task_runs_only_matching_projects() -> anyhow::Result<()> {
 #[test]
 fn extension_e2e_waits_for_a_persistent_x_server() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let wrapper = root.read("nook-app/nook-web/nook-web-extension/scripts/run-with-xvfb.sh");
+    let wrapper = root.read("nook-app/nook-web/nook-web-extension/scripts/run-with-xvfb.sh")?;
     for required in [
         "Xvfb -displayfd 3 -screen 0 1280x720x24 -noreset",
         "if [ -s \"$display_file\" ]",
@@ -73,14 +73,14 @@ fn extension_e2e_waits_for_a_persistent_x_server() -> anyhow::Result<()> {
     for script in ["test-e2e.sh", "test-hosted-smoke.sh"] {
         let contents = root.read(&format!(
             "nook-app/nook-web/nook-web-extension/scripts/{script}"
-        ));
+        ))?;
         assert!(
             contents.contains("bash scripts/run-with-xvfb.sh"),
             "{script} must use the readiness-checked Xvfb wrapper"
         );
     }
 
-    let playwright = root.read("nook-app/nook-web/nook-web-extension/playwright.config.ts");
+    let playwright = root.read("nook-app/nook-web/nook-web-extension/playwright.config.ts")?;
     assert!(
         playwright.contains("workers: availableParallelism()"),
         "hosted extension files must use the process's available CPU capacity"
@@ -95,7 +95,7 @@ fn scheduled_nightly_live_sync_is_retired() -> anyhow::Result<()> {
         !root.join(".github/workflows/e2e-nightly.yml").exists(),
         "live-provider sync checks must not have a scheduled workflow"
     );
-    let manual_e2e = root.read(".github/workflows/e2e-pr.yml");
+    let manual_e2e = root.read(".github/workflows/e2e-pr.yml")?;
     assert!(
         manual_e2e.contains("- sync-live")
             && manual_e2e.contains("NOOK_E2E_SYNC_PROVIDER: github")
@@ -461,7 +461,7 @@ printf '%s\n' 'org.mobyproject.buildkit.worker.hostname: nook-buildkit-0'
 #[test]
 fn rust_dependency_updates_report_outdated_direct_dependencies() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let workflow = root.read(".github/workflows/rust-dependency-updates.yml");
+    let workflow = root.read(".github/workflows/rust-dependency-updates.yml")?;
     for required in [
         "- cron: \"0 9 * * 1\"",
         "task rust:deps:outdated",
@@ -475,14 +475,14 @@ fn rust_dependency_updates_report_outdated_direct_dependencies() -> anyhow::Resu
     }
     assert!(!workflow.contains("CURSOR_API_KEY") && !workflow.contains("contents: write"));
     assert!(
-        root.read(".github/docker/rust-maintenance.Dockerfile")
+        root.read(".github/docker/rust-maintenance.Dockerfile")?
             .contains("cargo install cargo-outdated --version 0.19.0 --locked")
     );
     assert!(
-        root.read(".github/docker/rust-maintenance.hcl")
+        root.read(".github/docker/rust-maintenance.hcl")?
             .contains("no-cache-filter = [\"audit\"]")
     );
-    let audit_script = root.read(".github/scripts/ci-rust-deps-outdated.sh");
+    let audit_script = root.read(".github/scripts/ci-rust-deps-outdated.sh")?;
     for required in [
         "cargo outdated --workspace --root-deps-only --exit-code 1",
         "check_manifest nook-app/nook-platform",

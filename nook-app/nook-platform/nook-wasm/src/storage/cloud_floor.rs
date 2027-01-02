@@ -8,8 +8,8 @@ pub(crate) use checkpoint::{
 };
 use js_sys::{JsString, Uint8Array};
 use nook_core::{
-    DriveEventParent, EventId, EventLogLocation, ICloudRequest, ICloudViolation, KeyringId,
-    PlacedNamespace, ProtocolViolation, Sha256Hex,
+    DriveEventParent, EventId, EventLogLocation, ICloudRequest, KeyringId, PlacedNamespace,
+    Sha256Hex,
 };
 use rexie::{Store, Transaction, TransactionMode};
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
@@ -21,7 +21,9 @@ enum ReceiptRow {
 }
 
 use super::icloud::{ICLOUD_CONTAINER_ID, ICLOUD_ENVIRONMENT, ICloudLocation};
-use super::provider_request::ProviderRequestExt;
+use super::provider_request::{
+    HistoryError, ProviderRequestExt, ResponseError, store::StoreOperation,
+};
 use crate::{NookDatabase, NookError};
 
 const RECEIPTS: &str = "provider_receipts";
@@ -61,11 +63,7 @@ impl TryFrom<&ICloudLocation<'_>> for ProviderFloorRef {
             ICLOUD_ENVIRONMENT,
             location.share.as_ref(),
         ))
-        .map_err(|_| {
-            ICloudRequest::ZoneLookup.protocol(ProtocolViolation::ICloud(
-                ICloudViolation::InvalidShareScope,
-            ))
-        })?;
+        .map_err(|source| ICloudRequest::ZoneLookup.response_error(ResponseError::Share(source)))?;
         Ok(Self { target })
     }
 }
@@ -82,16 +80,14 @@ struct Receipt {
 }
 
 impl Receipt {
-    fn failed(_: rexie::Error) -> NookError {
-        NookError::IndexedDb("Cloud history transaction failed".into())
-    }
-
     async fn open(mode: TransactionMode) -> Result<Self, NookError> {
         let database = NookDatabase::open_nook_database().await?;
         let transaction = database
             .transaction(&[RECEIPTS], mode)
-            .map_err(Self::failed)?;
-        let rows = transaction.store(RECEIPTS).map_err(Self::failed)?;
+            .map_err(|error| StoreOperation::History.failed(error))?;
+        let rows = transaction
+            .store(RECEIPTS)
+            .map_err(|error| StoreOperation::History.failed(error))?;
         Ok(Self { transaction, rows })
     }
 
@@ -104,7 +100,7 @@ impl Receipt {
                 ReceiptRow::Body(key, value) => (value.into(), Some(key.into())),
             }))
             .await
-            .map_err(Self::failed)
+            .map_err(|error| StoreOperation::History.failed(error))
     }
 
     async fn finish(self) -> Result<(), NookError> {
@@ -112,7 +108,7 @@ impl Receipt {
             .transaction
             .done()
             .await
-            .map_err(Self::failed)?
+            .map_err(|error| StoreOperation::History.failed(error))?
             .is_committed()
         {
             return Err(NookError::IndexedDb(
@@ -156,14 +152,14 @@ impl Keys {
             .rows
             .get(self.revision.clone().into())
             .await
-            .map_err(Receipt::failed)?;
+            .map_err(|error| StoreOperation::History.failed(error))?;
         let Some(row) = row else {
             for key in [&self.history, &self.resume, &self.stamp] {
                 if db
                     .rows
                     .key_exists(key.clone().into())
                     .await
-                    .map_err(Receipt::failed)?
+                    .map_err(|error| StoreOperation::History.failed(error))?
                 {
                     return Err(CloudFloor::rollback());
                 }
@@ -171,14 +167,14 @@ impl Keys {
             return Ok(None);
         };
         let text = row
-            .dyn_into::<JsString>()
-            .map_err(|_| CloudFloor::rollback())?;
+            .dyn_ref::<JsString>()
+            .ok_or(HistoryError::RevisionType)?;
         if text.length() != 64 {
             return Err(CloudFloor::rollback());
         }
         Sha256Hex::parse(&String::from(text))
             .map(Some)
-            .map_err(|_| CloudFloor::rollback())
+            .map_err(|source| HistoryError::Revision(source).into())
     }
 }
 
@@ -259,9 +255,11 @@ impl CloudFloor {
             .rows
             .get(self.keys.history.clone().into())
             .await
-            .map_err(Receipt::failed)?
+            .map_err(|error| StoreOperation::History.failed(error))?
             .ok_or_else(Self::rollback)?;
-        let bytes = row.dyn_into::<Uint8Array>().map_err(|_| Self::rollback())?;
+        let bytes = row
+            .dyn_ref::<Uint8Array>()
+            .ok_or(HistoryError::HistoryType)?;
         let len = bytes.length() as usize;
         let prefix = self.binding.as_str().as_bytes();
         if len <= prefix.len()
@@ -277,7 +275,7 @@ impl CloudFloor {
         }
         let mut ids = BTreeSet::new();
         for chunk in data.as_chunks::<DIGEST_BYTES>().0 {
-            let id = EventId::from_sha256_hex(&hex::encode(chunk)).map_err(|_| Self::rollback())?;
+            let id = EventId::from_sha256_hex(&hex::encode(chunk)).map_err(HistoryError::Event)?;
             if !ids.insert(id) {
                 return Err(Self::rollback());
             }
@@ -305,7 +303,7 @@ impl CloudFloor {
             let start = bytes.len();
             URL_SAFE_NO_PAD
                 .decode_vec(id.encoded_digest(), &mut bytes)
-                .map_err(|_| Self::rollback())?;
+                .map_err(|source| HistoryError::Digest(source.into()))?;
             if bytes.len() - start != DIGEST_BYTES {
                 return Err(Self::rollback());
             }
@@ -360,8 +358,7 @@ impl CloudFloor {
                     JsString::from(""),
                 ));
                 if let Err(error) = db.write(rows).await {
-                    db.transaction.abort().await.map_err(Receipt::failed)?;
-                    return Err(error);
+                    return Err(error.abort_transaction(db.transaction).await);
                 }
                 next
             }
@@ -421,8 +418,10 @@ impl CloudRemoval {
             db.rows.delete(self.keys.revision.into()),
         );
         if let Err(error) = deleted {
-            db.transaction.abort().await.map_err(Receipt::failed)?;
-            return Err(Receipt::failed(error));
+            return Err(StoreOperation::History
+                .failed(error)
+                .abort_transaction(db.transaction)
+                .await);
         }
         db.finish().await
     }
@@ -518,7 +517,7 @@ mod tests {
         db.rows
             .put(&corrupt, Some(&floor.keys.history))
             .await
-            .map_err(Receipt::failed)?;
+            .map_err(|error| StoreOperation::History.failed(error))?;
         db.finish().await?;
         let restart = CloudFloor::new(&target, &placed);
         assert!(restart.check(&observed).await.is_err());
@@ -528,7 +527,7 @@ mod tests {
         db.rows
             .delete(floor.keys.revision.into())
             .await
-            .map_err(Receipt::failed)?;
+            .map_err(|error| StoreOperation::History.failed(error))?;
         db.finish().await?;
         assert!(restart.admit(&observed).await.is_err());
         assert!(

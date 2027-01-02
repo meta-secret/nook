@@ -542,7 +542,7 @@ mod browser_tests {
             matched.state(),
             NookAuthenticationWorkflowMatchState::Matched
         );
-        let snapshot = matched.snapshot().unwrap();
+        let snapshot = matched.snapshot()?;
         assert_eq!(snapshot.kind(), AuthenticationWorkflowKind::Login);
         assert_eq!(snapshot.kind_name(), "login");
         assert_eq!(snapshot.stage(), AuthenticationWorkflowStage::Credentials);

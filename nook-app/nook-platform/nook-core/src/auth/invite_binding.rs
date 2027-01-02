@@ -54,7 +54,7 @@ mod tests {
 
     #[test]
     fn a_key_holding_another_keyring_shows_the_passkey_in_use_message() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let KeyringDirectoryResolution { directory, .. } = KeyringJoinKey::protected(&key)?;
         let invited = KeyringId::generate()?;
 
@@ -67,7 +67,7 @@ mod tests {
         }
         .invite_binding();
 
-        let Err(refusal @ MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. }) = refused else {
+        let Err(refusal @ MultiDeviceError::AppKeyBelongsToAnotherKeyring) = refused else {
             anyhow::bail!("expected the key-in-use refusal, got {refused:?}");
         };
         let failure = NookFailure::from(&refusal);
@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn a_fresh_key_still_adopts_the_invited_keyring() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let KeyringDirectoryResolution {
             directory,
             keyring_id: local,
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn other_directory_refusals_keep_their_own_cause() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
 
         let refused = KeyringJoinKey {
             directory: &KeyringDirectory::empty(),

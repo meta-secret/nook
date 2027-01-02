@@ -225,7 +225,7 @@ impl UnlockedVault {
     /// Consume resolved keys into a hydrated plaintext session database.
     pub fn hydrate(self) -> VaultResult<LoadedVault> {
         let crypto = VaultCrypto::new(&self.secrets_key)?;
-        let stored_records = self.meta.to_stored_records();
+        let stored_records = self.meta.to_stored_records()?;
         let user_records = VaultRecordView::from(stored_records.as_slice()).user_records()?;
         let db = Database::from_stored_records_with_crypto(&user_records, &crypto)?;
         Ok(LoadedVault {
@@ -246,6 +246,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::VaultRecordValidationError;
     use crate::test_support;
 
     #[test]
@@ -287,7 +288,7 @@ mod tests {
 
         assert!(matches!(
             crate::VaultMetaRecord::try_from(&record),
-            Err(MultiDeviceError::MissingSecretType { .. })
+            Err(MultiDeviceError::MissingSecretType)
         ));
         assert!(VaultRecordSet::serialize_yaml(&[record]).is_err());
     }
@@ -330,7 +331,7 @@ mod tests {
     #[test]
     fn sentinel_yaml_rejects_full_device_key_envelopes_before_write() -> anyhow::Result<()> {
         let keys = VaultKeys::generate()?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let records = vec![identity.auth_record(&keys.secrets_key, &keys.members_key)?];
         let architecture = VaultArchitecture {
             device_mode: DeviceMode::Standard,
@@ -355,7 +356,9 @@ mod tests {
 
         assert!(matches!(
             error,
-            VaultFormatError::Validation(ValidationError::SentinelVaultHasFullKeyEnvelopes)
+            VaultFormatError::Validation(VaultRecordValidationError::Policy(
+                ValidationError::SentinelVaultHasFullKeyEnvelopes
+            ))
         ));
         let pending = VaultArchitecture::sentinel_personal(
             DeviceMode::Standard,

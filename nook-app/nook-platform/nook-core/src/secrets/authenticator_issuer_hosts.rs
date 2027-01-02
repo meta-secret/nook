@@ -8,18 +8,12 @@
 
 use super::secret_view::{CatalogWebsiteHost, WebsiteHost};
 
+pub use nook_auth2::AuthenticatorIssuerHostsError;
 use serde::Deserialize;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::LazyLock;
-use thiserror::Error;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum AuthenticatorIssuerHostsError {
-    #[error("bundled authenticator issuer catalog is invalid")]
-    InvalidBundledCatalog,
-}
 
 /// Popular authenticator issuer labels mapped to website hosts.
 ///
@@ -80,10 +74,11 @@ impl<'de> Deserialize<'de> for AuthenticatorIssuerHosts {
                     if key.is_empty() {
                         return Err(de::Error::custom("issuer key must not be empty"));
                     }
-                    let host = WebsiteHost::try_from(CatalogWebsiteHost::from(host.as_str()))
-                        .map_err(|_| {
-                            de::Error::custom(format!("host for issuer `{key}` must not be empty"))
-                        })?;
+                    let CatalogWebsiteHost::Assigned(host) =
+                        CatalogWebsiteHost::from(host.as_str())
+                    else {
+                        return Err(de::Error::custom("issuer host must not be empty"));
+                    };
                     by_issuer.insert(key, host);
                 }
                 Ok(AuthenticatorIssuerHosts { by_issuer })
@@ -94,26 +89,16 @@ impl<'de> Deserialize<'de> for AuthenticatorIssuerHosts {
     }
 }
 
-enum AuthenticatorIssuerHostsState {
-    Ready(AuthenticatorIssuerHosts),
-    InvalidBundledCatalog,
-}
-
-static ISSUER_HOSTS: LazyLock<AuthenticatorIssuerHostsState> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../data/authenticator_issuer_hosts.json")).map_or(
-        AuthenticatorIssuerHostsState::InvalidBundledCatalog,
-        AuthenticatorIssuerHostsState::Ready,
-    )
-});
+static ISSUER_HOSTS: LazyLock<Result<AuthenticatorIssuerHosts, serde_json::Error>> =
+    LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../data/authenticator_issuer_hosts.json"))
+    });
 
 impl AuthenticatorIssuerHosts {
     pub fn require_bundled() -> Result<&'static Self, AuthenticatorIssuerHostsError> {
-        match &*ISSUER_HOSTS {
-            AuthenticatorIssuerHostsState::Ready(hosts) => Ok(hosts),
-            AuthenticatorIssuerHostsState::InvalidBundledCatalog => {
-                Err(AuthenticatorIssuerHostsError::InvalidBundledCatalog)
-            }
-        }
+        ISSUER_HOSTS
+            .as_ref()
+            .map_err(AuthenticatorIssuerHostsError::InvalidBundledCatalog)
     }
 
     /// Normalize an authenticator issuer for table lookup (`OpenAI` → `openai`).

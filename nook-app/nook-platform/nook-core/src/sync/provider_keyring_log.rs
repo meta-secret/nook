@@ -280,7 +280,7 @@ mod tests {
     impl Device {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                app: AppKey::generate()?,
+                app: AppKey::generate(),
                 signer: SigningIdentity::generate()?.0,
             })
         }
@@ -643,7 +643,7 @@ mod tests {
             }
             .add(),
             Err(VaultError::MultiDevice(
-                crate::MultiDeviceError::AppKeyNotKeyringMember { .. }
+                crate::MultiDeviceError::AppKeyNotKeyringMember
             ))
         ));
         assert!(
@@ -889,7 +889,7 @@ mod tests {
 
         let verified = VerifiedKeyring::read(&log)?;
         assert!(matches!(
-            verified.access(&AppKey::generate()?),
+            verified.access(&AppKey::generate()),
             MemberAccess::Denied
         ));
         let MemberAccess::Granted(member) = verified.access(&founder.app) else {

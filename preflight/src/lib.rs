@@ -6,6 +6,7 @@ mod rust_tsify_state;
 mod rust_typed_json;
 mod rust_wasm_attributes;
 mod rust_wasm_names;
+mod scan_error;
 pub mod source_size;
 mod typescript_discriminants;
 mod typescript_domain_boundary;
@@ -38,6 +39,7 @@ pub use rust_typed_json::RustTestSources;
 pub use rust_wasm_names::RustWasmNames;
 pub use typescript_state::TypeScriptApplicationState;
 
+use scan_error::ScanError;
 use std::collections::HashSet;
 use std::fs;
 use std::io;
@@ -208,11 +210,9 @@ impl RustBoundarySources<'_> {
 
         for path in files {
             let contents = fs::read_to_string(&path)?;
-            let syntax = syn::parse_file(&contents).map_err(|error| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("failed to parse {}: {error}", path.display()),
-                )
+            let syntax = syn::parse_file(&contents).map_err(|source| ScanError::RustFile {
+                path: path.clone(),
+                source,
             })?;
             let mut visitor = JsValueVisitor::default();
             visitor.visit_file(&syntax);

@@ -188,7 +188,7 @@ pub fn supported_app_locale_code(
     }) {
         TranslationLookup::Found(value) => Ok(value),
         TranslationLookup::Missing | TranslationLookup::InvalidCatalog => {
-            Err(NookError::invariant(&format!("missing translation key: {key}")).into())
+            Err(NookError::invariant("missing translation key").into())
         }
     }
 }

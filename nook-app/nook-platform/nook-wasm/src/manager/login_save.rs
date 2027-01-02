@@ -315,10 +315,7 @@ mod browser_tests {
             password: "new",
         })?;
         assert_eq!(update.decision(), NookWebsiteLoginSaveDecision::Update);
-        assert_eq!(
-            update.secret_id().ok().as_deref(),
-            Some("secret_existing_01")
-        );
+        assert!(matches!(update.secret_id(), Ok(id) if id == "secret_existing_01"));
         let already = existing.plan_matching_login_save(&LoginSavePlanRequest {
             origin: "https://example.com",
             username: "alice",
@@ -328,10 +325,7 @@ mod browser_tests {
             already.decision(),
             NookWebsiteLoginSaveDecision::AlreadySaved
         );
-        assert_eq!(
-            already.secret_id().ok().as_deref(),
-            Some("secret_existing_01")
-        );
+        assert!(matches!(already.secret_id(), Ok(id) if id == "secret_existing_01"));
         assert_eq!(
             existing
                 .plan_matching_login_save(&LoginSavePlanRequest {
@@ -407,7 +401,7 @@ mod browser_tests {
     async fn generic_iframe_marker_is_rejected_at_typed_commit_boundary() -> anyhow::Result<()> {
         let mut manager = manager_with_login("alice", "current")?;
         manager.device.identity_private_key =
-            AppKey::generate()?.secret_string().into_inner().into();
+            AppKey::generate().secret_string().into_inner().into();
         let request = SubmittedLoginFixture {
             origin: LoginSubmissionPageUrl::try_from("https://example.com".to_owned())?,
             username: serde_json::from_str("\"alice\"")?,
@@ -448,7 +442,7 @@ mod browser_tests {
     -> anyhow::Result<()> {
         let mut manager = manager_with_login("alice", "current")?;
         manager.device.identity_private_key =
-            AppKey::generate()?.secret_string().into_inner().into();
+            AppKey::generate().secret_string().into_inner().into();
         assert!(manager.ensure_login_save_extension_capability().is_ok());
         assert!(manager.vault.crypto.get().is_ok());
         for transition in [

@@ -1,9 +1,10 @@
 //! Admission for one vault event-log record crossing the extension's
 //! message boundaries.
 
+use crate::WasmValueError;
 use serde::Deserialize;
 use tsify::Tsify;
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[derive(Deserialize, Tsify)]
 #[serde(transparent)]
@@ -19,16 +20,14 @@ pub struct ExtensionEventLogRecordAdmission(nook_companion_core::ExtensionEventL
 pub fn decode_extension_event_log_record(
     record: &tsify::Ts<ExtensionEventLogRecordAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::ExtensionEventLogRecord>, wasm_bindgen::JsError> {
-    let record = record
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let record = record.to_rust().map_err(WasmValueError::decode)?;
     let ExtensionEventLogRecordAdmission(record) = record;
     // JSON-compatible: the event flattens its body, which the default
     // serializer would hand over as a `Map`, and Chrome messaging carries a
     // `Map` as `{}`. The record must reach the offscreen session intact.
     let value =
         serde::Serialize::serialize(&record, &serde_wasm_bindgen::Serializer::json_compatible())
-            .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+            .map_err(WasmValueError::serialize)?;
     Ok(tsify::Ts::new_unchecked(value))
 }
 
@@ -85,18 +84,14 @@ mod wasm_tests {
     use wasm_bindgen::JsValue;
     use wasm_bindgen_test::wasm_bindgen_test;
 
-    fn js_error(error: impl std::fmt::Display) -> JsError {
-        JsError::new(&error.to_string())
-    }
-
     /// The record as a page hands it over: a plain JavaScript value.
     fn wire_record(
         serialized: &str,
-    ) -> Result<tsify::Ts<ExtensionEventLogRecordAdmission>, JsError> {
-        let value: serde_json::Value = serde_json::from_str(serialized).map_err(js_error)?;
+    ) -> Result<tsify::Ts<ExtensionEventLogRecordAdmission>, crate::BridgeTestError> {
+        let value: serde_json::Value = serde_json::from_str(serialized)?;
         let value = value
             .serialize(&Serializer::json_compatible())
-            .map_err(js_error)?;
+            .map_err(WasmValueError::serialize)?;
         Ok(tsify::Ts::new_unchecked(value))
     }
 
@@ -108,15 +103,14 @@ mod wasm_tests {
     }
 
     #[wasm_bindgen_test]
-    fn decoded_event_log_records_reach_the_session_whole() -> Result<(), JsError> {
+    fn decoded_event_log_records_reach_the_session_whole() -> Result<(), crate::BridgeTestError> {
         let wire = format!(
             r#"{{"eventId":"event-1","event":{{"schema_version":3,"store_id":"store_testtoken11","actor_id":"key_{actor}","actor_signing_public_key":"{signing}","parents":[],"created_at":"2026-08-10T00:00:00Z","key_epoch":"sha256u:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqo","operations":[{{"type":"vault-cleared"}}],"signature":"ed25519:{signature}"}}}}"#,
             actor = "0".repeat(64),
             signing = "0".repeat(64),
             signature = "0".repeat(128),
         );
-        let expected: nook_companion_core::ExtensionEventLogRecord =
-            serde_json::from_str(&wire).map_err(js_error)?;
+        let expected: nook_companion_core::ExtensionEventLogRecord = serde_json::from_str(&wire)?;
         let record = wire_record(&wire)?;
 
         let decoded = decode_extension_event_log_record(&record)?;
@@ -124,7 +118,7 @@ mod wasm_tests {
         // The event flattens its body: carried as JSON it must decode back to
         // the same record, not lose its body to the `{}` a `Map` becomes.
         let carried: nook_companion_core::ExtensionEventLogRecord =
-            serde_json::from_str(&json_stringify(&decoded.js_value())).map_err(js_error)?;
+            serde_json::from_str(&json_stringify(&decoded.js_value()))?;
         assert_eq!(carried, expected);
         Ok(())
     }

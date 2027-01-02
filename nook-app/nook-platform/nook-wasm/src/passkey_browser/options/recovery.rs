@@ -6,6 +6,7 @@ use super::{
     PrfCredentialSelection, RelyingPartySelection,
 };
 use crate::NookError;
+use crate::passkey_browser::PasskeyBrowserError;
 use nook_core::WebAuthnPrfInput;
 use passkey_types::webauthn::{
     AttestationConveyancePreference, AuthenticationExtensionsClientInputs,
@@ -33,11 +34,8 @@ impl BrowserPasskeyClient {
             })?;
         BrowserPasskeyClient::to_browser_object(&options)
             .map(JsCast::unchecked_into)
-            .map_err(|error| {
-                NookError::invariant(&format!(
-                    "Failed to build passkey recovery options: {error}"
-                ))
-            })
+            .map_err(PasskeyBrowserError::Recovery)
+            .map_err(Into::into)
     }
 }
 

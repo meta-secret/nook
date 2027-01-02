@@ -30,7 +30,9 @@ impl Share {
             || self.member_index > 15
             || self.iteration_exponent > 15
         {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
         let id_ext_exponent =
             (u32::from(self.identifier) << 5) | (1_u32 << 4) | u32::from(self.iteration_exponent);
@@ -48,10 +50,11 @@ impl Share {
         indices
             .iter()
             .map(|&index| {
-                words
-                    .get(usize::from(index))
-                    .copied()
-                    .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)
+                words.get(usize::from(index)).copied().ok_or(
+                    MultiDeviceError::InvalidSentinelShareEncoding(
+                        crate::SentinelShareError::Invalid,
+                    ),
+                )
             })
             .collect::<MultiDeviceResult<Vec<_>>>()
             .map(|mnemonic| mnemonic.join(" "))
@@ -62,56 +65,59 @@ impl Share {
         let mut indices = Zeroizing::new(Vec::with_capacity(MNEMONIC_WORDS_256));
         for word in mnemonic.split_whitespace() {
             if indices.len() == MNEMONIC_WORDS_256 {
-                return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+                return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                    crate::SentinelShareError::Invalid,
+                ));
             }
             let index = words
                 .binary_search(&word)
-                .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)?;
-            indices.push(
-                u16::try_from(index).map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)?,
-            );
+                .map_err(|_insertion_point| crate::SentinelShareError::UnknownWord)?;
+            indices.push(u16::try_from(index).map_err(crate::SentinelShareError::Index)?);
         }
         if indices.len() != MNEMONIC_WORDS_256 || !Checksum::verify(&indices) {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
 
-        let id_ext_exponent = MnemonicWords::words_to_u32(
-            indices
-                .get(..2)
-                .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?,
-        );
-        let identifier = u16::try_from(id_ext_exponent >> 5)
-            .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)?;
+        let id_ext_exponent = MnemonicWords::words_to_u32(indices.get(..2).ok_or(
+            MultiDeviceError::InvalidSentinelShareEncoding(crate::SentinelShareError::Invalid),
+        )?);
+        let identifier =
+            u16::try_from(id_ext_exponent >> 5).map_err(crate::SentinelShareError::Index)?;
         let extendable = (id_ext_exponent >> 4) & 1;
         let iteration_exponent = (id_ext_exponent & 0x0f) as u8;
         if identifier > 0x7fff || extendable != 1 {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
 
-        let parameters = MnemonicWords::words_to_u32(
-            indices
-                .get(2..METADATA_WORDS)
-                .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?,
-        );
+        let parameters = MnemonicWords::words_to_u32(indices.get(2..METADATA_WORDS).ok_or(
+            MultiDeviceError::InvalidSentinelShareEncoding(crate::SentinelShareError::Invalid),
+        )?);
         let group_index = ((parameters >> 16) & 0x0f) as u8;
         let group_threshold = ((parameters >> 12) & 0x0f) as u8 + 1;
         let group_count = ((parameters >> 8) & 0x0f) as u8 + 1;
         let member_index = ((parameters >> 4) & 0x0f) as u8;
         let member_threshold = (parameters & 0x0f) as u8 + 1;
         if group_index != 0 || group_threshold != 1 || group_count != 1 {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
 
-        let value_end = indices
-            .len()
-            .checked_sub(CHECKSUM_WORDS)
-            .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?;
-        let value_words = indices
-            .get(METADATA_WORDS..value_end)
-            .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?;
+        let value_end = indices.len().checked_sub(CHECKSUM_WORDS).ok_or(
+            MultiDeviceError::InvalidSentinelShareEncoding(crate::SentinelShareError::Invalid),
+        )?;
+        let value_words = indices.get(METADATA_WORDS..value_end).ok_or(
+            MultiDeviceError::InvalidSentinelShareEncoding(crate::SentinelShareError::Invalid),
+        )?;
         let value = MnemonicWords::words_to_bytes(value_words)?;
         if value.len() != SECRET_BYTES {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
         Ok(Self {
             identifier,
@@ -154,12 +160,16 @@ impl MnemonicWords {
         for bit in 0..bytes.len() * 8 {
             let byte = bytes
                 .get(bit / 8)
-                .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?;
+                .ok_or(MultiDeviceError::InvalidSentinelShareEncoding(
+                    crate::SentinelShareError::Invalid,
+                ))?;
             if byte & (1 << (7 - bit % 8)) != 0 {
                 let padded_bit = padding + bit;
-                let word = words
-                    .get_mut(padded_bit / 10)
-                    .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?;
+                let word = words.get_mut(padded_bit / 10).ok_or(
+                    MultiDeviceError::InvalidSentinelShareEncoding(
+                        crate::SentinelShareError::Invalid,
+                    ),
+                )?;
                 *word |= 1 << (9 - padded_bit % 10);
             }
         }
@@ -170,30 +180,44 @@ impl MnemonicWords {
         let padded_bits = words.len() * 10;
         let padding = padded_bits % 16;
         if padding > 8 || words.iter().any(|word| *word > 1023) {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
         for bit in 0..padding {
-            let word = words
-                .get(bit / 10)
-                .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?;
+            let word =
+                words
+                    .get(bit / 10)
+                    .ok_or(MultiDeviceError::InvalidSentinelShareEncoding(
+                        crate::SentinelShareError::Invalid,
+                    ))?;
             if word & (1 << (9 - bit % 10)) != 0 {
-                return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+                return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                    crate::SentinelShareError::Invalid,
+                ));
             }
         }
         let byte_count = (padded_bits - padding) / 8;
         if byte_count < 16 {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
         let mut bytes = Zeroizing::new(vec![0_u8; byte_count]);
         for bit in 0..byte_count * 8 {
             let source = padding + bit;
-            let word = words
-                .get(source / 10)
-                .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?;
+            let word =
+                words
+                    .get(source / 10)
+                    .ok_or(MultiDeviceError::InvalidSentinelShareEncoding(
+                        crate::SentinelShareError::Invalid,
+                    ))?;
             if word & (1 << (9 - source % 10)) != 0 {
-                let byte = bytes
-                    .get_mut(bit / 8)
-                    .ok_or(MultiDeviceError::InvalidSentinelShareEncoding)?;
+                let byte = bytes.get_mut(bit / 8).ok_or(
+                    MultiDeviceError::InvalidSentinelShareEncoding(
+                        crate::SentinelShareError::Invalid,
+                    ),
+                )?;
                 *byte |= 1 << (7 - bit % 8);
             }
         }

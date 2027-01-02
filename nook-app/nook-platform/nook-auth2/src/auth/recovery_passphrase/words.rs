@@ -117,17 +117,16 @@ impl RecoveryWordDraw {
         }
     }
 
-    fn random() -> Result<Self, RecoveryPassphraseError> {
+    fn random() -> Result<Self, getrandom::Error> {
         let mut bytes = Zeroizing::new([0_u8; 2]);
-        getrandom::fill(bytes.as_mut_slice())
-            .map_err(|error| RecoveryPassphraseError::Random(error.to_string()))?;
+        getrandom::fill(bytes.as_mut_slice())?;
         Ok(Self(u16::from_le_bytes(*bytes)))
     }
 }
 
 impl RecoveryWord {
     /// A word drawn uniformly from the list.
-    pub fn generate() -> Result<Self, RecoveryPassphraseError> {
+    pub fn generate() -> Result<Self, getrandom::Error> {
         loop {
             match RecoveryWordDraw::random()?.sample() {
                 RecoveryWordSample::Accepted(word) => return Ok(word),
@@ -202,31 +201,10 @@ impl From<RecoveryWordCount> for u32 {
     }
 }
 
-/// One word as it was typed, lowercased. It may be part of a passphrase, so
-/// it is wiped when dropped and never printed.
-#[derive(Clone, PartialEq, Eq)]
-pub struct TypedRecoveryWord(Zeroizing<String>);
-
-impl TypedRecoveryWord {
-    /// The typed word, for marking it in the form it was typed in.
-    #[must_use]
-    pub fn expose(&self) -> &str {
-        let Self(text) = self;
-        text
-    }
-}
-
-impl fmt::Debug for TypedRecoveryWord {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("TypedRecoveryWord([REDACTED])")
-    }
-}
-
-/// One typed word the list does not hold, with where it was typed.
+/// The position of an unknown word. The rejected text stays in the input.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnknownRecoveryWord {
     pub position: RecoveryWordPosition,
-    pub typed: TypedRecoveryWord,
 }
 
 /// What a person typed as a recovery passphrase: any case, words separated
@@ -271,7 +249,6 @@ impl TypedRecoveryWords {
                 Segmentation::Words(found) => words.extend_from_slice(&found),
                 Segmentation::Unknown => unknown.push(UnknownRecoveryWord {
                     position: RecoveryWordPosition::at(index),
-                    typed: TypedRecoveryWord(Zeroizing::new(chunk.clone())),
                 }),
             }
         }
@@ -369,7 +346,6 @@ impl RecoveryWordTyping<'_> {
         let word = RecoveryWord::of(word.trim()).ok_or_else(|| {
             RecoveryPassphraseError::UnknownWords(vec![UnknownRecoveryWord {
                 position: RecoveryWordPosition::at(0),
-                typed: TypedRecoveryWord(Zeroizing::new(word.to_owned())),
             }])
         })?;
         let kept = self.typed.get(..self.current_start()).unwrap_or_default();
@@ -567,19 +543,20 @@ mod tests {
 
     #[test]
     fn each_unknown_word_is_reported_at_its_typed_position() {
-        let Err(RecoveryPassphraseError::UnknownWords(unknown)) =
-            typed("abandon zoologyy logistic qqq").words()
-        else {
+        let Err(error) = typed("abandon zoologyy logistic qqq").words() else {
             panic!("unknown words must be reported");
+        };
+        let diagnostic = format!("{error:?} {error}");
+        assert!(!diagnostic.contains("zoologyy"));
+        assert!(!diagnostic.contains("qqq"));
+        let RecoveryPassphraseError::UnknownWords(unknown) = error else {
+            panic!("expected the unknown word positions");
         };
         let reported = unknown
             .iter()
-            .map(|word| (u32::from(word.position), word.typed.expose().to_owned()))
+            .map(|word| u32::from(word.position))
             .collect::<Vec<_>>();
-        assert_eq!(
-            reported,
-            vec![(1, "zoologyy".to_owned()), (3, "qqq".to_owned())]
-        );
+        assert_eq!(reported, [1, 3]);
         assert!(matches!(
             typed(" - \t").words(),
             Err(RecoveryPassphraseError::Empty)

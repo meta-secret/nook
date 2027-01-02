@@ -1,5 +1,5 @@
 //! Admit tagged protected key stores at the browser storage boundary.
-use super::{VaultGenerationMigrationError, VaultGenerationValueV1};
+use super::{VaultGenerationMigrationError, VaultGenerationRecordError, VaultGenerationValueV1};
 use nook_app_common::VersionFamily;
 use nook_auth2::{LocalKeyStore, LocalKeyStoreVersions};
 use serde::Deserialize;
@@ -7,10 +7,12 @@ use serde::Deserialize;
 impl VaultGenerationValueV1 {
     /// Validate a protected key store without decrypting or rewriting its contents.
     pub fn read_key_store(&self) -> Result<LocalKeyStore, VaultGenerationMigrationError> {
-        let invalid = VaultGenerationMigrationError::InvalidRecord;
-        let Layout { family, .. } = serde_json::from_str(self.text()?).map_err(|_| invalid)?;
+        let Layout { family, .. } =
+            serde_json::from_str(self.text()?).map_err(VaultGenerationRecordError::from)?;
         let current = family.curr();
-        current.validate().map_err(|_| invalid)?;
+        current
+            .validate()
+            .map_err(VaultGenerationRecordError::from)?;
         Ok(current)
     }
 }
@@ -80,7 +82,7 @@ mod tests {
 
     impl ProtectedFixture {
         pub(in super::super) fn new() -> anyhow::Result<Self> {
-            let app_key = crate::AppKey::generate()?;
+            let app_key = crate::AppKey::generate();
             let keyring = crate::KeyringDirectory::empty()
                 .create_keyring(crate::KeyringCreation {
                     label: "Protected",

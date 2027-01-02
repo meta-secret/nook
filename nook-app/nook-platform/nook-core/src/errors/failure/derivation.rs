@@ -20,7 +20,28 @@ mod tests {
         VaultFormatErrorKind, VaultSyncError,
     };
 
+    use crate::{SecretPayloadErrorKind, SeedPhraseError, VaultYamlError};
+    use age::DecryptError;
     use nook_event_log::EventQuarantineReason;
+    use strum::ParseError;
+
+    #[test]
+    fn mnemonic_rejections_keep_the_original_failure_category() {
+        assert_eq!(
+            NookFailure::from(&SecretPayloadError::InvalidSeedPhrase(
+                SeedPhraseError::Empty
+            )),
+            NookFailure::Validation(ValidationKind::Bip39Empty)
+        );
+        assert_eq!(
+            NookFailure::from(&SecretPayloadError::InvalidSeedPhrase(
+                SeedPhraseError::Yaml(VaultYamlError::Malformed)
+            )),
+            NookFailure::Vault(VaultFailure::SecretPayload(
+                SecretPayloadErrorKind::InvalidSeedPhrase
+            ))
+        );
+    }
 
     #[test]
     fn a_wrapped_error_derives_its_innermost_reason() -> anyhow::Result<()> {
@@ -28,9 +49,9 @@ mod tests {
         for (error, failure) in [
             (
                 VaultError::Database(DatabaseError::SecretPayload(
-                    SecretPayloadError::Validation(ValidationError::UnknownVaultApplication {
-                        application: "private-app-name".to_owned(),
-                    }),
+                    SecretPayloadError::Validation(ValidationError::UnknownVaultApplication(
+                        ParseError::VariantNotFound,
+                    )),
                 )),
                 NookFailure::Validation(ValidationKind::UnknownVaultApplication),
             ),
@@ -44,7 +65,7 @@ mod tests {
             ),
             (
                 VaultError::VaultEpoch(VaultEpochError::VaultCrypto(VaultCryptoError::Age(
-                    AgeCryptoError::Decrypt("no matching keys".to_owned()),
+                    AgeCryptoError::Decrypt(DecryptError::NoMatchingKeys),
                 ))),
                 NookFailure::Crypto(CryptoFailure::Age(AgeCryptoErrorKind::Decrypt)),
             ),
@@ -72,12 +93,36 @@ mod tests {
     }
 
     #[test]
-    fn membership_refusals_a_person_acts_on_become_refusals() -> anyhow::Result<()> {
+    fn provider_time_failures_keep_the_parser_and_the_validation_kind() -> anyhow::Result<()> {
+        use crate::ProviderValidationError;
+        use std::error::Error;
+        use time::OffsetDateTime;
+        use time::error::Parse;
+        use time::format_description::well_known::Rfc3339;
+
+        let Err(parser) = OffsetDateTime::parse("private timestamp", &Rfc3339) else {
+            anyhow::bail!("invalid provider timestamp was accepted");
+        };
+        let error = VaultError::from(ProviderValidationError::Timestamp(parser));
+        assert_eq!(
+            NookFailure::from(&error),
+            NookFailure::Validation(ValidationKind::IsoTimestampInvalid)
+        );
+        assert!(
+            error
+                .source()
+                .and_then(Error::source)
+                .is_some_and(<dyn Error>::is::<Parse>)
+        );
+        assert!(!format!("{error} {error:?}").contains("private timestamp"));
+        Ok(())
+    }
+
+    #[test]
+    fn membership_refusals_a_person_acts_on_become_refusals() {
         for (error, failure) in [
             (
-                MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-                    keyring_id: crate::KeyringId::generate()?,
-                },
+                MultiDeviceError::AppKeyBelongsToAnotherKeyring,
                 NookFailure::Refusal(Refusal::Invite(InviteRefusal::KeyInUse)),
             ),
             (
@@ -91,6 +136,5 @@ mod tests {
         ] {
             assert_eq!(NookFailure::from(&VaultError::MultiDevice(error)), failure);
         }
-        Ok(())
     }
 }

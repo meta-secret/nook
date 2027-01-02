@@ -11,7 +11,7 @@ use crate::auth::enrollment::{
     DecryptedEnrollmentPayload, EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
     EnrollmentKdf, EnrollmentProviderPayload,
 };
-use crate::errors::{EnrollmentError, EnrollmentResult};
+use crate::errors::{EnrollmentError, EnrollmentField, EnrollmentResult};
 use aes_gcm::aead::{Aead, array::Array};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
@@ -74,7 +74,7 @@ impl CheckedEnrollmentEnvelope {
         let checked = Self::parse(code)?;
         match checked.envelope.iterations {
             EnrollmentKeyDerivationIterations::CURRENT => Ok(checked),
-            _ => Err(EnrollmentError::UnsupportedEncryptionParameters),
+            _ => Err(crate::EnrollmentParameterError::WorkFactor.into()),
         }
     }
 
@@ -82,12 +82,14 @@ impl CheckedEnrollmentEnvelope {
     pub fn parse(code: &str) -> EnrollmentResult<Self> {
         let cleaned = code.trim();
         if cleaned.is_empty() {
-            return Err(EnrollmentError::InvalidCode);
+            return Err(crate::EnrollmentCodeError::Empty.into());
         }
-        let bytes =
-            Engine::decode(&URL_SAFE_NO_PAD, cleaned).map_err(|_| EnrollmentError::InvalidCode)?;
-        let envelope: EnrollmentCodeEnvelope =
-            serde_json::from_slice(&bytes).map_err(|_| EnrollmentError::InvalidCode)?;
+        let bytes = Engine::decode(&URL_SAFE_NO_PAD, cleaned)
+            .map_err(crate::Base64Failure::from)
+            .map_err(crate::EnrollmentCodeError::Encoding)?;
+        let envelope: EnrollmentCodeEnvelope = serde_json::from_slice(&bytes)
+            .map_err(crate::JsonInputError::from)
+            .map_err(crate::EnrollmentCodeError::Json)?;
         Self::validate(&envelope)?;
         Ok(Self { envelope })
     }
@@ -107,34 +109,38 @@ impl CheckedEnrollmentEnvelope {
         }
 
         let salt = Engine::decode(&URL_SAFE_NO_PAD, envelope.salt.as_str())
-            .map_err(|_| EnrollmentError::InvalidCode)?;
+            .map_err(crate::Base64Failure::from)
+            .map_err(crate::EnrollmentCodeError::Encoding)?;
         let iv: [u8; IV_LEN] = Engine::decode(&URL_SAFE_NO_PAD, envelope.iv.as_str())
-            .map_err(|_| EnrollmentError::InvalidCode)?
+            .map_err(crate::Base64Failure::from)
+            .map_err(crate::EnrollmentCodeError::Encoding)?
             .try_into()
-            .map_err(|_| EnrollmentError::InvalidCode)?;
+            .map_err(|_iv_bytes| crate::EnrollmentCodeError::IvLength)?;
         let ciphertext = Engine::decode(&URL_SAFE_NO_PAD, envelope.ct.as_str())
-            .map_err(|_| EnrollmentError::InvalidCode)?;
+            .map_err(crate::Base64Failure::from)
+            .map_err(crate::EnrollmentCodeError::Encoding)?;
         let cipher = envelope.iterations.cipher(EnrollmentKeyDerivation {
             password,
             salt: &salt,
-        })?;
+        });
         // The payload holds vault DEKs and the invite seed: wipe it once parsed.
         let plaintext = zeroize::Zeroizing::new(
             cipher
                 .decrypt(&Array(iv), ciphertext.as_slice())
-                .map_err(|_| EnrollmentError::WrongPassword)?,
+                .map_err(crate::EnrollmentDecryptionError::Decrypt)?,
         );
-        let provider_payload: EnrollmentProviderPayload =
-            serde_json::from_slice(&plaintext).map_err(|_| EnrollmentError::WrongPassword)?;
+        let provider_payload: EnrollmentProviderPayload = serde_json::from_slice(&plaintext)
+            .map_err(crate::JsonInputError::from)
+            .map_err(crate::EnrollmentDecryptionError::Decode)?;
         let EnrollmentProviderPayload {
             providers,
             keyring,
             invite,
         } = provider_payload;
         providers.validate()?;
-        if keyring.check().is_err() {
-            return Err(EnrollmentError::WrongPassword);
-        }
+        keyring
+            .check()
+            .map_err(crate::EnrollmentDecryptionError::Keyring)?;
         invite.check()?;
 
         Ok(DecryptedEnrollmentPayload {
@@ -149,8 +155,11 @@ impl CheckedEnrollmentEnvelope {
     fn validate(envelope: &EnrollmentCodeEnvelope) -> EnrollmentResult<()> {
         match (envelope.kdf, envelope.cipher) {
             (EnrollmentKdf::Pbkdf2Sha256, EnrollmentCipher::AesGcm256) => {}
-            (EnrollmentKdf::Unsupported, _) | (_, EnrollmentCipher::Unsupported) => {
-                return Err(EnrollmentError::UnsupportedEncryptionParameters);
+            (EnrollmentKdf::Unsupported(error), _) => {
+                return Err(crate::EnrollmentParameterError::Kdf(error).into());
+            }
+            (_, EnrollmentCipher::Unsupported(error)) => {
+                return Err(crate::EnrollmentParameterError::Cipher(error).into());
             }
         }
         if envelope.iterations == EnrollmentKeyDerivationIterations::from(0) {
@@ -164,10 +173,10 @@ impl CheckedEnrollmentEnvelope {
             return Err(EnrollmentError::InvalidEntryLabel);
         }
         for (field, value) in [
-            ("salt", envelope.salt.as_str()),
-            ("iv", envelope.iv.as_str()),
-            ("ct", envelope.ct.as_str()),
-            ("issued_at", envelope.issued_at.as_str()),
+            (EnrollmentField::Salt, &envelope.salt),
+            (EnrollmentField::InitializationVector, &envelope.iv),
+            (EnrollmentField::Ciphertext, &envelope.ct),
+            (EnrollmentField::IssuedAt, &envelope.issued_at),
         ] {
             if value.is_empty() {
                 return Err(EnrollmentError::MissingField { field });
@@ -183,9 +192,9 @@ mod tests {
         CheckedEnrollmentEnvelope, EnrollmentCipher, EnrollmentCodeEnvelope, EnrollmentEntryLabel,
         EnrollmentKdf,
     };
-    use crate::errors::EnrollmentError;
-    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-    use std::mem;
+    use crate::errors::{EnrollmentError, EnrollmentErrorKind, EnrollmentField};
+    use base64::{DecodeError, Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use std::error::Error;
 
     struct EnrollmentDecryptionRejection<'a> {
         password: &'a str,
@@ -216,14 +225,44 @@ mod tests {
             match CheckedEnrollmentEnvelope::parse(&encoded)
                 .and_then(|checked| checked.decrypt(password))
             {
-                Err(actual) => {
-                    assert_eq!(mem::discriminant(&actual), mem::discriminant(expected));
-                    assert_eq!(actual.to_string(), expected.to_string());
-                }
+                Err(actual) => actual.assert_rejection(expected),
                 Ok(_) => anyhow::bail!("expected enrollment rejection"),
             }
             Ok(())
         }
+    }
+
+    #[test]
+    fn invalid_padding_preserves_the_decoder_error_without_exposing_rejected_bytes()
+    -> anyhow::Result<()> {
+        let Err(error) = CheckedEnrollmentEnvelope::parse("AA==") else {
+            anyhow::bail!("accepted a padded enrollment code");
+        };
+        assert_eq!(
+            EnrollmentErrorKind::from(&error),
+            EnrollmentErrorKind::InvalidCode
+        );
+        assert_eq!(
+            error
+                .source()
+                .and_then(Error::source)
+                .and_then(Error::source)
+                .and_then(|cause| cause.downcast_ref::<DecodeError>()),
+            Some(&DecodeError::InvalidPadding)
+        );
+        let Err(rejected) = CheckedEnrollmentEnvelope::parse("!AAA") else {
+            anyhow::bail!("accepted a non-alphabet byte");
+        };
+        let reason = rejected
+            .source()
+            .and_then(Error::source)
+            .ok_or_else(|| anyhow::anyhow!("missing enrollment encoding failure"))?;
+        assert_eq!(
+            reason.downcast_ref::<crate::Base64Failure>(),
+            Some(&crate::Base64Failure::InvalidByte)
+        );
+        assert!(reason.source().is_none());
+        Ok(())
     }
 
     #[test]
@@ -233,7 +272,7 @@ mod tests {
             wire.iterations = rounds.into();
             assert!(matches!(
                 CheckedEnrollmentEnvelope::parse_current(&wire.encode()?),
-                Err(EnrollmentError::UnsupportedEncryptionParameters)
+                Err(EnrollmentError::UnsupportedEncryptionParameters(_))
             ));
         }
         Ok(())
@@ -257,7 +296,7 @@ mod tests {
             let code = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&invalid)?);
             assert!(matches!(
                 CheckedEnrollmentEnvelope::parse(&code),
-                Err(EnrollmentError::UnsupportedEncryptionParameters)
+                Err(EnrollmentError::UnsupportedEncryptionParameters(_))
             ));
             let unchecked: EnrollmentCodeEnvelope = serde_json::from_value(invalid)?;
             assert!(serde_json::to_string(&unchecked).is_err());
@@ -279,22 +318,40 @@ mod tests {
         wire.entry_label = EnrollmentEntryLabel::Unlabeled;
         wire.expect_decryption_error(&EnrollmentDecryptionRejection {
             password: " ",
-            expected: &EnrollmentError::MissingField { field: "salt" },
+            expected: &EnrollmentError::MissingField {
+                field: EnrollmentField::Salt,
+            },
         })?;
         wire.salt = "AA".to_owned();
-        wire.expect_decryption_error(&EnrollmentDecryptionRejection {
-            password: " ",
-            expected: &EnrollmentError::MissingField { field: "iv" },
-        })?;
+        let Err(error) = CheckedEnrollmentEnvelope::parse(&wire.encode()?)
+            .and_then(|checked| checked.decrypt(" "))
+        else {
+            anyhow::bail!("accepted enrollment without an initialization vector");
+        };
+        assert!(matches!(
+            error,
+            EnrollmentError::MissingField {
+                field: EnrollmentField::InitializationVector,
+            }
+        ));
+        assert_eq!(error.to_string(), "Enrollment code is missing iv.");
+        assert_eq!(
+            serde_json::to_value(EnrollmentErrorKind::from(&error))?,
+            "missingField"
+        );
         wire.iv = "AA".to_owned();
         wire.expect_decryption_error(&EnrollmentDecryptionRejection {
             password: " ",
-            expected: &EnrollmentError::MissingField { field: "ct" },
+            expected: &EnrollmentError::MissingField {
+                field: EnrollmentField::Ciphertext,
+            },
         })?;
         wire.ct = "AA".to_owned();
         wire.expect_decryption_error(&EnrollmentDecryptionRejection {
             password: " ",
-            expected: &EnrollmentError::MissingField { field: "issued_at" },
+            expected: &EnrollmentError::MissingField {
+                field: EnrollmentField::IssuedAt,
+            },
         })?;
         wire.issued_at = "present".to_owned();
         wire.expect_decryption_error(&EnrollmentDecryptionRejection {
@@ -314,18 +371,22 @@ mod tests {
         })?;
         wire.expect_decryption_error(&EnrollmentDecryptionRejection {
             password: "pw",
-            expected: &EnrollmentError::InvalidCode,
+            expected: &EnrollmentError::InvalidCode(crate::EnrollmentCodeError::Encoding(
+                crate::Base64Failure::InvalidByte,
+            )),
         })?;
         wire.salt = "AA".to_owned();
         wire.expect_decryption_error(&EnrollmentDecryptionRejection {
             password: "pw",
-            expected: &EnrollmentError::InvalidCode,
+            expected: &EnrollmentError::InvalidCode(crate::EnrollmentCodeError::IvLength),
         })?;
         wire.iv = Engine::encode(&URL_SAFE_NO_PAD, [0; 12].as_slice());
         wire.ct = "!".to_owned();
         wire.expect_decryption_error(&EnrollmentDecryptionRejection {
             password: "pw",
-            expected: &EnrollmentError::InvalidCode,
+            expected: &EnrollmentError::InvalidCode(crate::EnrollmentCodeError::Encoding(
+                crate::Base64Failure::InvalidByte,
+            )),
         })?;
         Ok(())
     }

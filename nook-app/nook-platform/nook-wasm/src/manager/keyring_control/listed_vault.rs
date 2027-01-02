@@ -1,5 +1,6 @@
 //! Open a single vault from the exact cloud location the person selected.
 
+use crate::manager::ManagerError;
 use crate::manager::NookVaultManager;
 use crate::manager::verified_access::AccessProjection;
 use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
@@ -276,19 +277,29 @@ impl NookVaultManager {
         {
             Ok(page) => page,
             Err(error) => {
-                if NookDatabase::get_active_vault_id().await?
-                    == ActiveVaultScope::StoreId(store_id.to_string())
-                {
+                let restored = async {
+                    if NookDatabase::get_active_vault_id().await?
+                        != ActiveVaultScope::StoreId(store_id.to_string())
+                    {
+                        return Ok(());
+                    }
                     match previous {
                         ActiveVaultScope::StoreId(previous_id) => {
-                            NookDatabase::set_active_vault_id(&previous_id).await?;
+                            NookDatabase::set_active_vault_id(&previous_id).await
                         }
-                        ActiveVaultScope::Unselected => {
-                            NookDatabase::clear_active_vault_id().await?;
-                        }
+                        ActiveVaultScope::Unselected => NookDatabase::clear_active_vault_id().await,
                     }
                 }
-                return Err(error.into());
+                .await;
+                return Err(match restored {
+                    Ok(()) => error,
+                    Err(restore) => ManagerError::ListedVaultRestore {
+                        restore: Box::new(restore),
+                        opening: Box::new(error),
+                    }
+                    .into(),
+                }
+                .into());
             }
         };
         self.reset_vault_session();
@@ -364,7 +375,7 @@ impl NookVaultManager {
         self.activate_event_log_mode().await?;
         self.persist_projected_key_epoch(&projection).await?;
         if let ListedVaultEnrollment::Enroll(app) = enrollment {
-            let records = self.vault.meta.to_stored_records();
+            let records = self.stored_records_snapshot()?;
             self.persist_self_enrolled_membership(&records, app).await?;
         }
         self.persist_opened_access(AccessProjection::Connect(device.app_key))

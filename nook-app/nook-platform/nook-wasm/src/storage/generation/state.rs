@@ -4,6 +4,7 @@ use super::{
     CONTROL, GenerationStateV2, JsString, NookError, STATE, SimpleGeneration, Transaction,
     retirement::GenerationRetirement,
 };
+use crate::storage::StorageError;
 use nook_app_common::{Current, ObjectId, ObjectVersion, VersionFamily, VersionedObject};
 use nook_core::Sha256Hex;
 
@@ -46,13 +47,13 @@ impl TryFrom<&str> for GenerationStateV2 {
         };
         let marker = name
             .parse::<Marker>()
-            .map_err(|_| SimpleGeneration::failure())?;
+            .map_err(StorageError::GenerationMarker)?;
         let state = match (marker, seal) {
             (Marker::Staged, None) => Self::Staged,
             (Marker::Active, None) => Self::Active,
             (Marker::Retired, None) => Self::Retired,
             (Marker::Retained, Some(digest)) => {
-                Self::Retained(Sha256Hex::parse(digest).map_err(|_| SimpleGeneration::failure())?)
+                Self::Retained(Sha256Hex::parse(digest).map_err(StorageError::GenerationSeal)?)
             }
             (Marker::Staged | Marker::Active | Marker::Retired, Some(_))
             | (Marker::Retained, None) => return Err(SimpleGeneration::failure()),

@@ -76,8 +76,11 @@ pub enum HistoryError {
     ReadSnapshot { path: PathBuf, source: io::Error },
     #[error("cannot stage snapshot {}: {source}", .path.display())]
     Stage { path: PathBuf, source: io::Error },
-    #[error("cannot publish snapshot {}: {source}", .path.display())]
-    Publish { path: PathBuf, source: io::Error },
+    #[error("cannot publish snapshot {}: {}", .path.display(), .source.error)]
+    Publish {
+        path: PathBuf,
+        source: tempfile::PersistError,
+    },
     #[error("cannot encode the registry: {0}")]
     Json(#[from] serde_json::Error),
     #[error("{path}: {source}")]

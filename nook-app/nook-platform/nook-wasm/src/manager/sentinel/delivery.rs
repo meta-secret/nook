@@ -35,8 +35,8 @@ impl NookSentinelStoredDeliveriesRequest {
             NookDatabase::list_sentinel_genesis_share_deliveries(self.identity.app_id().as_str())
                 .await?
         {
-            let stored: StoredSentinelGenesisDelivery = serde_json::from_str(&entry.delivery_json)
-                .map_err(|error| NookError::Serialization(error.to_string()))?;
+            let stored: StoredSentinelGenesisDelivery =
+                serde_json::from_str(&entry.delivery_json).map_err(NookError::from)?;
             // Revalidate the persisted bundle before advertising it to UI.
             let _ = stored
                 .delivery
@@ -68,10 +68,10 @@ impl NookVaultManager {
     ) -> Result<String, crate::NookRejection> {
         let provider_snapshot = provider_snapshot.decode()?;
 
-        let request: nook_core::SentinelGenesisRequest = serde_json::from_str(request_json)
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
-        let delivery: nook_core::SentinelGenesisShareDelivery = serde_json::from_str(delivery_json)
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let request: nook_core::SentinelGenesisRequest =
+            serde_json::from_str(request_json).map_err(NookError::from)?;
+        let delivery: nook_core::SentinelGenesisShareDelivery =
+            serde_json::from_str(delivery_json).map_err(NookError::from)?;
         let package = SentinelOnboardingIssuance {
             request,
             delivery,
@@ -99,7 +99,7 @@ impl NookVaultManager {
             request: package.request.clone(),
             delivery: package.delivery.clone(),
         })
-        .map_err(|error| NookError::Serialization(error.to_string()))?;
+        .map_err(NookError::JsonEncoding)?;
         NookDatabase::save_sentinel_genesis_share_delivery(
             SentinelDbSaveSentinelGenesisShareDelivery {
                 store_id: package.delivery.store_id.as_str(),
@@ -150,8 +150,8 @@ impl NookVaultManager {
                 NookError::invariant("No Sentinel share delivery exists for this vault and device.")
             }),
         }?;
-        let stored: StoredSentinelGenesisDelivery = serde_json::from_str(&stored_json)
-            .map_err(|error| NookError::Serialization(error.to_string()))?;
+        let stored: StoredSentinelGenesisDelivery =
+            serde_json::from_str(&stored_json).map_err(NookError::from)?;
         let record = stored
             .delivery
             .check(&nook_core::SentinelGenesisDeliveryRecipient {
@@ -160,8 +160,7 @@ impl NookVaultManager {
             })
             .and_then(nook_core::StoredSecretRecord::try_from)?;
         self.install_accepted_sentinel_delivery(&stored.delivery, &record)?;
-        Ok(serde_json::to_string(&record)
-            .map_err(|error| NookError::Serialization(error.to_string()))?)
+        Ok(serde_json::to_string(&record).map_err(NookError::JsonEncoding)?)
     }
 }
 
@@ -207,8 +206,8 @@ mod tests {
         SentinelGenesisRequest,
         nook_core::SentinelGenesisOutput,
     )> {
-        let owner = AppKey::generate()?;
-        let member = AppKey::generate()?;
+        let owner = AppKey::generate();
+        let member = AppKey::generate();
         let owner_signing = SigningIdentity::generate()?.0;
         let member_signing = SigningIdentity::generate()?.0;
         let session = StartSentinelGenesisArgs {
@@ -333,8 +332,8 @@ mod browser_tests {
     fn onboarding_wrapper_runs_core_validation_after_json_parsing() -> anyhow::Result<()> {
         let (request, delivery, _) = tests::delivery_fixture()?;
         let manager = NookVaultManager::new();
-        let request_json = serde_json::to_string(&request).map_err(NookError::from)?;
-        let delivery_json = serde_json::to_string(&delivery).map_err(NookError::from)?;
+        let request_json = serde_json::to_string(&request)?;
+        let delivery_json = serde_json::to_string(&delivery)?;
 
         assert!(
             manager

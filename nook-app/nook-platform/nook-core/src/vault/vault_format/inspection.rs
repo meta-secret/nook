@@ -78,7 +78,7 @@ pub(in crate::vault) enum ProjectionRead {
 
 impl RecognizedYaml<'_> {
     fn decode(self, purpose: ProjectionRead) -> VaultFormatResult<StoredVaultYamlVersions> {
-        let error: fn(serde_yaml::Error) -> VaultFormatError = match purpose {
+        let error: fn(crate::VaultYamlError) -> VaultFormatError = match purpose {
             ProjectionRead::StoreId => VaultFormatError::YamlParseStoreId,
             ProjectionRead::Version => VaultFormatError::YamlParseVersion,
             ProjectionRead::Name => VaultFormatError::YamlParseName,

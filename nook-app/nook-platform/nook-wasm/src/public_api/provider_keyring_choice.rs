@@ -52,6 +52,7 @@ pub struct NookProviderKeyringChoices {
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
     use super::*;
+    use crate::test_fixtures::WasmFixture;
     use nook_core::{
         CreationOrigin, FilingKeyring, KeyringId, KeyringWords, ProviderKeyringDetails,
         ProviderKeyringDevices, ProviderKeyringJoin, ProviderKeyringLog, ProviderKeyringVault,
@@ -79,9 +80,7 @@ mod browser_tests {
                 session,
             }
             .encode()?;
-            let choices = provider_keyring_choices(&request)
-                .map_err(|error| anyhow::anyhow!("{error:?}"))?
-                .decode()?;
+            let choices = WasmFixture::js(provider_keyring_choices(&request))?.decode()?;
             assert!(choices.keyrings.is_empty());
         }
         Ok(())
@@ -132,9 +131,7 @@ mod browser_tests {
             session: KeyringSession::NoKeyring,
         }
         .encode()?;
-        let choices = provider_keyring_choices(&request)
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?
-            .decode()?;
+        let choices = WasmFixture::js(provider_keyring_choices(&request))?.decode()?;
         let [choice] = choices.keyrings.as_slice() else {
             anyhow::bail!("one named keyring is listed");
         };

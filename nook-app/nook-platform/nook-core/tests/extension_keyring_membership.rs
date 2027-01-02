@@ -32,7 +32,7 @@ struct Member {
 impl Member {
     fn new() -> anyhow::Result<Self> {
         Ok(Self {
-            app: AppKey::generate()?,
+            app: AppKey::generate(),
             signer: SigningIdentity::generate()?.0,
         })
     }
@@ -514,7 +514,7 @@ fn a_second_keyring_joins_with_a_second_app_key() -> anyhow::Result<()> {
     assert!(matches!(
         refused.map_err(anyhow::Error::downcast::<VaultError>),
         Err(Ok(VaultError::MultiDevice(
-            MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. }
+            MultiDeviceError::AppKeyBelongsToAnotherKeyring
         )))
     ));
 

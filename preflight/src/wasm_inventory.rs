@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
-use super::rust_wasm_attributes;
-use syn::{Attribute, ImplItem, Item};
+use super::rust_wasm_attributes::{RustWasmAttributes, WasmAttributeRule};
+use syn::{ImplItem, Item};
 
 #[derive(Default)]
 pub(super) struct WasmTypeInventory {
@@ -10,27 +10,8 @@ pub(super) struct WasmTypeInventory {
     pub(super) free_returns: HashMap<String, String>,
 }
 
-impl WasmTypeInventory {
-    fn has_wasm_bindgen(attributes: &[Attribute], aliases: &HashSet<String>) -> bool {
-        attributes.iter().any(|attribute| {
-            rust_wasm_attributes::RustWasmAttributes { attribute, aliases }
-                .attribute_has_wasm_bindgen_with_aliases()
-        })
-    }
-}
-
-impl WasmTypeInventory {
-    fn is_wasm_accessor(attributes: &[Attribute], aliases: &HashSet<String>) -> bool {
-        attributes.iter().any(|attribute| {
-            rust_wasm_attributes::RustWasmAttributes::attribute_is_wasm_accessor_with_aliases(
-                attribute, aliases,
-            )
-        })
-    }
-}
-
 impl WasmInventory {
-    pub(super) fn collect(mut self, request: WasmInventoryCollection<'_>) -> Self {
+    pub(super) fn collect(mut self, request: WasmInventoryCollection<'_>) -> syn::Result<Self> {
         let WasmInventoryCollection {
             items,
             enclosing_wasm_impl,
@@ -38,79 +19,127 @@ impl WasmInventory {
         } = request;
 
         let mut aliases = inherited_aliases.clone();
-        aliases.extend(
-            rust_wasm_attributes::RustWasmAttributes::collect_wasm_bindgen_attribute_aliases(items),
-        );
+        aliases.extend(RustWasmAttributes::collect_wasm_bindgen_attribute_aliases(
+            items,
+        ));
+        let binding = RustWasmAttributes {
+            aliases: &aliases,
+            rule: WasmAttributeRule::Binding,
+        };
+        let accessor = RustWasmAttributes {
+            aliases: &aliases,
+            rule: WasmAttributeRule::Accessor,
+        };
         for item in items {
             match item {
-                Item::Fn(function) => {
+                Item::Fn(function)
                     if matches!(function.vis, syn::Visibility::Public(_))
-                        && WasmTypeInventory::has_wasm_bindgen(&function.attrs, &aliases)
-                        && !WasmTypeInventory::is_wasm_accessor(&function.attrs, &aliases)
-                    {
-                        let name = function.sig.ident.to_string();
-                        self.callable_names.insert(name.clone());
-                        if let WasmReturnType::Named(returned) =
-                            WasmReturnType::from(&function.sig.output)
-                        {
-                            self.types.free_returns.insert(name, returned);
-                        }
-                    }
-                }
-                Item::Struct(item)
-                    if WasmTypeInventory::has_wasm_bindgen(&item.attrs, &aliases) =>
+                        && binding.matches(&function.attrs)?
+                        && !accessor.matches(&function.attrs)? =>
                 {
+                    self.record_function(&function.sig);
+                }
+                Item::Struct(item) if binding.matches(&item.attrs)? => {
                     self.type_names.insert(item.ident.to_string());
                 }
-                Item::Enum(item) if WasmTypeInventory::has_wasm_bindgen(&item.attrs, &aliases) => {
+                Item::Enum(item) if binding.matches(&item.attrs)? => {
                     self.type_names.insert(item.ident.to_string());
                 }
                 Item::Impl(implementation) => {
-                    let wasm_impl = if matches!(enclosing_wasm_impl, WasmImplContext::Inside)
-                        || WasmTypeInventory::has_wasm_bindgen(&implementation.attrs, &aliases)
-                    {
-                        WasmImplContext::Inside
-                    } else {
-                        WasmImplContext::Outside
-                    };
-                    let owner = ImplementationType::from(implementation.self_ty.as_ref());
-                    for item in &implementation.items {
-                        if let ImplItem::Fn(function) = item
-                            && matches!(function.vis, syn::Visibility::Public(_))
-                            && (matches!(wasm_impl, WasmImplContext::Inside)
-                                || WasmTypeInventory::has_wasm_bindgen(&function.attrs, &aliases))
-                            && !WasmTypeInventory::is_wasm_accessor(&function.attrs, &aliases)
-                        {
-                            let name = function.sig.ident.to_string();
-                            self.callable_names.insert(name.clone());
-                            if let ImplementationType::Named(owner) = &owner {
-                                self.types
-                                    .methods
-                                    .entry(owner.clone())
-                                    .or_default()
-                                    .insert(name.clone());
-                                if let WasmReturnType::Named(returned) =
-                                    WasmReturnType::from(&function.sig.output)
-                                {
-                                    self.types.returns.insert((owner.clone(), name), returned);
-                                }
-                            }
-                        }
+                    WasmMethodScan {
+                        binding: &binding,
+                        accessor: &accessor,
+                        enclosing_wasm_impl,
+                        inventory: &mut self,
                     }
+                    .collect(implementation)?;
                 }
-                Item::Mod(module) => {
-                    if let Some((_, nested)) = &module.content {
-                        self = self.collect(WasmInventoryCollection {
-                            items: nested,
-                            enclosing_wasm_impl,
-                            inherited_aliases: &aliases,
-                        });
-                    }
+                Item::Mod(syn::ItemMod {
+                    content: Some((_, nested)),
+                    ..
+                }) => {
+                    self = self.collect(WasmInventoryCollection {
+                        items: nested,
+                        enclosing_wasm_impl,
+                        inherited_aliases: &aliases,
+                    })?;
                 }
                 _ => {}
             }
         }
-        self
+        Ok(self)
+    }
+
+    fn record_function(&mut self, signature: &syn::Signature) {
+        let name = signature.ident.to_string();
+        self.callable_names.insert(name.clone());
+        if let WasmReturnType::Named(returned) = WasmReturnType::from(&signature.output) {
+            self.types.free_returns.insert(name, returned);
+        }
+    }
+}
+
+struct WasmMethodScan<'a> {
+    binding: &'a RustWasmAttributes<'a>,
+    accessor: &'a RustWasmAttributes<'a>,
+    enclosing_wasm_impl: WasmImplContext,
+    inventory: &'a mut WasmInventory,
+}
+
+impl WasmMethodScan<'_> {
+    fn collect(self, implementation: &syn::ItemImpl) -> syn::Result<()> {
+        let wasm_impl = if matches!(self.enclosing_wasm_impl, WasmImplContext::Inside)
+            || self.binding.matches(&implementation.attrs)?
+        {
+            WasmImplContext::Inside
+        } else {
+            WasmImplContext::Outside
+        };
+        let owner = ImplementationType::from(implementation.self_ty.as_ref());
+        for member in &implementation.items {
+            let ImplItem::Fn(function) = member else {
+                continue;
+            };
+            if matches!(function.vis, syn::Visibility::Public(_))
+                && (matches!(wasm_impl, WasmImplContext::Inside)
+                    || self.binding.matches(&function.attrs)?)
+                && !self.accessor.matches(&function.attrs)?
+            {
+                WasmMethod {
+                    owner: &owner,
+                    signature: &function.sig,
+                }
+                .record(self.inventory);
+            }
+        }
+        Ok(())
+    }
+}
+
+struct WasmMethod<'a> {
+    owner: &'a ImplementationType,
+    signature: &'a syn::Signature,
+}
+
+impl WasmMethod<'_> {
+    fn record(self, inventory: &mut WasmInventory) {
+        let name = self.signature.ident.to_string();
+        inventory.callable_names.insert(name.clone());
+        let ImplementationType::Named(owner) = self.owner else {
+            return;
+        };
+        inventory
+            .types
+            .methods
+            .entry(owner.clone())
+            .or_default()
+            .insert(name.clone());
+        if let WasmReturnType::Named(returned) = WasmReturnType::from(&self.signature.output) {
+            inventory
+                .types
+                .returns
+                .insert((owner.clone(), name), returned);
+        }
     }
 }
 
@@ -219,7 +248,7 @@ impl api::Vault {
             items: &syntax.items,
             enclosing_wasm_impl: WasmImplContext::Outside,
             inherited_aliases: &HashSet::new(),
-        });
+        })?;
         assert_eq!(
             inventory
                 .types
@@ -260,7 +289,7 @@ impl VaultManager {
             items: &syntax.items,
             enclosing_wasm_impl: WasmImplContext::Outside,
             inherited_aliases: &HashSet::new(),
-        });
+        })?;
         assert_eq!(
             inventory.callable_names,
             HashSet::from(["connect".to_owned(), "generate_secret_id".to_owned()])

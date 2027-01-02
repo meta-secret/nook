@@ -2,6 +2,7 @@
 
 use super::{AuthProviderDatabase, DB_NAME, NookError, STORE};
 use crate::NookDatabase;
+use crate::storage::provider_request::store::AuthOperation;
 use rexie::{Rexie, TransactionMode};
 
 impl AuthProviderDatabase {
@@ -11,37 +12,23 @@ impl AuthProviderDatabase {
         let rexie = AuthProviderDatabase::open_auth_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadWrite)
-            .map_err(|e| {
-                NookError::IndexedDb(format!(
-                    "{}: {:?}",
-                    "nook_auth scoped delete transaction error", e
-                ))
-            })?;
-        let store = transaction.store(STORE).map_err(|e| {
-            NookError::IndexedDb(format!(
-                "{}: {:?}",
-                "nook_auth scoped delete store error", e
-            ))
-        })?;
+            .map_err(|error| AuthOperation::RemoveTransaction.failed(error))?;
+        let store = transaction
+            .store(STORE)
+            .map_err(|error| AuthOperation::RemoveStore.failed(error))?;
         let key = AuthProviderDatabase::state_key_for_app_id(app_id);
         store
-            .delete(serde_wasm_bindgen::to_value(&key).map_err(|e| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_auth scoped delete key error", e))
-            })?)
+            .delete(
+                serde_wasm_bindgen::to_value(&key)
+                    .map_err(|error| AuthOperation::RemoveKey.failed(error))?,
+            )
             .await
-            .map_err(|e| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_auth scoped delete error", e))
-            })?;
+            .map_err(|error| AuthOperation::Remove.failed(error))?;
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| {
-                NookError::IndexedDb(format!(
-                    "{}: {:?}",
-                    "nook_auth scoped delete completion error", e
-                ))
-            })?;
+            .map_err(|error| AuthOperation::RemoveFinish.failed(error))?;
         Ok(())
     }
 }
@@ -50,7 +37,7 @@ impl AuthProviderDatabase {
     pub(crate) async fn delete_auth_providers_db() -> Result<(), NookError> {
         Rexie::delete(DB_NAME)
             .await
-            .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth delete error", e)))
+            .map_err(|error| AuthOperation::DeleteDatabase.failed(error))
     }
 }
 
@@ -59,24 +46,18 @@ impl AuthProviderDatabase {
         let rexie = AuthProviderDatabase::open_auth_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadWrite)
-            .map_err(|e| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_auth clear transaction error", e))
-            })?;
+            .map_err(|error| AuthOperation::ClearTransaction.failed(error))?;
         transaction
             .store(STORE)
-            .map_err(|e| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_auth clear store error", e))
-            })?
+            .map_err(|error| AuthOperation::ClearStore.failed(error))?
             .clear()
             .await
-            .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth clear error", e)))?;
+            .map_err(|error| AuthOperation::Clear.failed(error))?;
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_auth clear completion error", e))
-            })?;
+            .map_err(|error| AuthOperation::ClearFinish.failed(error))?;
         Ok(())
     }
 }
@@ -99,8 +80,8 @@ pub mod tests {
     #[wasm_bindgen_test]
     async fn retiring_an_app_key_removes_only_its_providers() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let retired = AppKey::generate()?;
-        let kept = AppKey::generate()?;
+        let retired = AppKey::generate();
+        let kept = AppKey::generate();
         ProviderSnapshotPublication {
             identity: &retired,
             snapshot: &github_snapshot("github_pat_retired")?,

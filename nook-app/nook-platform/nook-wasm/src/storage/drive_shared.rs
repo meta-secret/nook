@@ -178,7 +178,7 @@ impl ListedDriveFolder<'_> {
         let url = addition
             .folder()
             .permissions_url()
-            .map_err(|error| DriveRequest::PermissionCreate.protocol(error))?;
+            .map_err(|error| DriveRequest::PermissionCreate.response_error(error))?;
         DriveRequest::PermissionCreate
             .successful(
                 self.client
@@ -225,7 +225,7 @@ impl<'a> DriveStorageClient<'a> {
     ) -> Result<ListedDriveFolder<'a>, NookError> {
         let url = folder_id
             .permissions_url()
-            .map_err(|error| DriveRequest::PermissionList.protocol(error))?;
+            .map_err(|error| DriveRequest::PermissionList.response_error(error))?;
         let mut page_token = DrivePageRequest::FirstPage;
         let mut permissions = Vec::new();
         loop {
@@ -261,7 +261,7 @@ impl ListedDriveFolder<'_> {
         let removal = self.permissions.removal(email)?;
         let url = removal
             .permission_url()
-            .map_err(|error| DriveRequest::PermissionDelete.protocol(error))?;
+            .map_err(|error| DriveRequest::PermissionDelete.response_error(error))?;
         DriveRequest::PermissionDelete
             .successful(
                 self.client

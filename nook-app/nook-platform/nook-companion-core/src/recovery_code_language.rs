@@ -87,6 +87,7 @@ impl RecoveryCopyRecognition {
             Some(subject) => RecoverySubjectObservation::Observed(subject),
             None => RecoverySubjectObservation::Absent,
         };
+        // Non-keywords are ordinary prose, so only recognized instructions compete.
         let preservation = match normalized
             .split(|character: char| !character.is_ascii_alphanumeric())
             .filter_map(|word| PreservationInstruction::try_from(word).ok())

@@ -7,7 +7,10 @@
 mod archive;
 mod items;
 use crate::SecretValue;
+pub use crate::secrets::import_support::archive::OnePasswordEntry;
+use crate::secrets::import_support::archive::{ArchiveError, EntryError};
 use archive::OnePasswordArchive;
+use nook_auth2::JsonInputError;
 use std::fmt;
 use thiserror::Error;
 /// Unsupported 1PUX format version reported at the import boundary.
@@ -21,21 +24,37 @@ impl fmt::Display for UnsupportedOnePasswordExportVersion {
 }
 
 #[derive(Debug, Error)]
+pub enum OnePasswordArchiveError {
+    #[error("invalid export contents")]
+    InvalidContents(#[source] ArchiveError),
+    #[error("invalid export contents")]
+    Entry(#[source] EntryError),
+    #[error("{} has an unexpected description", OnePasswordEntry::Attributes)]
+    UnexpectedDescription,
+}
+
+#[derive(Debug, Error)]
 pub enum OnePasswordImportError {
     #[error("This is not a valid 1Password 1PUX archive: {0}")]
-    InvalidArchive(String),
-    #[error("The 1Password export is missing {0}.")]
-    MissingEntry(&'static str),
+    InvalidArchive(#[from] OnePasswordArchiveError),
+    #[error("The 1Password export is missing {entry}.")]
+    MissingEntry {
+        entry: OnePasswordEntry,
+        #[source]
+        source: EntryError,
+    },
     #[error("The 1Password export is too large to import safely.")]
-    ArchiveTooLarge,
+    ArchiveTooLarge(#[source] ArchiveError),
+    #[error("The 1Password export is too large to import safely.")]
+    AttributesTooLarge(#[source] EntryError),
     #[error("The 1Password export data is too large to import safely.")]
-    ExportDataTooLarge,
+    ExportDataTooLarge(#[source] EntryError),
     #[error("This 1Password export uses unsupported 1PUX version {0}.")]
     UnsupportedVersion(UnsupportedOnePasswordExportVersion),
     #[error("The 1Password export metadata is invalid.")]
-    InvalidAttributes,
+    InvalidAttributes(#[source] JsonInputError),
     #[error("The 1Password export data is invalid.")]
-    InvalidData,
+    InvalidData(#[source] JsonInputError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,7 +104,9 @@ pub(super) mod tests {
 
     use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
-    use super::{OnePasswordExport, OnePasswordImportError};
+    use super::{
+        OnePasswordArchiveError, OnePasswordEntry, OnePasswordExport, OnePasswordImportError,
+    };
     use crate::secrets::import_support::archive::BoundedExport;
     use crate::{SecretValue, SecureNoteSecret};
     use std::io::Cursor;
@@ -99,9 +120,9 @@ pub(super) mod tests {
             let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
             let options =
                 SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-            writer.start_file("export.attributes", options)?;
+            writer.start_file(OnePasswordEntry::Attributes, options)?;
             writer.write_all(self.attributes.as_bytes())?;
-            writer.start_file("export.data", options)?;
+            writer.start_file(OnePasswordEntry::Data, options)?;
             writer.write_all(self.data.as_bytes())?;
             Ok(writer.finish()?.into_inner())
         }
@@ -246,19 +267,54 @@ pub(super) mod tests {
 
     #[test]
     fn rejects_non_archives_missing_entries_and_unknown_versions() -> anyhow::Result<()> {
+        let Err(error) = OnePasswordExport::from(b"not a zip".as_slice()).plan() else {
+            anyhow::bail!("invalid archive was accepted");
+        };
         assert!(matches!(
-            OnePasswordExport::from(b"not a zip".as_slice()).plan(),
-            Err(OnePasswordImportError::InvalidArchive(_))
+            error,
+            OnePasswordImportError::InvalidArchive(OnePasswordArchiveError::InvalidContents(_))
         ));
+        assert_eq!(
+            error.to_string(),
+            "This is not a valid 1Password 1PUX archive: invalid export contents"
+        );
 
         let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
-        writer.start_file("export.attributes", SimpleFileOptions::default())?;
+        writer.start_file(OnePasswordEntry::Data, SimpleFileOptions::default())?;
+        let missing_attributes = writer.finish()?.into_inner();
+        let Err(error) = OnePasswordExport::from(missing_attributes.as_slice()).plan() else {
+            anyhow::bail!("archive without attributes was accepted");
+        };
+        assert!(matches!(
+            error,
+            OnePasswordImportError::MissingEntry {
+                entry: OnePasswordEntry::Attributes,
+                ..
+            }
+        ));
+        assert_eq!(
+            error.to_string(),
+            "The 1Password export is missing export.attributes."
+        );
+
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        writer.start_file(OnePasswordEntry::Attributes, SimpleFileOptions::default())?;
         writer.write_all(OnePasswordArchiveFixture::current_attributes().as_bytes())?;
         let missing_data = writer.finish()?.into_inner();
+        let Err(error) = OnePasswordExport::from(missing_data.as_slice()).plan() else {
+            anyhow::bail!("archive without data was accepted");
+        };
         assert!(matches!(
-            OnePasswordExport::from(missing_data.as_slice()).plan(),
-            Err(OnePasswordImportError::MissingEntry("export.data"))
+            error,
+            OnePasswordImportError::MissingEntry {
+                entry: OnePasswordEntry::Data,
+                ..
+            }
         ));
+        assert_eq!(
+            error.to_string(),
+            "The 1Password export is missing export.data."
+        );
 
         let future = OnePasswordArchiveFixture {
             attributes: r#"{"version":4,"description":"1Password Unencrypted Export"}"#,
@@ -278,7 +334,7 @@ pub(super) mod tests {
         let archive = vec![0_u8; BoundedExport::MAX_ARCHIVE_BYTES + 1];
         assert!(matches!(
             OnePasswordExport::from(archive.as_slice()).plan(),
-            Err(OnePasswordImportError::ArchiveTooLarge)
+            Err(OnePasswordImportError::ArchiveTooLarge(_))
         ));
     }
 }

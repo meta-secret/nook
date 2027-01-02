@@ -90,9 +90,7 @@ impl Keyring {
         } = *mirror;
         let own_app_id = request.app_key.app_id();
         if request.revoked.contains(own_app_id) {
-            return Err(MultiDeviceError::AppKeyRevokedFromKeyring {
-                keyring_id: self.keyring_id.to_string(),
-            });
+            return Err(MultiDeviceError::AppKeyRevokedFromKeyring);
         }
         let own = self
             .members
@@ -104,7 +102,7 @@ impl Keyring {
             KeyringMemberKeyBinding::DifferentKeyMaterial
         ) {
             return Err(MultiDeviceError::InvalidDeviceIdentity(
-                "existing app id has different key material".to_owned(),
+                crate::DeviceIdentityFailure::AppKeyMismatch,
             ));
         }
         let mut changed = false;
@@ -129,7 +127,7 @@ impl Keyring {
                         KeyringMemberKeyBinding::DifferentKeyMaterial
                     ) {
                         return Err(MultiDeviceError::InvalidDeviceIdentity(
-                            "replicated member has different key material".to_owned(),
+                            crate::DeviceIdentityFailure::ReplicatedKeyMismatch,
                         ));
                     }
                     if local.signing_public_key != replicated.signing_public_key
@@ -249,9 +247,7 @@ impl KeyringDirectoryV1 {
                 .keyrings
                 .iter_mut()
                 .find(|record| &record.keyring_id == request.keyring_id)
-                .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                    keyring_id: request.keyring_id.clone(),
-                })?;
+                .ok_or(MultiDeviceError::KeyringNotFound)?;
             record.apply_replicated_membership(&MembershipMirror {
                 request,
                 listed_elsewhere: &listed_elsewhere,
@@ -279,26 +275,18 @@ impl KeyringDirectoryV1 {
                 .iter()
                 .any(|record| &record.keyring_id == request.replicated_keyring_id)
             {
-                return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal {
-                    keyring_id: request.replicated_keyring_id.clone(),
-                });
+                return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal);
             }
             let record = candidate
                 .keyrings
                 .iter_mut()
                 .find(|record| &record.keyring_id == request.local_keyring_id)
-                .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                    keyring_id: request.local_keyring_id.clone(),
-                })?;
+                .ok_or(MultiDeviceError::KeyringNotFound)?;
             // The storage transaction checks the old log. Recheck the
             // directory read in that transaction too, since a vault or a
             // second member may have arrived since the join was planned.
-            if let LocalKeyringState::Established(keyring_id) =
-                record.local_state(LocalKeyringLog::Empty)
-            {
-                return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-                    keyring_id: keyring_id.clone(),
-                });
+            if let LocalKeyringState::Established(_) = record.local_state(LocalKeyringLog::Empty) {
+                return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring);
             }
             record.reserved_joins.clear();
             record.keyring_id = request.replicated_keyring_id.clone();
@@ -349,14 +337,12 @@ impl KeyringDirectoryV1 {
                 .iter()
                 .any(|record| &record.keyring_id == membership.keyring_id)
             {
-                return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal {
-                    keyring_id: membership.keyring_id.clone(),
-                });
+                return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal);
             }
-            if let AppKeyMembership::Enrolled(keyring_id) =
+            if let AppKeyMembership::Enrolled(_) =
                 candidate.keyring_for_app_key(membership.app_key)?
             {
-                return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring { keyring_id });
+                return Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring);
             }
             let mut record = request.label.replicated_keyring(membership.app_key)?;
             record.keyring_id = membership.keyring_id.clone();
@@ -412,9 +398,9 @@ mod tests {
 
     #[test]
     fn replicated_membership_caches_own_grants_and_drops_revoked_members() -> anyhow::Result<()> {
-        let phone = AppKey::generate()?;
-        let laptop = AppKey::generate()?;
-        let tablet = AppKey::generate()?;
+        let phone = AppKey::generate();
+        let laptop = AppKey::generate();
+        let tablet = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &phone,
@@ -489,14 +475,14 @@ mod tests {
         });
         assert!(matches!(
             revoked.map_err(MultiDeviceError::from),
-            Err(MultiDeviceError::AppKeyRevokedFromKeyring { .. })
+            Err(MultiDeviceError::AppKeyRevokedFromKeyring)
         ));
         Ok(())
     }
 
     #[test]
     fn a_vault_removed_from_the_keyring_leaves_the_cached_grants() -> anyhow::Result<()> {
-        let phone = AppKey::generate()?;
+        let phone = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &phone,
@@ -546,7 +532,7 @@ mod tests {
 
     #[test]
     fn adoption_refuses_a_slot_that_gained_a_vault_or_another_member() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Phone",
             app_key: &app,
@@ -554,7 +540,7 @@ mod tests {
         })?;
         let replicated = KeyringId::generate()?;
         for (members, own_grants) in [
-            (vec![member(&AppKey::generate()?, "Laptop")], Vec::new()),
+            (vec![member(&AppKey::generate(), "Laptop")], Vec::new()),
             (
                 Vec::new(),
                 vec![grant(&app, &StoreId::generate()?, &VaultKeys::generate()?)?],
@@ -584,7 +570,7 @@ mod tests {
             assert_eq!(rejection.directory, directory);
             assert!(matches!(
                 rejection.cause,
-                MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. }
+                MultiDeviceError::AppKeyBelongsToAnotherKeyring
             ));
         }
         Ok(())
@@ -592,7 +578,7 @@ mod tests {
 
     #[test]
     fn adoption_renames_the_local_keyring_and_keeps_its_selection() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Phone",
             app_key: &app,
@@ -618,14 +604,14 @@ mod tests {
         });
         assert!(matches!(
             duplicate.map_err(MultiDeviceError::from),
-            Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal { .. })
+            Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal)
         ));
         Ok(())
     }
 
     #[test]
     fn an_invited_adoption_takes_the_name_the_invite_carried() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &app,
@@ -684,7 +670,7 @@ mod tests {
     #[test]
     fn a_replicated_keyring_is_added_beside_the_one_in_use_under_its_own_id() -> anyhow::Result<()>
     {
-        let personal_key = AppKey::generate()?;
+        let personal_key = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &personal_key,
@@ -692,8 +678,8 @@ mod tests {
         })?;
         let personal = created.keyring_id;
         let family = KeyringId::generate()?;
-        let laptop = AppKey::generate()?;
-        let phone = AppKey::generate()?;
+        let laptop = AppKey::generate();
+        let phone = AppKey::generate();
         let store_id = StoreId::generate()?;
         let keys = VaultKeys::generate()?;
 
@@ -728,7 +714,7 @@ mod tests {
         // One passkey's key holds Personal here and is a member of Family,
         // which another browser holds with it. Family comes here under a
         // new key of its own.
-        let passkey_key = AppKey::generate()?;
+        let passkey_key = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &passkey_key,
@@ -736,7 +722,7 @@ mod tests {
         })?;
         let personal = created.keyring_id;
         let family = KeyringId::generate()?;
-        let family_key = AppKey::generate()?;
+        let family_key = AppKey::generate();
         let store_id = StoreId::generate()?;
         let keys = VaultKeys::generate()?;
 
@@ -780,13 +766,13 @@ mod tests {
     #[test]
     fn the_keyring_added_to_an_empty_directory_is_the_one_in_use() -> anyhow::Result<()> {
         let family = KeyringId::generate()?;
-        let laptop = AppKey::generate()?;
+        let laptop = AppKey::generate();
         let keys = VaultKeys::generate()?;
 
         let directory = KeyringDirectory::empty().add_replicated_keyring(&addition(
             &family,
             &laptop,
-            &AppKey::generate()?,
+            &AppKey::generate(),
             (&StoreId::generate()?, &keys),
         )?)?;
 
@@ -796,15 +782,15 @@ mod tests {
 
     #[test]
     fn a_keyring_already_here_or_a_key_another_keyring_holds_adds_nothing() -> anyhow::Result<()> {
-        let personal_key = AppKey::generate()?;
+        let personal_key = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &personal_key,
             member_label: MemberLabelState::Unnamed,
         })?;
         let family = KeyringId::generate()?;
-        let laptop = AppKey::generate()?;
-        let phone = AppKey::generate()?;
+        let laptop = AppKey::generate();
+        let phone = AppKey::generate();
         let keys = VaultKeys::generate()?;
         let directory = created.directory.add_replicated_keyring(&addition(
             &family,
@@ -825,7 +811,7 @@ mod tests {
         assert_eq!(again.directory, directory);
         assert!(matches!(
             again.cause,
-            MultiDeviceError::ReplicatedKeyringAlreadyLocal { .. }
+            MultiDeviceError::ReplicatedKeyringAlreadyLocal
         ));
 
         let other = KeyringId::generate()?;
@@ -837,7 +823,7 @@ mod tests {
         )?);
         assert!(matches!(
             held.map_err(MultiDeviceError::from),
-            Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. })
+            Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring)
         ));
         Ok(())
     }

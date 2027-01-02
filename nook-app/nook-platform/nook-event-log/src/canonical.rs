@@ -11,7 +11,10 @@
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
 use crate::event_bytes::CanonicalVerification;
-use crate::{CanonicalEventBodyBytes, EventError, EventResult};
+use crate::{
+    Base64EncodingError, CanonicalEventBodyBytes, EventDigestError, EventError, EventResult,
+    ManifestError,
+};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ed25519_dalek::{Signature, SigningKey, VerifyingKey};
 use nook_auth2::{KeyringVaultEventId, ValidationError};
@@ -77,27 +80,20 @@ impl EventId {
 
     pub fn parse(raw: &str) -> EventResult<Self> {
         let trimmed = raw.trim();
-        let encoded = trimmed.strip_prefix(EVENT_ID_PREFIX).ok_or_else(|| {
-            EventError::EventIdMissingPrefix {
-                raw: trimmed.to_owned(),
-            }
-        })?;
+        let encoded = trimmed
+            .strip_prefix(EVENT_ID_PREFIX)
+            .ok_or(EventError::EventIdMissingPrefix)?;
         if encoded.len() != SHA256_BASE64URL_LEN {
             return Err(EventError::EventIdInvalidDigest {
-                hex: encoded.to_owned(),
+                reason: EventDigestError::EncodedLength,
             });
         }
-        let bytes =
-            URL_SAFE_NO_PAD
-                .decode(encoded)
-                .map_err(|_| EventError::EventIdInvalidDigest {
-                    hex: encoded.to_owned(),
-                })?;
-        if bytes.len() != SHA256_BYTES_LEN {
-            return Err(EventError::EventIdInvalidDigest {
-                hex: encoded.to_owned(),
-            });
-        }
+        let bytes = URL_SAFE_NO_PAD
+            .decode(encoded)
+            .map_err(Base64EncodingError::from)
+            .map_err(EventDigestError::from)?;
+        <&[u8; SHA256_BYTES_LEN]>::try_from(bytes.as_slice())
+            .map_err(EventDigestError::DecodedLength)?;
         Ok(Self(format!("{EVENT_ID_PREFIX}{encoded}")))
     }
 
@@ -106,7 +102,7 @@ impl EventId {
     pub(crate) fn verify_manifest_key(&self, key: &str) -> EventResult<()> {
         (self.0 == key)
             .then_some(())
-            .ok_or(EventError::InvalidManifestChange)
+            .ok_or(EventError::InvalidManifestChange(ManifestError::EventKey))
     }
 
     #[must_use]
@@ -121,13 +117,11 @@ impl EventId {
 
     pub fn from_sha256_hex(hex_digest: &str) -> EventResult<Self> {
         let bytes = hex::decode(hex_digest).map_err(EventError::from)?;
-        let bytes: [u8; SHA256_BYTES_LEN] =
-            bytes
-                .try_into()
-                .map_err(|_| EventError::EventIdInvalidDigest {
-                    hex: hex_digest.to_owned(),
-                })?;
-        Ok(Self::from_sha256_bytes(&bytes))
+        let digest = bytes
+            .as_slice()
+            .try_into()
+            .map_err(EventDigestError::DecodedLength)?;
+        Ok(Self::from_sha256_bytes(digest))
     }
 
     fn from_sha256_bytes(bytes: &[u8; SHA256_BYTES_LEN]) -> Self {
@@ -189,16 +183,14 @@ impl TryFrom<String> for Ed25519Signature {
     type Error = EventError;
 
     fn try_from(encoded: String) -> EventResult<Self> {
-        let hex =
-            encoded
-                .strip_prefix("ed25519:")
-                .ok_or_else(|| EventError::SignatureMissingPrefix {
-                    raw: encoded.clone(),
-                })?;
+        let hex = encoded
+            .strip_prefix("ed25519:")
+            .ok_or(EventError::SignatureMissingPrefix)?;
         let bytes = hex::decode(hex)
             .map_err(EventError::from)?
+            .as_slice()
             .try_into()
-            .map_err(|_| EventError::SignatureWrongLength)?;
+            .map_err(EventError::SignatureWrongLength)?;
         Ok(Self { encoded, bytes })
     }
 }
@@ -294,7 +286,7 @@ mod tests {
         assert!(Ed25519Signature::try_from("ed25519:not-hex".to_owned()).is_err());
         assert!(matches!(
             Ed25519Signature::try_from("ed25519:00".to_owned()),
-            Err(EventError::SignatureWrongLength)
+            Err(EventError::SignatureWrongLength(_))
         ));
 
         let signing_key = signing_key();
@@ -302,7 +294,7 @@ mod tests {
         let invalid = Ed25519Signature::try_from(format!("ed25519:{}", "00".repeat(64)))?;
         assert!(matches!(
             invalid.verify(&body, &signing_key.verifying_key()),
-            Err(EventError::SignatureVerificationFailed)
+            Err(EventError::SignatureVerificationFailed(_))
         ));
         Ok(())
     }

@@ -18,7 +18,29 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use tsify::Tsify;
-use url::Url;
+use url::{ParseError, Url};
+
+/// Which part of the observed permission prevented a Drive request.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum DrivePermissionUrlError {
+    #[error("Invalid Drive permissions target")]
+    Target(#[source] ParseError),
+    #[error("Invalid Drive permission")]
+    InvalidPermission,
+    #[error("Invalid Drive permission")]
+    Permission(#[source] ParseError),
+}
+
+impl From<&DrivePermissionUrlError> for ProtocolViolation {
+    fn from(error: &DrivePermissionUrlError) -> Self {
+        match error {
+            DrivePermissionUrlError::Target(_) => Self::InvalidTarget,
+            DrivePermissionUrlError::InvalidPermission | DrivePermissionUrlError::Permission(_) => {
+                Self::InvalidPermission
+            }
+        }
+    }
+}
 
 /// A plausible account email, compared case-insensitively. Values crossing the
 /// web boundary are validated again when they are deserialized.
@@ -41,9 +63,7 @@ impl TryFrom<&str> for AuthorizedAccountEmail {
         if value.is_empty() {
             return Err(ValidationError::SharedJoinerIdentityRequired);
         }
-        EnrollmentEmail { value }
-            .check_plausibility()
-            .map_err(|_| ValidationError::SharedJoinerIdentityInvalid)?;
+        EnrollmentEmail { value }.validate()?;
         Ok(Self(value.to_owned()))
     }
 }
@@ -155,24 +175,24 @@ impl AuthorizedAccountRemoval {
     }
 
     /// The handle is an opaque path segment of the observed folder.
-    pub fn permission_url(&self) -> Result<Url, ProtocolViolation> {
+    pub fn permission_url(&self) -> Result<Url, DrivePermissionUrlError> {
         self.permission.url_in(&self.folder)
     }
 }
 
 impl DrivePermissionId {
-    fn url_in(&self, folder: &GoogleDriveFolderId) -> Result<Url, ProtocolViolation> {
+    fn url_in(&self, folder: &GoogleDriveFolderId) -> Result<Url, DrivePermissionUrlError> {
         const ESCAPE: &AsciiSet = &NON_ALPHANUMERIC
             .remove(b'-')
             .remove(b'.')
             .remove(b'_')
             .remove(b'~');
         let id = match self.0.trim() {
-            "" | "." | ".." => return Err(ProtocolViolation::InvalidPermission),
+            "" | "." | ".." => return Err(DrivePermissionUrlError::InvalidPermission),
             id => utf8_percent_encode(id, ESCAPE),
         };
         let folder = folder.permissions_url()?;
-        Url::parse(&format!("{folder}/{id}")).map_err(|_| ProtocolViolation::InvalidPermission)
+        Url::parse(&format!("{folder}/{id}")).map_err(DrivePermissionUrlError::Permission)
     }
 }
 
@@ -748,7 +768,7 @@ mod tests {
         );
         assert_eq!(
             list().removal("parent@example.com")?.permission_url(),
-            Err(ProtocolViolation::InvalidPermission)
+            Err(DrivePermissionUrlError::InvalidPermission)
         );
         assert_eq!(
             list().removal("owner@example.com"),

@@ -23,6 +23,7 @@ use super::wire::{
 };
 use crate::signing::SigningIdentity;
 use crate::{EventError, EventId, EventResult};
+use crate::{KeyringControlError, KeyringDeviceError};
 
 /// Named values required to sign one keyring control event.
 pub struct KeyringEventSigning<'a> {
@@ -89,7 +90,8 @@ impl KeyringResealing<'_> {
             app_id: keys.app_id.clone(),
             name_ciphertext: name
                 .seal_for(&keys.encryption_public_key)
-                .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?,
+                .map_err(Box::new)
+                .map_err(KeyringDeviceError::SealName)?,
         })
     }
 }
@@ -184,11 +186,7 @@ impl KeyringControlLog {
         signing: &KeyringEventSigning<'_>,
     ) -> EventResult<KeyringEvent> {
         let mut heads = self.applicable_heads().into_iter();
-        let first = heads.next().ok_or_else(|| {
-            EventError::KeyringControlInvalid(
-                "keyring log has no applicable genesis to extend".to_owned(),
-            )
-        })?;
+        let first = heads.next().ok_or(KeyringControlError::NoGenesisToExtend)?;
         KeyringAppend::Extension {
             id: self.keyring_id(),
             first,
@@ -219,7 +217,8 @@ impl KeyringMemberKeys {
     pub(super) fn wrap_vault_keys(&self, keys: &VaultKeys) -> EventResult<MemberVaultDek> {
         let seal = |key: &SymmetricKey| {
             key.seal_for(&self.encryption_public_key)
-                .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))
+                .map_err(Box::new)
+                .map_err(KeyringDeviceError::SealVaultKey)
         };
         Ok(MemberVaultDek {
             app_id: self.app_id.clone(),
@@ -336,12 +335,9 @@ impl KeyringControlState {
         &self,
         request: &KeyringApprovalRequest<'_>,
     ) -> EventResult<KeyringControlOperation> {
-        let join = self.pending_join(request.app_id).ok_or_else(|| {
-            EventError::KeyringControlInvalid(format!(
-                "no pending keyring join for app {}",
-                request.app_id
-            ))
-        })?;
+        let join = self
+            .pending_join(request.app_id)
+            .ok_or_else(|| KeyringControlError::MissingPendingJoin(request.app_id.clone()))?;
         self.current_vaults(request.vaults)?.approve(ApprovedApp {
             member: &join.member,
             device: MemberDevice::Own,
@@ -357,19 +353,17 @@ impl KeyringControlState {
         request: &KeyringMemberAddition<'_>,
     ) -> EventResult<KeyringControlOperation> {
         if self.member(&request.member.app_id).is_some() {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "app {} is already a keyring member",
-                request.member.app_id
-            )));
+            return Err(KeyringControlError::DuplicateMember(request.member.app_id.clone()).into());
         }
         request.member.signing_actor()?;
         if let MemberDevice::SameAs { app_id } = request.device
             && self.member(app_id).is_none()
         {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "app {} cannot share the device of app {app_id}, which is not a member",
-                request.member.app_id
-            )));
+            return Err(KeyringControlError::DeviceOwnerMissing {
+                app: request.member.app_id.clone(),
+                owner: app_id.clone(),
+            }
+            .into());
         }
         self.current_vaults(request.vaults)?.approve(ApprovedApp {
             member: request.member,
@@ -398,17 +392,14 @@ impl KeyringControlState {
         }
         match vaults.len() {
             count if count == self.vaults.len() => Ok(CurrentVaults(vaults)),
-            _ => Err(EventError::KeyringControlInvalid(
-                "a grant must cover each current vault exactly once".to_owned(),
-            )),
+            _ => Err(KeyringControlError::GrantCoverage.into()),
         }
     }
 
     /// Deny a pending join.
     pub fn denial_operation(&self, app_id: &AppId) -> EventResult<KeyringControlOperation> {
-        self.pending_join(app_id).ok_or_else(|| {
-            EventError::KeyringControlInvalid(format!("no pending keyring join for app {app_id}"))
-        })?;
+        self.pending_join(app_id)
+            .ok_or_else(|| KeyringControlError::MissingPendingJoin(app_id.clone()))?;
         Ok(KeyringControlOperation::MemberJoinDenied {
             app_id: app_id.clone(),
         })
@@ -417,16 +408,12 @@ impl KeyringControlState {
     /// Revoke an active member: an app key or a recovery passphrase. The
     /// keyring always keeps one app key.
     pub fn revocation_operation(&self, app_id: &AppId) -> EventResult<KeyringControlOperation> {
-        let member = self.member(app_id).ok_or_else(|| {
-            EventError::KeyringControlInvalid(format!(
-                "app {app_id} is not an active keyring member"
-            ))
-        })?;
+        let member = self
+            .member(app_id)
+            .ok_or_else(|| KeyringControlError::InactiveMember(app_id.clone()))?;
         match (&member.kind, self.app_members().count()) {
             (KeyringMemberKind::App { .. }, 1) => {
-                return Err(EventError::KeyringControlInvalid(
-                    "a keyring must keep at least one app key".to_owned(),
-                ));
+                return Err(KeyringControlError::LastAppKey.into());
             }
             (KeyringMemberKind::App { .. } | KeyringMemberKind::Recovery(_), _) => {}
         }
@@ -441,8 +428,8 @@ impl KeyringControlState {
         &self,
         naming: &KeyringNaming<'_>,
     ) -> EventResult<KeyringControlOperation> {
-        let name = SealableKeyringName::try_from(naming.name)
-            .map_err(|error| EventError::KeyringControlInvalid(error.to_string()))?;
+        let name =
+            SealableKeyringName::try_from(naming.name).map_err(KeyringControlError::BlankName)?;
         self.resealing_operation(match naming.joining {
             Some(member) => KeyringResealing::Joining {
                 name: &name,
@@ -487,10 +474,7 @@ impl KeyringControlState {
         request: KeyringVaultRegistration<'_>,
     ) -> EventResult<KeyringControlOperation> {
         if self.vault(request.dek.store_id).is_some() {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "vault {} is already registered with this keyring",
-                request.dek.store_id
-            )));
+            return Err(KeyringControlError::DuplicateVault(request.dek.store_id.clone()).into());
         }
         Ok(KeyringControlOperation::VaultRegistered {
             store_id: request.dek.store_id.clone(),
@@ -506,10 +490,7 @@ impl KeyringControlState {
         dek: &OpenedVaultDek<'_>,
     ) -> EventResult<KeyringControlOperation> {
         if self.vault(dek.store_id).is_none() {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "vault {} is not registered with this keyring",
-                dek.store_id
-            )));
+            return Err(KeyringControlError::MissingVault(dek.store_id.clone()).into());
         }
         Ok(KeyringControlOperation::VaultDekGranted {
             store_id: dek.store_id.clone(),
@@ -529,7 +510,7 @@ mod tests {
 
     #[test]
     fn local_member_preserves_nonblank_labels_and_derives_the_auth_id() -> anyhow::Result<()> {
-        let device = Installation::new()?;
+        let device = Installation::new();
         let blank = KeyringMember::try_from(&device.keys("  "))?;
         assert_eq!(blank.label, MemberLabelState::Unnamed);
         let named = KeyringMember::try_from(&device.keys(" Laptop "))?;
@@ -565,7 +546,7 @@ mod tests {
         assert!(!sealed.as_str().contains("Personal"));
 
         // Approval re-seals the name so the joining member can read it too.
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         fixture.request_join(&joiner)?;
         let state = fixture.state()?;
         let joining = state
@@ -593,7 +574,7 @@ mod tests {
         }
 
         // A stranger cannot rename the keyring.
-        let stranger = Installation::new()?;
+        let stranger = Installation::new();
         let forged = state.naming_operation(&KeyringNaming {
             name: "Stolen",
             joining: Some(&stranger.keys("")),
@@ -624,7 +605,7 @@ mod tests {
         let first_epoch = fixture.register_vault(&first_keys, &first)?;
         let second_epoch = fixture.register_vault(&second_keys, &second)?;
 
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         fixture.request_join(&joiner)?;
         let state = fixture.state()?;
         assert_eq!(state.pending_joins.len(), 1);
@@ -712,7 +693,7 @@ mod tests {
         };
 
         // The extension never asked: its keys came with its connect request.
-        let extension = Installation::new()?;
+        let extension = Installation::new();
         let keys = extension.keys("Nook extension");
         let beside_founder = MemberDevice::SameAs {
             app_id: fixture.founder.app.app_id().clone(),
@@ -778,7 +759,7 @@ mod tests {
         let device_count = |state: &KeyringControlState| state.device_members().count();
 
         // The extension runs in the founder's browser: still one device.
-        let extension = Installation::new()?;
+        let extension = Installation::new();
         let keys = extension.keys("Nook extension");
         let beside_founder = MemberDevice::SameAs {
             app_id: founder.app.app_id().clone(),
@@ -804,7 +785,7 @@ mod tests {
         );
 
         // A phone approved through its join request is a device of its own.
-        let phone = Installation::new()?;
+        let phone = Installation::new();
         fixture.request_join(&phone)?;
         assert_eq!(device_count(&fixture.state()?), 1);
         let approval = fixture
@@ -817,8 +798,8 @@ mod tests {
         assert_eq!(device_count(&fixture.state()?), 2);
 
         // An app cannot share the device of an app outside the keyring.
-        let outsider = Installation::new()?;
-        let stray = Installation::new()?;
+        let outsider = Installation::new();
+        let stray = Installation::new();
         let refused = fixture.state()?.addition_operation(&KeyringMemberAddition {
             member: &stray.keys("Stray"),
             vaults: &[],
@@ -842,7 +823,7 @@ mod tests {
     #[test]
     fn a_member_cannot_share_a_device_with_itself() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
-        let extension = Installation::new()?;
+        let extension = Installation::new();
         let self_shared = fixture.log.build_append(
             vec![KeyringControlOperation::MemberApproved {
                 member: extension.keys("Nook extension"),
@@ -873,7 +854,7 @@ mod tests {
         let keys = VaultKeys::generate()?;
         let store_id = StoreId::generate()?;
         let key_epoch = fixture.register_vault(&keys, &store_id)?;
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         fixture.request_join(&joiner)?;
         let approval = fixture
             .state()?

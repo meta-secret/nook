@@ -242,7 +242,7 @@ mod tests {
     #[wasm_bindgen_test]
     fn access_wrappers_project_key_and_label_strings() -> Result<(), crate::NookRejection> {
         use crate::TypedInput;
-        let app = nook_core::AppKey::generate()?;
+        let app = nook_core::AppKey::generate();
         let join = NookJoinRequest {
             device_id: "device-1".into(),
             public_key: app.public_key(),

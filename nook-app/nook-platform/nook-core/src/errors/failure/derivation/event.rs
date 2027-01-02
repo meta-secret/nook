@@ -7,26 +7,26 @@ impl From<&EventError> for NookFailure {
     fn from(error: &EventError) -> Self {
         match error {
             EventError::Validation(inner) => Self::from(inner),
-            EventError::InvalidManifestChange
-            | EventError::ConflictProjectionFailed
+            EventError::InvalidManifestChange(_)
+            | EventError::ConflictProjectionFailed(_)
             | EventError::IncompleteEventManifest
             | EventError::ConflictingSecretVersion
             | EventError::LocalAppendQuarantined { .. }
             | EventError::VaultFiledTwice { .. }
-            | EventError::EventIdMissingPrefix { .. }
+            | EventError::EventIdMissingPrefix
             | EventError::EventIdInvalidDigest { .. }
             | EventError::JsonSerialize(_)
             | EventError::EventBodySerialize(_)
             | EventError::EventSerialize(_)
             | EventError::ParseStoredEvent(_)
             | EventError::ParseRemoteEvent(_)
-            | EventError::SignatureMissingPrefix { .. }
+            | EventError::SignatureMissingPrefix
             | EventError::SignatureInvalidHex(_)
-            | EventError::SignatureWrongLength
-            | EventError::SignatureVerificationFailed
+            | EventError::SignatureWrongLength(_)
+            | EventError::SignatureVerificationFailed(_)
             | EventError::MissingActorSigningPublicKey
-            | EventError::ActorSigningPublicKeyWrongLength
-            | EventError::ActorSigningPublicKeyInvalid
+            | EventError::ActorSigningPublicKeyWrongLength(_)
+            | EventError::ActorSigningPublicKeyInvalid(_)
             | EventError::ActorSigningKeyMismatch { .. }
             | EventError::UnauthorizedActor { .. }
             | EventError::UnsupportedSchemaVersion { .. }
@@ -38,8 +38,8 @@ impl From<&EventError> for NookFailure {
             | EventError::SigningSeedGeneration(_)
             | EventError::SigningSeedWrongLength
             | EventError::AuthKeyId(_)
-            | EventError::GraphCycle
-            | EventError::TopologicalSortStalled
+            | EventError::GraphCycle(_)
+            | EventError::TopologicalSortStalled(_)
             | EventError::MissingEvent { .. }
             | EventError::ProjectionStoreMismatch
             | EventError::ProjectionReplayMismatch

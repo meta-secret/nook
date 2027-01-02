@@ -168,7 +168,7 @@ pub struct CompanionEpochMilliseconds(f64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("companion epoch milliseconds are empty or malformed")]
-pub(crate) struct InvalidCompanionEpochMilliseconds;
+pub struct InvalidCompanionEpochMilliseconds;
 
 impl CompanionEpochMilliseconds {
     pub(crate) fn validate(self) -> Result<(), InvalidCompanionEpochMilliseconds> {
@@ -295,7 +295,7 @@ impl AuthenticationWorkflowObservationIndex {
     > {
         observations
             .get(self.0 as usize)
-            .ok_or(crate::AuthenticationObservationBindingError)
+            .ok_or(crate::AuthenticationObservationBindingError::Rejected)
     }
 
     #[allow(

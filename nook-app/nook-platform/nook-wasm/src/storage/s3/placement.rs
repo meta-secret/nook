@@ -100,7 +100,10 @@ impl S3EventStore<'_> {
         };
         let read = removal
             .read(self.storage.signer())
-            .map_err(|reason| NookError::S3Signing(S3Request::PlacementRead, reason))?;
+            .map_err(|reason| NookError::S3Signing {
+                request: S3Request::PlacementRead,
+                reason,
+            })?;
         let answer = read
             .receive(async |request| {
                 let get = Ok(request).signed_for(S3Request::PlacementRead)?;

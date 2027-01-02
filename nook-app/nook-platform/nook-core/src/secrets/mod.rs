@@ -22,6 +22,7 @@ pub(crate) mod personal_data;
 pub(crate) mod popular_login_sites;
 pub(crate) mod proton_pass_import;
 pub(crate) mod secret_fingerprint;
+pub(crate) mod secret_payload;
 pub(crate) mod secret_types;
 pub(crate) mod secret_view;
 pub(crate) mod session;

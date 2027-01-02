@@ -7,6 +7,7 @@
 
 use super::{AuthenticatorSecret, TotpAlgorithm, TotpDigits, TotpPeriod, TotpSecret};
 use crate::ValidationError;
+use nook_auth2::{AuthenticatorSecretError, AuthenticatorUriError};
 use percent_encoding::percent_decode_str;
 use std::str;
 use zeroize::Zeroizing;
@@ -29,7 +30,7 @@ impl TryFrom<&FormProtocolInput<'_>> for ProtocolParameters {
     fn try_from(input: &FormProtocolInput<'_>) -> Result<Self, Self::Error> {
         Ok(Self {
             algorithm: TotpAlgorithm::try_from(input.algorithm)
-                .map_err(|_| ValidationError::AuthenticatorUriInvalid)?,
+                .map_err(AuthenticatorUriError::Algorithm)?,
             digits: match input.digits.trim() {
                 "" => TotpDigits::default(),
                 value => TotpDigits::try_from(ParameterText(value))?,
@@ -50,7 +51,7 @@ impl TryFrom<&DecodedOtpauthInput> for ProtocolParameters {
             algorithm: TotpAlgorithm::try_from(
                 input.parameters_named("algorithm").next().unwrap_or("SHA1"),
             )
-            .map_err(|_| ValidationError::AuthenticatorUriInvalid)?,
+            .map_err(AuthenticatorUriError::Algorithm)?,
             digits: input.parameters_named("digits").next().map_or_else(
                 || Ok(TotpDigits::default()),
                 |value| TotpDigits::try_from(ParameterText(value)),
@@ -71,8 +72,8 @@ impl TryFrom<ParameterText<'_>> for TotpDigits {
     fn try_from(ParameterText(value): ParameterText<'_>) -> Result<Self, Self::Error> {
         let count = value
             .parse::<u32>()
-            .map_err(|_| ValidationError::AuthenticatorUriInvalid)?;
-        Self::try_from(count).map_err(|_| ValidationError::AuthenticatorDigitsInvalid)
+            .map_err(AuthenticatorUriError::Number)?;
+        Self::try_from(count).map_err(ValidationError::AuthenticatorDigitsInvalid)
     }
 }
 
@@ -82,8 +83,8 @@ impl TryFrom<ParameterText<'_>> for TotpPeriod {
     fn try_from(ParameterText(value): ParameterText<'_>) -> Result<Self, Self::Error> {
         let seconds = value
             .parse::<u64>()
-            .map_err(|_| ValidationError::AuthenticatorUriInvalid)?;
-        Self::try_from(seconds).map_err(|_| ValidationError::AuthenticatorPeriodInvalid)
+            .map_err(AuthenticatorUriError::Number)?;
+        Self::try_from(seconds).map_err(ValidationError::AuthenticatorPeriodInvalid)
     }
 }
 
@@ -103,19 +104,15 @@ impl OtpauthInput<'_> {
             .0
             .trim()
             .strip_prefix("otpauth://totp/")
-            .ok_or(ValidationError::AuthenticatorUriInvalid)?;
-        let (label_raw, query_raw) = rest
-            .split_once('?')
-            .ok_or(ValidationError::AuthenticatorUriInvalid)?;
+            .ok_or(AuthenticatorUriError::Syntax)?;
+        let (label_raw, query_raw) = rest.split_once('?').ok_or(AuthenticatorUriError::Syntax)?;
         let label = UriComponent::Path(label_raw).decode()?;
         let mut decoded = DecodedOtpauthInput {
             label,
             parameters: Vec::new(),
         };
         for part in query_raw.split('&').filter(|part| !part.is_empty()) {
-            let (key, value) = part
-                .split_once('=')
-                .ok_or(ValidationError::AuthenticatorUriInvalid)?;
+            let (key, value) = part.split_once('=').ok_or(AuthenticatorUriError::Syntax)?;
             let key = UriComponent::Query(key).decode()?;
             let value = UriComponent::Query(value).decode()?;
             if let Some((_, previous)) = decoded
@@ -150,7 +147,8 @@ impl UriComponent<'_> {
         let bytes = Zeroizing::new(percent_decode_str(encoded).collect::<Vec<_>>());
         str::from_utf8(&bytes)
             .map(|value| Zeroizing::new(value.to_owned()))
-            .map_err(|_| ValidationError::AuthenticatorUriInvalid)
+            .map_err(AuthenticatorUriError::Text)
+            .map_err(ValidationError::from)
     }
 }
 
@@ -171,7 +169,7 @@ impl DecodedOtpauthInput {
         let secret = self
             .parameters_named("secret")
             .next()
-            .ok_or(ValidationError::AuthenticatorSecretInvalid)?;
+            .ok_or(AuthenticatorSecretError::Invalid)?;
         let protocol = ProtocolParameters::try_from(&self)?;
         let secret = TotpSecret::try_from(secret)?;
         Ok(CheckedOtpauthInput {
@@ -216,9 +214,7 @@ impl CheckedOtpauthInput {
             period: self.protocol.period,
             backup_codes: Vec::new(),
         };
-        item.apply_inferred_website_url_if_empty()
-            .map_err(|_| ValidationError::AuthenticatorIssuerCatalogInvalid)?
-            .normalize()
+        item.apply_inferred_website_url_if_empty()?.normalize()
     }
 }
 
@@ -298,7 +294,7 @@ mod tests {
         ] {
             assert!(matches!(
                 OtpauthInput(uri).decode(),
-                Err(ValidationError::AuthenticatorUriInvalid)
+                Err(ValidationError::AuthenticatorUriInvalid(_))
             ));
         }
         Ok(())
@@ -314,7 +310,7 @@ mod tests {
         ] {
             assert!(matches!(
                 AuthenticatorSecret::try_from(OtpauthInput(uri)),
-                Err(ValidationError::AuthenticatorUriInvalid)
+                Err(ValidationError::AuthenticatorUriInvalid(_))
             ));
         }
     }
@@ -324,22 +320,22 @@ mod tests {
         let missing = UriFixture::new("algorithm=invalid");
         assert!(matches!(
             AuthenticatorSecret::try_from(OtpauthInput::from(&missing)),
-            Err(ValidationError::AuthenticatorSecretInvalid)
+            Err(ValidationError::AuthenticatorSecretInvalid(_))
         ));
         let invalid_algorithm = UriFixture::new("secret=invalid&algorithm=invalid");
         assert!(matches!(
             AuthenticatorSecret::try_from(OtpauthInput::from(&invalid_algorithm)),
-            Err(ValidationError::AuthenticatorUriInvalid)
+            Err(ValidationError::AuthenticatorUriInvalid(_))
         ));
         let invalid_digits = UriFixture::new("secret=invalid&digits=5&period=10");
         assert!(matches!(
             AuthenticatorSecret::try_from(OtpauthInput::from(&invalid_digits)),
-            Err(ValidationError::AuthenticatorDigitsInvalid)
+            Err(ValidationError::AuthenticatorDigitsInvalid(_))
         ));
         let invalid_period = UriFixture::new("secret=invalid&period=10");
         assert!(matches!(
             AuthenticatorSecret::try_from(OtpauthInput::from(&invalid_period)),
-            Err(ValidationError::AuthenticatorPeriodInvalid)
+            Err(ValidationError::AuthenticatorPeriodInvalid(_))
         ));
     }
 
@@ -368,7 +364,7 @@ mod tests {
         ] {
             assert!(matches!(
                 AuthenticatorSecret::try_from(OtpauthInput::from(&UriFixture::new(query))),
-                Err(ValidationError::AuthenticatorUriInvalid)
+                Err(ValidationError::AuthenticatorUriInvalid(_))
             ));
         }
         Ok(())
@@ -422,7 +418,7 @@ mod tests {
         let missing = UriFixture::new("Secret=JBSWY3DPEHPK3PXP");
         assert!(matches!(
             AuthenticatorSecret::try_from(OtpauthInput::from(&missing)),
-            Err(ValidationError::AuthenticatorSecretInvalid)
+            Err(ValidationError::AuthenticatorSecretInvalid(_))
         ));
         Ok(())
     }
@@ -444,12 +440,12 @@ mod tests {
         let fixture = UriFixture::new("secret=&digits=5");
         assert!(matches!(
             AuthenticatorSecret::try_from(OtpauthInput::from(&fixture)),
-            Err(ValidationError::AuthenticatorDigitsInvalid)
+            Err(ValidationError::AuthenticatorDigitsInvalid(_))
         ));
         let fixture = UriFixture::new("secret=");
         assert!(matches!(
             AuthenticatorSecret::try_from(OtpauthInput::from(&fixture)),
-            Err(ValidationError::AuthenticatorSecretInvalid)
+            Err(ValidationError::AuthenticatorSecretInvalid(_))
         ));
     }
 
@@ -458,7 +454,7 @@ mod tests {
         let fixture = UriFixture::new("secret=JBSWY3DPEHPK3PXP&issuer=%FF&issuer=Later");
         assert!(matches!(
             AuthenticatorSecret::try_from(OtpauthInput::from(&fixture)),
-            Err(ValidationError::AuthenticatorUriInvalid)
+            Err(ValidationError::AuthenticatorUriInvalid(_))
         ));
     }
 }

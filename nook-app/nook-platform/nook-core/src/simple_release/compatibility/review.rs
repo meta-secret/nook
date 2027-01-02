@@ -6,9 +6,9 @@ use super::{
     HeaderProfile, SimpleCompatibilityContext, SimpleKeyringHeader, SimpleLocalContents,
     SimpleLocalGeneration, SimpleLocalMigration, SimpleLocalState, SimpleReleaseCapabilities,
 };
-use crate::VaultGenerationFormat;
 use crate::simple_release::catalog::{RankedArchive, RankedCatalog, ReaderSource};
 use crate::simple_release::{Entry, SimpleReleaseRow};
+use crate::{JsonInputError, VaultGenerationFormat};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -108,19 +108,30 @@ struct ReaderClaim<'a> {
     digest: ArchiveDigest,
 }
 
+#[derive(Debug, thiserror::Error)]
+enum ReaderClaimError {
+    #[error("unverified reader capabilities")]
+    Unverified,
+    #[error("invalid reader capabilities")]
+    Capabilities(#[source] JsonInputError),
+    #[error("invalid archive digest")]
+    Digest(#[source] JsonInputError),
+}
+
 impl<'a> TryFrom<&RankedArchive<'a>> for ReaderClaim<'a> {
-    type Error = ReaderRefusal;
+    type Error = ReaderClaimError;
 
     fn try_from(listing: &RankedArchive<'a>) -> Result<Self, Self::Error> {
         let ReaderSource::Identified { entry, target } = ReaderSource::from(listing) else {
-            return Err(ReaderRefusal::InsufficientEvidence);
+            return Err(ReaderClaimError::Unverified);
         };
         let profile = match SimpleReleaseCapabilities::deserialize(&entry.vault_capabilities) {
             Ok(profile) if profile == profile.reader_profile.capabilities(target) => profile,
-            Ok(_) | Err(_) => return Err(ReaderRefusal::InsufficientEvidence),
+            Ok(_) => return Err(ReaderClaimError::Unverified),
+            Err(error) => return Err(ReaderClaimError::Capabilities(error.into())),
         };
         let digest = ArchiveDigest::deserialize(&entry.source_sha256)
-            .map_err(|_| ReaderRefusal::InsufficientEvidence)?;
+            .map_err(|error| ReaderClaimError::Digest(error.into()))?;
         Ok(Self {
             entry,
             profile,

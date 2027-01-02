@@ -457,7 +457,7 @@ mod tests {
                     outcome: KeyringCheckOutcome::Opens,
                     devices: ProviderKeyringDevices::Listed {
                         creator: crate::ProviderKeyringDevice {
-                            app_id: crate::AppKey::generate()?.app_id().clone(),
+                            app_id: crate::AppKey::generate().app_id().clone(),
                             label: crate::MemberLabel::from("Creator".to_owned()),
                         },
                         creator_device: crate::CreatorDevice::Unavailable,

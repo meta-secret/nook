@@ -12,7 +12,7 @@ pub(super) struct DriveFileId {
 }
 
 #[derive(Debug, thiserror::Error)]
-pub(super) enum DriveFileIdError {
+pub enum DriveFileIdError {
     #[error("Drive file ID is blank")]
     Blank,
     #[error("Checkpoint file ID is padded")]

@@ -10,7 +10,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::{LoginHostMatch, LoginSecret, LoginWebsiteHost, SecretId};
+use crate::{LoginHostMatch, LoginSecret, LoginWebsiteHost, SecretId, WebsiteHostError};
 
 /// Candidate login already stored for the requesting origin.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -106,7 +106,7 @@ enum CaptureRejection {
     #[error("missing credential")]
     Password,
     #[error("invalid website")]
-    Origin,
+    Origin(#[from] WebsiteHostError),
 }
 
 impl<'a> TryFrom<WebsiteLoginSaveRequest<'a>> for AdmittedCapture<'a> {
@@ -115,8 +115,7 @@ impl<'a> TryFrom<WebsiteLoginSaveRequest<'a>> for AdmittedCapture<'a> {
     fn try_from(request: WebsiteLoginSaveRequest<'a>) -> Result<Self, Self::Error> {
         let username = CapturedUsername::try_from(request.username)?;
         let password = CapturedPassword::try_from(request.password)?;
-        let origin =
-            LoginWebsiteHost::try_from(request.origin).map_err(|_| CaptureRejection::Origin)?;
+        let origin = LoginWebsiteHost::try_from(request.origin)?;
         Ok(Self {
             origin,
             username,
@@ -173,7 +172,9 @@ impl WebsiteLoginSaveRequest<'_> {
         match AdmittedCapture::try_from(self) {
             Ok(capture) => capture.select(),
             Err(
-                CaptureRejection::Username | CaptureRejection::Password | CaptureRejection::Origin,
+                CaptureRejection::Username
+                | CaptureRejection::Password
+                | CaptureRejection::Origin(_),
             ) => WebsiteLoginSaveDecision::Invalid,
         }
     }

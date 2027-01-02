@@ -53,9 +53,8 @@ impl KeyringWords {
                     // The mask keeps every index below the list's 2048 words.
                     let index =
                         (leading >> (u64::BITS - position * BITS_PER_WORD)) & WORD_INDEX_MASK;
-                    usize::try_from(index)
-                        .ok()
-                        .and_then(|index| words.get(index))
+                    let [low, high, ..] = index.to_le_bytes();
+                    words.get(usize::from(u16::from_le_bytes([low, high])))
                 })
                 .map(|word| (*word).to_owned())
                 .collect(),

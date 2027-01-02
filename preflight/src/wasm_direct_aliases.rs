@@ -13,6 +13,7 @@ pub struct DirectWasmAliases<'scan> {
 }
 use crate::wasm_module_sources::inputs::ModuleSource;
 use std::collections::{HashMap, HashSet};
+use tree_sitter::Node;
 
 use crate::javascript_literals::JavaScriptLiteral;
 use crate::wasm_dynamic_aliases::DynamicWasmAliases;
@@ -37,7 +38,8 @@ impl DirectWasmAliases<'_> {
             mut imported_callable_bindings,
             mut lines,
         } = self;
-        if matches!(node.kind(), "import_statement" | "import_alias")
+        if (node.kind() == "import_statement"
+            || (node.kind() == "call_expression" && node.has_error()))
             && let Ok(ImportEqualsBinding { binding, module }) =
                 DirectWasmAliases::import_equals_binding(node, source)
             && (WasmModuleSources {
@@ -146,28 +148,75 @@ impl DirectWasmAliases<'_> {
         node: tree_sitter::Node<'_>,
         source: &str,
     ) -> Result<ImportEqualsBinding, ImportSyntaxFailure> {
-        let text = node
-            .utf8_text(source.as_bytes())
-            .map_err(|_| ImportSyntaxFailure::InvalidSource)?
-            .trim();
-        let assignment = text
-            .strip_prefix("import ")
-            .ok_or(ImportSyntaxFailure::NotImport)?;
-        let (binding, required) = assignment
-            .split_once('=')
+        if node.kind() == "call_expression" {
+            return Self::recovered_type_import(node, source);
+        }
+        let mut cursor = node.walk();
+        // The modifier is a token on the statement, outside the require clause.
+        let clause = node
+            .children(&mut cursor)
+            .take_while(|child| !matches!(child.kind(), "type" | "typeof"))
+            .find(|child| child.kind() == "import_require_clause")
+            .ok_or(ImportSyntaxFailure::NotRequire)?;
+        let mut cursor = clause.walk();
+        let name = clause
+            .named_children(&mut cursor)
+            .find(|child| child.kind() == "identifier")
             .ok_or(ImportSyntaxFailure::MissingAssignment)?;
-        let module = required
-            .trim()
-            .strip_prefix("require(")
-            .ok_or(ImportSyntaxFailure::NotRequire)?
-            .trim_end_matches(';')
-            .strip_suffix(')')
-            .ok_or(ImportSyntaxFailure::UnterminatedRequire)?
-            .trim()
-            .trim_matches(['\'', '"']);
+        // Namespace lookup uses the identifier spelling from the source tree.
+        // Only the module specifier is a decoded string literal.
+        let binding = name
+            .utf8_text(source.as_bytes())
+            .map_err(JavaScriptLiteralFailure::from)?
+            .to_owned();
+        let module = Self::module_specifier(clause, source)?;
+        Ok(ImportEqualsBinding { binding, module })
+    }
+
+    // The TypeScript grammar represents `import type = require("...")`
+    // as a call with the three assignment tokens inside one ERROR node.
+    fn recovered_type_import(
+        node: Node<'_>,
+        source: &str,
+    ) -> Result<ImportEqualsBinding, ImportSyntaxFailure> {
+        let statement = node
+            .parent()
+            .filter(|parent| parent.kind() == "expression_statement");
+        if statement
+            .and_then(|parent| parent.parent())
+            .is_none_or(|scope| scope.kind() != "program")
+            || node
+                .child_by_field_name("function")
+                .is_none_or(|function| function.kind() != "import")
+        {
+            return Err(ImportSyntaxFailure::NotRequire);
+        }
+        let assignment = node
+            .named_child(1)
+            .filter(Node::is_error)
+            .ok_or(ImportSyntaxFailure::MissingAssignment)?;
+        let mut cursor = assignment.walk();
+        if !assignment
+            .children(&mut cursor)
+            .map(|token| token.kind())
+            .eq(["type", "=", "require"])
+        {
+            return Err(ImportSyntaxFailure::NotRequire);
+        }
+        let literal = node
+            .child_by_field_name("arguments")
+            .filter(|arguments| arguments.named_child_count() == 1)
+            .and_then(|arguments| arguments.named_child(0))
+            .filter(|argument| argument.kind() == "string")
+            .ok_or(ImportSyntaxFailure::MissingModule)?;
+        let module = JavaScriptLiteral {
+            node: literal,
+            source,
+        }
+        .decode_static_literal()?;
         Ok(ImportEqualsBinding {
-            binding: binding.trim().to_owned(),
-            module: module.to_owned(),
+            binding: "type".to_owned(),
+            module,
         })
     }
 }
@@ -227,7 +276,7 @@ impl DirectWasmAliases<'_> {
             source,
         })
         .decode_static_literal()
-        .map_err(ImportSyntaxFailure::Literal)
+        .map_err(ImportSyntaxFailure::from)
     }
 }
 
@@ -307,17 +356,14 @@ struct ImportEqualsBinding {
     binding: String,
     module: String,
 }
-#[derive(Debug)]
-#[expect(
-    dead_code,
-    reason = "typed parse source is retained for diagnostic evolution"
-)]
+#[derive(Debug, thiserror::Error)]
 enum ImportSyntaxFailure {
-    InvalidSource,
-    NotImport,
+    #[error("missing import assignment")]
     MissingAssignment,
+    #[error("not a require call")]
     NotRequire,
-    UnterminatedRequire,
+    #[error("missing module")]
     MissingModule,
-    Literal(JavaScriptLiteralFailure),
+    #[error("{0}")]
+    Literal(#[from] JavaScriptLiteralFailure),
 }

@@ -6,6 +6,7 @@ use super::{
     ManifestDigest, ManifestDocument, ManifestPartition, ManifestPlacement, ManifestPublisher,
     Observed, Sha256Hex,
 };
+use crate::{Base64EncodingError, DocumentError, ManifestError};
 use automerge::{Automerge, ObjId, ROOT, ReadDoc, ScalarValue};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
@@ -45,7 +46,7 @@ impl CloudInventory {
 
     fn save_with_budget(&self, mut remaining: usize) -> EventResult<CloudInventorySave> {
         let InventoryState::Admitted(prior) = &self.state else {
-            return Err(EventError::InvalidManifestChange);
+            return Err(ManifestError::Uninitialized.into());
         };
         let mut partitions = Vec::with_capacity(prior.partitions.len());
         for (key, partition) in &prior.partitions {
@@ -80,23 +81,22 @@ impl CloudInventory {
         if checkpoint.target != *expected.scope
             || checkpoint.placement != placement.0.0
             || checkpoint.partitions.len() > MAX_SHARDS
-            || u64::try_from(expected.ids.len()).map_err(|_| EventError::InvalidManifestChange)?
-                > MAX_CHANGES
+            || u64::try_from(expected.ids.len()).map_err(ManifestError::Count)? > MAX_CHANGES
         {
-            return Err(EventError::InvalidManifestChange);
+            return Err(ManifestError::Checkpoint.into());
         }
         let mut remaining = MAX_ENCODED_BYTES;
         for partition in &checkpoint.partitions {
             remaining = remaining
                 .checked_sub(partition.document.len())
-                .ok_or(EventError::InvalidManifestChange)?;
+                .ok_or(ManifestError::Checkpoint)?;
         }
         let mut partitions = BTreeMap::new();
         let mut materialized = BTreeSet::new();
         for snapshot in checkpoint.partitions {
             let key = snapshot.prefix;
             if partitions.contains_key(&key) {
-                return Err(EventError::InvalidManifestChange);
+                return Err(ManifestError::DuplicatePartition.into());
             }
             let verified = VerifiedPartition::try_from(snapshot)?;
             let partition = verified.restore(&placement)?;
@@ -133,13 +133,14 @@ impl TryFrom<PartitionSnapshot> for VerifiedPartition {
     fn try_from(snapshot: PartitionSnapshot) -> EventResult<Self> {
         if snapshot.document.is_empty() || snapshot.document.len() > MAX_SHARD_BYTES.div_ceil(3) * 4
         {
-            return Err(EventError::InvalidManifestChange);
+            return Err(ManifestError::PartitionSize.into());
         }
         let bytes = STANDARD
             .decode(snapshot.document)
-            .map_err(|_| EventError::InvalidManifestChange)?;
+            .map_err(Base64EncodingError::from)
+            .map_err(ManifestError::Encoding)?;
         if bytes.len() > MAX_SHARD_BYTES || Sha256Hex::from_bytes(&bytes) != snapshot.checksum {
-            return Err(EventError::InvalidManifestChange);
+            return Err(ManifestError::PartitionChecksum.into());
         }
         Ok(Self {
             key: snapshot.prefix,
@@ -150,17 +151,18 @@ impl TryFrom<PartitionSnapshot> for VerifiedPartition {
 
 impl VerifiedPartition {
     fn restore(self, placement: &ManifestPlacement) -> EventResult<ManifestDocument> {
-        let document =
-            Automerge::load(&self.bytes).map_err(|_| EventError::InvalidManifestChange)?;
+        let document = Automerge::load(&self.bytes)
+            .map_err(DocumentError::from)
+            .map_err(ManifestError::Load)?;
         let stats = document.stats();
         let count = stats.num_changes;
         if !(1..=MAX_PARTITION_ACTORS).contains(&count)
             || stats.num_ops != count
             || stats.num_actors != count
             || !document.get_missing_deps(&[]).is_empty()
-            || u64::try_from(document.get_heads().len()).ok() != Some(count)
+            || u64::try_from(document.get_heads().len()).map_err(ManifestError::Count)? != count
         {
-            return Err(EventError::InvalidManifestChange);
+            return Err(ManifestError::Statistics.into());
         }
         // Independent additions must all be heads, with one visible true
         // marker and one operation per scoped event-derived actor.
@@ -178,7 +180,7 @@ impl VerifiedPartition {
                     .insert(change.actor.into_owned(), (change.hash, 1))
                     .is_some()
             {
-                return Err(EventError::InvalidManifestChange);
+                return Err(ManifestError::History.into());
             }
         }
         let mut actors = BTreeSet::new();
@@ -187,7 +189,7 @@ impl VerifiedPartition {
             let ManifestActorDigest { digest, partition } = ManifestActorDigest::try_from(&event)?;
             let publisher = ManifestPublisher(ManifestDigest(digest));
             let ObjId::Id(1, actor, _) = entry.id() else {
-                return Err(EventError::InvalidManifestChange);
+                return Err(ManifestError::Entry.into());
             };
             event.verify_manifest_key(&entry.key)?;
             if entry.conflict
@@ -197,11 +199,13 @@ impl VerifiedPartition {
                 || !tips.contains_key(&actor)
                 || !actors.insert(actor)
             {
-                return Err(EventError::InvalidManifestChange);
+                return Err(ManifestError::Entry.into());
             }
         }
-        if actors.len() != tips.len() || u64::try_from(actors.len()).ok() != Some(count) {
-            return Err(EventError::InvalidManifestChange);
+        if actors.len() != tips.len()
+            || u64::try_from(actors.len()).map_err(ManifestError::Count)? != count
+        {
+            return Err(ManifestError::Actors.into());
         }
         Ok(ManifestDocument {
             document,
@@ -222,7 +226,7 @@ mod tests {
         fn checkpoint(&self) -> EventResult<CloudInventoryCheckpoint> {
             match self.bounded_checkpoint()? {
                 CloudInventorySave::Ready(saved) => Ok(saved),
-                CloudInventorySave::TooLarge => Err(EventError::InvalidManifestChange),
+                CloudInventorySave::TooLarge => Err(ManifestError::Checkpoint.into()),
             }
         }
     }
@@ -346,7 +350,7 @@ mod tests {
         misplaced
             .partitions
             .first_mut()
-            .ok_or(EventError::InvalidManifestChange)?
+            .ok_or(ManifestError::Checkpoint)?
             .prefix = serde_json::from_str("[0,0]")?;
         assert!(CloudInventory::restore(misplaced, CloudInventoryUpdate::from(&fixture)).is_err());
         Ok(())
@@ -357,10 +361,7 @@ mod tests {
         use automerge::transaction::Transactable;
 
         let fixture = Fixture::small()?;
-        let key = fixture
-            .ids
-            .first()
-            .ok_or(EventError::InvalidManifestChange)?;
+        let key = fixture.ids.first().ok_or(ManifestError::Checkpoint)?;
         let actor = ManifestPublisher(ManifestDigest(ManifestActorDigest::try_from(key)?.digest))
             .actor(&ManifestPlacement::try_from(&fixture.placement)?);
         let mut document = Automerge::new().with_actor(actor.clone());
@@ -374,7 +375,7 @@ mod tests {
             let shard = saved
                 .partitions
                 .first_mut()
-                .ok_or(EventError::InvalidManifestChange)?;
+                .ok_or(ManifestError::Checkpoint)?;
             let bytes = document.save_nocompress();
             shard.checksum = Sha256Hex::from_bytes(&bytes);
             shard.document = STANDARD.encode(bytes);
@@ -390,7 +391,7 @@ mod tests {
         let shard = saved
             .partitions
             .first_mut()
-            .ok_or(EventError::InvalidManifestChange)?;
+            .ok_or(ManifestError::Checkpoint)?;
         let bytes = noncanonical.save_nocompress();
         shard.checksum = Sha256Hex::from_bytes(&bytes);
         shard.document = STANDARD.encode(bytes);
@@ -413,7 +414,7 @@ mod tests {
             let shard = damaged
                 .partitions
                 .first_mut()
-                .ok_or(EventError::InvalidManifestChange)?;
+                .ok_or(ManifestError::Checkpoint)?;
             shard.document = malformed;
             shard.checksum = Sha256Hex::from_bytes(b"invalid");
             assert!(
@@ -425,7 +426,7 @@ mod tests {
             oversized
                 .partitions
                 .pop()
-                .ok_or(EventError::InvalidManifestChange)?;
+                .ok_or(ManifestError::Checkpoint)?;
             MAX_SHARDS + 1
         ];
         assert!(CloudInventory::restore(oversized, CloudInventoryUpdate::from(&fixture)).is_err());

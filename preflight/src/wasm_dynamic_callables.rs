@@ -288,10 +288,7 @@ impl DynamicWasmCallables<'_> {
         source: &str,
         provenance: BindingProvenance,
     ) -> Result<ScopedBinding, ScopeAdmissionFailure> {
-        let name = binding
-            .utf8_text(source.as_bytes())
-            .map_err(|_| ScopeAdmissionFailure::InvalidSource)?
-            .to_owned();
+        let name = binding.utf8_text(source.as_bytes())?.to_owned();
         let mut ancestor = binding.parent();
         while let Some(function) = ancestor {
             if matches!(

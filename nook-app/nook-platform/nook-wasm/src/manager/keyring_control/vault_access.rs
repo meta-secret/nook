@@ -6,6 +6,7 @@
 //! revocations rotate the vault first, then the keyring records the vault's
 //! current key epoch for every active member.
 
+use crate::manager::ManagerError;
 use crate::{TypedInput, TypedOutput};
 use nook_core::{
     AuthProvidersSnapshot, EventLogLocation, KeyringControlState, KeyringNameStatus,
@@ -95,8 +96,12 @@ impl NookVaultManager {
             return Err(error.into());
         }
         if let ListedVaultEnrollment::Enroll(app) = enrollment {
-            let records = self.vault.meta.to_stored_records();
-            if let Err(error) = self.persist_self_enrolled_membership(&records, app).await {
+            let enrollment = async {
+                let records = self.stored_records_snapshot()?;
+                self.persist_self_enrolled_membership(&records, app).await
+            }
+            .await;
+            if let Err(error) = enrollment {
                 self.reset_vault_session();
                 return Err(error.into());
             }
@@ -131,11 +136,9 @@ impl NookVaultManager {
     ) -> Result<tsify::Ts<StorageProvider>, crate::NookRejection> {
         let snapshot = snapshot.decode()?;
         let store_id = StoreId::parse(store_id)?;
-        let Ok(row) = snapshot.vault_row(&store_id) else {
-            return Err(
-                NookError::Precondition(nook_core::EnginePrecondition::VaultNotAtProvider).into(),
-            );
-        };
+        let row = snapshot
+            .vault_row(&store_id)
+            .map_err(ManagerError::VaultProvider)?;
         Ok(row.encode()?)
     }
 

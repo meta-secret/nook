@@ -5,6 +5,7 @@ use crate::manager::search_catalog::extension_hint::{
     NookEncryptedSearchCatalogHint, NookExtensionLocalEventLogUpdate,
 };
 use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
+use crate::test_fixtures::FixtureFailure;
 use nook_core::{
     AuthEnvelopes, DeviceSigningPublicKey, MemberLabel, SearchCatalogHintAdmitRequest,
     SearchCatalogHintContext, SignedSearchCatalogHint, VaultEvent, VaultEventBody,
@@ -25,11 +26,13 @@ impl CatalogPairingFixture {
         extension
             .begin_local_keyring_creation("Synthetic extension")
             .await
-            .map_err(|_| anyhow::anyhow!("begin independent extension keyring"))?;
+            .map_err(FixtureFailure::from)
+            .context("begin independent extension keyring")?;
         extension
             .protect_passkey_fixture()
             .await
-            .map_err(|_| anyhow::anyhow!("protect independent extension keyring"))?;
+            .map_err(FixtureFailure::from)
+            .context("protect independent extension keyring")?;
         let device = extension.device_identity()?;
         let signing_key =
             nook_core::DeviceSigningPublicKey::from(&extension.ensure_signing_identity().await?);
@@ -138,7 +141,8 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
             fixture.signing_public_key.as_str(),
         )
         .await
-        .map_err(|_| anyhow::anyhow!("open source vault for catalog fixture"))?;
+        .map_err(FixtureFailure::from)
+        .context("open source vault for catalog fixture")?;
     publisher.application = VaultApplication::Simple;
     let pairing = CatalogPairingFixture::new(&publisher).await?;
     let receipt = pairing.receipt(&fixture)?;
@@ -163,7 +167,8 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
     publisher
         .import_bitwarden_json(serde_json::to_string(&bitwarden)?, String::new())
         .await
-        .map_err(|_| anyhow::anyhow!("import synthetic catalog login"))?;
+        .map_err(FixtureFailure::from)
+        .context("import synthetic catalog login")?;
     fixture.records = publisher
         .export_event_log_records()
         .await?
@@ -174,7 +179,8 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
     let hint = publisher
         .export_extension_search_catalog_hint_js(&fixture.store_id)
         .await
-        .map_err(|_| anyhow::anyhow!("export real encrypted catalog hint"))?
+        .map_err(FixtureFailure::from)
+        .context("export real encrypted catalog hint")?
         .decode()?;
     let NookEncryptedSearchCatalogHint::Sealed { encoded } = &hint else {
         anyhow::bail!("source did not produce a catalog hint");
@@ -225,12 +231,14 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
         .with_local_update(&Ts::<NookExtensionLocalEventLogUpdate>::new_unchecked(
             update,
         ))
-        .map_err(|_| anyhow::anyhow!("prepare typed positive event update"))?;
+        .map_err(FixtureFailure::from)
+        .context("prepare typed positive event update")?;
     let status = receiver
         .import_extension_local_event_log_update_js(update)
         .await
         .and_then(|status| status.to_object())
-        .map_err(|_| anyhow::anyhow!("accept signed event update with encrypted cache"))?;
+        .map_err(FixtureFailure::from)
+        .context("accept signed event update with encrypted cache")?;
     let status: nook_core::ImportedExtensionEventLog =
         serde_wasm_bindgen::from_value(status.into()).map_err(crate::NookError::from)?;
     assert!(status.access_granted);
@@ -246,11 +254,13 @@ async fn valid_encrypted_catalog_survives_local_pairing_and_is_reused_after_open
             fixture.signing_public_key.as_str(),
         )
         .await
-        .map_err(|_| anyhow::anyhow!("authorize a fresh extension reader"))?;
+        .map_err(FixtureFailure::from)
+        .context("authorize a fresh extension reader")?;
     let accounts = reader
         .list_website_login_accounts(ORIGIN)
         .await
-        .map_err(|_| anyhow::anyhow!("match the imported synthetic login"))?;
+        .map_err(FixtureFailure::from)
+        .context("match the imported synthetic login")?;
     let [account] = accounts.as_slice() else {
         anyhow::bail!("expected exactly one matched login");
     };
@@ -267,7 +277,7 @@ async fn two_head_revocation_excludes_removed_grants_from_signed_checkpoint() ->
 
     let mut owner = NookVaultManager::new();
     WasmFixture::js(owner.delete_local_browser_data().await)?;
-    let identity = AppKey::generate()?;
+    let identity = AppKey::generate();
     owner.protect_test_identity(&identity).await?;
     owner.initialize_genesis_vault(&identity)?;
     WasmFixture::js(owner.initialize_empty().await)?;
@@ -360,7 +370,7 @@ async fn sole_head_revocation_preserves_a_concurrent_secret_in_the_signed_checkp
 
     let mut owner = NookVaultManager::new();
     WasmFixture::js(owner.delete_local_browser_data().await)?;
-    let identity = AppKey::generate()?;
+    let identity = AppKey::generate();
     owner.protect_test_identity(&identity).await?;
     owner.initialize_genesis_vault(&identity)?;
     WasmFixture::js(owner.initialize_empty().await)?;
@@ -444,7 +454,8 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
     owner
         .open_listed_vault(&initial, target.as_str(), 20)
         .await
-        .map_err(|error| anyhow::anyhow!("open owner vault: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("open owner vault")?;
     let pairing = CatalogPairingFixture::new(&owner).await?;
     let auth_id = pairing.device.auth_id().to_string();
     let device_id = pairing.device.app_id().clone();
@@ -452,7 +463,7 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
     receiver.use_unlocked_app_key(&pairing.device, Default::default());
     receiver
         .begin_vault_session(target.as_str())
-        .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        .map_err(FixtureFailure::from)?;
     receiver
         .append_vault_operations(vec![VaultOperation::JoinRequested {
             device_id: device_id.clone(),
@@ -479,7 +490,8 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
     owner
         .approve_join_request(device_id.to_string())
         .await
-        .map_err(|error| anyhow::anyhow!("approve receiver: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("approve receiver")?;
     fixture.records = owner
         .export_event_log_records()
         .await?
@@ -493,11 +505,13 @@ async fn listed_vault_rejects_an_older_approved_cloud_copy_after_local_revocatio
     receiver
         .open_listed_vault(&stale, target.as_str(), 20)
         .await
-        .map_err(|error| anyhow::anyhow!("open before revocation: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("open before revocation")?;
     owner
         .revoke_vault_member(auth_id)
         .await
-        .map_err(|error| anyhow::anyhow!("revoke receiver: {error:?}"))?;
+        .map_err(FixtureFailure::from)
+        .context("revoke receiver")?;
     let graph = NookDatabase::load_local_event_store(target.as_str())
         .await?
         .load_graph(target.as_str())?;

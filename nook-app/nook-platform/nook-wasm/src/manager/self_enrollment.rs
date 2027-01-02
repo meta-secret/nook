@@ -68,6 +68,7 @@ impl NookVaultManager {
 mod browser_tests {
     use super::*;
     use crate::NookDatabase;
+    use anyhow::Context as _;
 
     use nook_core::AppKey;
     use wasm_bindgen_test::*;
@@ -77,19 +78,19 @@ mod browser_tests {
     #[wasm_bindgen_test]
     async fn self_enrolled_membership_adds_an_authorized_member() -> anyhow::Result<()> {
         let keys = nook_core::VaultKeys::generate()?;
-        let owner_identity = AppKey::generate()?;
-        let joiner_identity = AppKey::generate()?;
+        let owner_identity = AppKey::generate();
+        let joiner_identity = AppKey::generate();
         let mut manager = NookVaultManager::new();
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
         manager.protect_test_identity(&owner_identity).await?;
         manager.apply_genesis_vault_keys(&owner_identity, keys)?;
         manager.bootstrap_event_log_genesis().await?;
-        let records = manager.vault.meta.to_stored_records();
+        let records = manager.stored_records_snapshot()?;
 
         manager
             .persist_self_enrolled_membership(&records, &joiner_identity)
             .await
-            .map_err(|error| anyhow::anyhow!("membership persistence failed: {error:?}"))?;
+            .context("membership persistence failed")?;
         let graph = NookDatabase::load_local_event_store(&manager.vault.store_id)
             .await?
             .load_graph(&manager.vault.store_id)?;
@@ -109,9 +110,9 @@ mod browser_tests {
     }
 
     #[wasm_bindgen_test]
-    async fn self_enrolled_membership_requires_an_event_log() -> anyhow::Result<()> {
+    async fn self_enrolled_membership_requires_an_event_log() {
         let mut manager = NookVaultManager::new();
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let result = manager
             .persist_self_enrolled_membership(&[], &identity)
             .await;
@@ -119,6 +120,5 @@ mod browser_tests {
             result.is_err(),
             "membership persistence without an event log must fail"
         );
-        Ok(())
     }
 }

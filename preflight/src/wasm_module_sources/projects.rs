@@ -1,4 +1,5 @@
 use super::inputs::ModuleInputs;
+use crate::ScanError;
 use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::io;
@@ -88,7 +89,9 @@ impl WebWorkspace {
         let parsed = Rc::new(ModuleInputs::parse(files.iter().cloned().chain(generated)));
         let mut groups = BTreeMap::<WebSurface, Vec<PathBuf>>::new();
         for path in files {
-            let relative = path.strip_prefix(&self.web).map_err(io::Error::other)?;
+            let relative = path
+                .strip_prefix(&self.web)
+                .map_err(ScanError::RelativePath)?;
             for surface in self.surfaces(relative) {
                 groups.entry(surface).or_default().push(path.clone());
             }
@@ -149,9 +152,30 @@ mod tests {
                 if let Ok(target) = project.inputs.source(path).resolve(specifier) {
                     targets.insert(target.strip_prefix(&self.ws.web)?.to_path_buf());
                 }
+                project.inputs.finish()?;
             }
             Ok(targets)
         }
+    }
+
+    #[test]
+    fn an_invalid_local_package_is_not_an_empty_target_set() -> anyhow::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let checkout = WebWorkspace::at(temp.path())?;
+        fs::create_dir_all(checkout.web.join("local"))?;
+        fs::write(checkout.web.join("main.ts"), "")?;
+        fs::write(checkout.web.join("local/package.json"), "{")?;
+        let consumer = checkout.consumer("main.ts");
+        assert!(consumer.targets("third-party")?.is_empty());
+        let Err(error) = consumer.targets("./local") else {
+            anyhow::bail!("a malformed package must fail the target query");
+        };
+        assert!(
+            error
+                .chain()
+                .any(|cause| cause.is::<oxc_resolver::ResolveError>())
+        );
+        Ok(())
     }
 
     #[test]
@@ -286,10 +310,7 @@ mod tests {
         let projects = checkout.collect(vec![source.clone()])?;
         fs::remove_file(&artifact)?;
         for project in projects {
-            let installed = project
-                .inputs
-                .module(&artifact)
-                .map_err(|e| anyhow::anyhow!("{e:?}"))?;
+            let installed = project.inputs.module(&artifact)?;
             assert!(installed.source.contains("generate_secret_id"));
         }
         for project in checkout.collect(vec![source])? {

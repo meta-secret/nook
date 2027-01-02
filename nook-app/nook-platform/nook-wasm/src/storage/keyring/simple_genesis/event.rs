@@ -10,8 +10,8 @@ use super::{
 };
 use crate::IndexedDbUpdate;
 use crate::StoredStringRecord;
-use crate::storage::keyring::CheckedKeyringSigningMaterial;
 use crate::storage::keyring::local_key_store::GenesisOwner;
+use crate::storage::keyring::{CheckedKeyringSigningMaterial, KeyringOperationError};
 use crate::{NookError, storage::indexed_db};
 use indexed_db::{AtomicStringWrite, StringUpdateGuard, StringUpdateResult};
 use nook_core::{
@@ -129,7 +129,7 @@ impl PreparedSimpleGenesisEvent<'_> {
                 let signed = self.signer.sign_event(self.body)?;
                 let bytes = VaultEvent::serialize_event_storage_yaml(&signed)?;
                 let event_yaml = EventStorageDocument::try_from(&bytes)
-                    .map_err(|error| NookError::Serialization(error.to_string()))?;
+                    .map_err(KeyringOperationError::GenesisText)?;
                 current.event_state = PendingSimpleGenesisEvent::EventPinned {
                     event_yaml,
                     signing_seed_envelope: self.proposed_signing_seed_envelope,
@@ -143,7 +143,7 @@ impl PreparedSimpleGenesisEvent<'_> {
                 let seed = SigningSeedHex::try_from(
                     self.app_key
                         .open_utf8(signing_seed_envelope)
-                        .map_err(|error| NookError::Database(error.to_string()))?,
+                        .map_err(KeyringOperationError::Membership)?,
                 )
                 .map_err(nook_core::EventError::from)?;
                 let restored =
@@ -221,8 +221,8 @@ mod tests {
         signer: CheckedKeyringSigningMaterial,
     }
     impl PinningFixture {
-        async fn new() -> Result<Self, NookError> {
-            let app_key = AppKey::generate()?;
+        async fn new() -> anyhow::Result<Self> {
+            let app_key = AppKey::generate();
             let wrapped = NookDatabase::passkey_fixture(&app_key)?;
             NookDatabase::save_new_protected_local_keyring(
                 crate::KeyringDbSaveNewProtectedLocalKeyring {
@@ -241,10 +241,7 @@ mod tests {
             }
             .begin_or_resume()
             .await?;
-            let mut body = EventFixture::new()
-                .map_err(|_| NookError::invariant("Invalid fixture event"))?
-                .event
-                .body;
+            let mut body = EventFixture::new()?.event.body;
             body.actor_id = signer.identity().actor_id()?;
             body.actor_signing_public_key = signer.identity().into();
             body.store_id = pending.store_id.clone();
@@ -284,8 +281,8 @@ mod tests {
         )
     )]
     #[wasm_bindgen_test]
-    async fn pinning_rejects_each_changed_marker_keyring_without_overwriting()
-    -> Result<(), NookError> {
+    async fn pinning_rejects_each_changed_marker_keyring_without_overwriting() -> anyhow::Result<()>
+    {
         NookDatabase::clear_vault_db().await?;
         let fixture = PinningFixture::new().await?;
         let original = fixture.marker().await?;
@@ -305,7 +302,7 @@ mod tests {
         assert_ne!(different_keyring.keyring_id, fixture.pending.keyring_id);
         assert_ne!(different_time.created_at, fixture.pending.created_at);
         // A signer cannot be reassigned before preparation or in a concurrent tab.
-        let other_app = AppKey::generate()?;
+        let other_app = AppKey::generate();
         assert!(matches!(
             fixture.pending.prepare_event(SimpleGenesisEventInput {
                 app_key: &other_app,
@@ -334,7 +331,8 @@ mod tests {
             );
             replacement.assert_wire(&fixture.marker().await?);
         }
-        NookDatabase::clear_vault_db().await
+        NookDatabase::clear_vault_db().await?;
+        Ok(())
     }
     #[cfg_attr(
         dylint_lib = "nook_domain_api",
@@ -386,8 +384,8 @@ mod tests {
         )
     )]
     #[wasm_bindgen_test]
-    async fn prepared_event_drop_preserves_marker_and_consumption_pins_once()
-    -> Result<(), NookError> {
+    async fn prepared_event_drop_preserves_marker_and_consumption_pins_once() -> anyhow::Result<()>
+    {
         NookDatabase::clear_vault_db().await?;
         let fixture = PinningFixture::new().await?;
         let original = fixture.marker().await?;
@@ -414,7 +412,7 @@ mod tests {
         let PendingSimpleGenesisEvent::EventPinned { event_yaml, .. } =
             PendingSimpleGenesis::try_from(stored.as_str())?.event_state
         else {
-            return Err(NookError::invariant("Expected a pinned genesis event"));
+            anyhow::bail!("Expected a pinned genesis event");
         };
         assert_eq!(EventStorageBytes::from(&event_yaml), pinned.event);
         assert!(stored.contains("signingSeedEnvelope"));
@@ -425,6 +423,7 @@ mod tests {
         assert_eq!(resumed.event, pinned.event);
         assert_eq!(resumed.signing_public_key, pinned.signing_public_key);
         assert_eq!(fixture.marker().await?, stored);
-        NookDatabase::clear_vault_db().await
+        NookDatabase::clear_vault_db().await?;
+        Ok(())
     }
 }

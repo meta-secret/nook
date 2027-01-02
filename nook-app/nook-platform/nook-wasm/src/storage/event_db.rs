@@ -1,6 +1,7 @@
 //! `IndexedDB` persistence for the immutable vault event log.
 
 use crate::StoredStringRecord;
+use crate::storage::error::StoreOperation;
 
 use crate::{NookDatabase, NookError};
 mod cleanup;
@@ -12,6 +13,7 @@ mod witness;
 
 use rexie::TransactionMode;
 
+pub(super) use security_epoch::AppendOperation;
 pub(crate) use security_epoch::{
     EpochPairAppend, EventAppend, InventoryCoverage, LocalInventory, RemoteEventUnion,
     VaultEventPersistence,
@@ -219,25 +221,26 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&[store_name], TransactionMode::ReadOnly)
-            .map_err(|e| NookError::IndexedDb(format!("Transaction error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Transaction.failed(source))?;
         let store = transaction
             .store(store_name)
-            .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Store.failed(source))?;
         let js_key = serde_wasm_bindgen::to_value(key)
-            .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Serialization.failed(source))?;
         let value = store
             .get(js_key)
             .await
-            .map_err(|e| NookError::IndexedDb(format!("Get error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Get.failed(source))?;
         transaction
             .done()
             .await
-            .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
+            .and_then(NookDatabase::require_commit)
+            .map_err(|source| StoreOperation::TransactionDone.failed(source))?;
         match value {
             None => Ok(StoredStringRecord::MissingKey),
             Some(val) if val.is_undefined() || val.is_null() => Ok(StoredStringRecord::MissingKey),
             Some(val) => serde_wasm_bindgen::from_value(val)
-                .map_err(|_| NookError::IndexedDb("Stored string decode error".to_owned()))
+                .map_err(|source| StoreOperation::StoredStringDecode.failed(source))
                 .map(StoredStringRecord::Stored),
         }
     }
@@ -268,23 +271,23 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&[store_name], TransactionMode::ReadWrite)
-            .map_err(|e| NookError::IndexedDb(format!("Transaction error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Transaction.failed(source))?;
         let store = transaction
             .store(store_name)
-            .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Store.failed(source))?;
         let js_key = serde_wasm_bindgen::to_value(key)
-            .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Serialization.failed(source))?;
         let js_value = serde_wasm_bindgen::to_value(&value)
-            .map_err(|_| NookError::IndexedDb("Stored string encode error".to_owned()))?;
+            .map_err(|source| StoreOperation::StoredStringEncode.failed(source))?;
         store
             .put(&js_value, Some(&js_key))
             .await
-            .map_err(|e| NookError::IndexedDb(format!("Put error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Put.failed(source))?;
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
+            .map_err(|source| StoreOperation::TransactionDone.failed(source))?;
         Ok(())
     }
 }
@@ -295,21 +298,21 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&[store_name], TransactionMode::ReadWrite)
-            .map_err(|e| NookError::IndexedDb(format!("Transaction error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Transaction.failed(source))?;
         let store = transaction
             .store(store_name)
-            .map_err(|e| NookError::IndexedDb(format!("Store error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Store.failed(source))?;
         let js_key = serde_wasm_bindgen::to_value(key)
-            .map_err(|e| NookError::IndexedDb(format!("Serialization error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Serialization.failed(source))?;
         store
             .delete(js_key)
             .await
-            .map_err(|e| NookError::IndexedDb(format!("Delete error: {e:?}")))?;
+            .map_err(|source| StoreOperation::Delete.failed(source))?;
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| NookError::IndexedDb(format!("Transaction done error: {e:?}")))?;
+            .map_err(|source| StoreOperation::TransactionDone.failed(source))?;
         Ok(())
     }
 }
@@ -366,8 +369,7 @@ impl NookDatabase {
         {
             StoredStringRecord::MissingKey => Ok(Vec::new()),
             StoredStringRecord::Stored(json) => {
-                let heads: Vec<String> = serde_json::from_str(&json)
-                    .map_err(|e| NookError::Serialization(e.to_string()))?;
+                let heads: Vec<String> = serde_json::from_str(&json)?;
                 heads
                     .into_iter()
                     .map(|id| EventId::try_from(id).map_err(NookError::from))
@@ -380,8 +382,7 @@ impl NookDatabase {
 impl NookDatabase {
     pub(crate) async fn save_heads(request: EventDbSaveHeads<'_>) -> Result<(), NookError> {
         let EventDbSaveHeads { store_id, heads } = request;
-        let json =
-            serde_json::to_string(heads).map_err(|e| NookError::Serialization(e.to_string()))?;
+        let json = serde_json::to_string(heads).map_err(NookError::JsonEncoding)?;
         NookDatabase::store_put(EventDbStorePut {
             store_name: STORE_PROJECTIONS,
             key: &NookDatabase::heads_key(store_id),
@@ -444,8 +445,7 @@ impl NookDatabase {
         })
         .await?
         {
-            let ids: Vec<String> = serde_json::from_str(&list_json)
-                .map_err(|e| NookError::Serialization(e.to_string()))?;
+            let ids: Vec<String> = serde_json::from_str(&list_json)?;
             IndexedEvents::validate_physical_ids(&ids)?;
             for raw_id in ids {
                 let key = VaultEventRow::from(EventDbEventKey {
@@ -478,10 +478,10 @@ impl NookDatabase {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&[STORE_EVENTS], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(format!("Event transaction error: {error:?}")))?;
-        let store = transaction.store(STORE_EVENTS).map_err(|error| {
-            NookError::IndexedDb(format!("Event transaction store error: {error:?}"))
-        })?;
+            .map_err(|source| StoreOperation::EventTransaction.failed(source))?;
+        let store = transaction
+            .store(STORE_EVENTS)
+            .map_err(|source| StoreOperation::EventTransactionStore.failed(source))?;
         NookDatabase::save_event_bytes_to_store(EventDbSaveEventBytesToStore {
             store: &store,
             store_id,
@@ -493,9 +493,7 @@ impl NookDatabase {
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Event transaction completion error: {error:?}"))
-            })
+            .map_err(|source| StoreOperation::EventTransactionCompletion.failed(source))
     }
 }
 
@@ -509,42 +507,37 @@ impl NookDatabase {
             event_id,
             bytes,
         } = request;
-        let value = EventStorageText::try_from(bytes)
-            .map_err(|e| NookError::Serialization(format!("Event bytes not UTF-8: {e}")))?;
+        let value = EventStorageText::try_from(bytes)?;
         if Self::checked_vault_event(bytes)?.id()? != *event_id {
             return Err(NookError::Serialization(
                 "Stored event ID does not match its body".to_owned(),
             ));
         }
         let index_key = serde_wasm_bindgen::to_value(&format!("event_index:{store_id}"))
-            .map_err(|error| NookError::IndexedDb(format!("Event index key error: {error:?}")))?;
+            .map_err(|source| StoreOperation::EventIndexKey.failed(source))?;
         let index_value = store
             .get(index_key.clone())
             .await
-            .map_err(|error| NookError::IndexedDb(format!("Event index read error: {error:?}")))?;
+            .map_err(|source| StoreOperation::EventIndexRead.failed(source))?;
         let mut ids: Vec<String> =
             match index_value.filter(|value| !value.is_undefined() && !value.is_null()) {
                 None => Vec::new(),
                 Some(value) => {
-                    let json: String = serde_wasm_bindgen::from_value(value).map_err(|error| {
-                        NookError::IndexedDb(format!("Event index decode error: {error:?}"))
-                    })?;
-                    serde_json::from_str(&json)
-                        .map_err(|error| NookError::Serialization(error.to_string()))?
+                    let json: String = serde_wasm_bindgen::from_value(value)
+                        .map_err(|source| StoreOperation::EventIndexDecode.failed(source))?;
+                    serde_json::from_str(&json)?
                 }
             };
         let name = IndexName::Appended(event_id);
         let key = name.record_key(store_id);
         let event_key = serde_wasm_bindgen::to_value(&key)
-            .map_err(|error| NookError::IndexedDb(format!("Event key error: {error:?}")))?;
+            .map_err(|source| StoreOperation::EventKey.failed(source))?;
         let event_value = serde_wasm_bindgen::to_value(&value)
-            .map_err(|error| NookError::IndexedDb(format!("Event value error: {error:?}")))?;
+            .map_err(|source| StoreOperation::EventValue.failed(source))?;
         store
             .put(&event_value, Some(&event_key))
             .await
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Event transaction write error: {error:?}"))
-            })?;
+            .map_err(|source| StoreOperation::EventTransactionWrite.failed(source))?;
         if !ids
             .iter()
             .any(|raw| IndexName::Persisted(raw).record_key(store_id) == key)
@@ -556,17 +549,13 @@ impl NookDatabase {
                 .collect::<Vec<_>>();
             let at = names.partition_point(|existing| existing.record_key(store_id) < key);
             names.insert(at, name);
-            let json = serde_json::to_string(&names)
-                .map_err(|e| NookError::Serialization(e.to_string()))?;
-            let index_value = serde_wasm_bindgen::to_value(&json).map_err(|error| {
-                NookError::IndexedDb(format!("Event index value error: {error:?}"))
-            })?;
+            let json = serde_json::to_string(&names).map_err(NookError::JsonEncoding)?;
+            let index_value = serde_wasm_bindgen::to_value(&json)
+                .map_err(|source| StoreOperation::EventIndexValue.failed(source))?;
             store
                 .put(&index_value, Some(&index_key))
                 .await
-                .map_err(|error| {
-                    NookError::IndexedDb(format!("Event index write error: {error:?}"))
-                })?;
+                .map_err(|source| StoreOperation::EventIndexWrite.failed(source))?;
         }
         Ok(())
     }
@@ -592,8 +581,7 @@ mod tests {
             store_name: STORE_EVENTS,
             key: &index_key,
             value: EventDbValue::Text(
-                &serde_json::to_string(&vec![event_id])
-                    .map_err(|error| NookError::Serialization(error.to_string()))?,
+                &serde_json::to_string(&vec![event_id]).map_err(NookError::JsonEncoding)?,
             ),
         })
         .await?;
@@ -601,19 +589,21 @@ mod tests {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&[STORE_EVENTS], TransactionMode::ReadOnly)
-            .map_err(|error| NookError::IndexedDb(format!("Test transaction error: {error:?}")))?;
-        let store = transaction.store(STORE_EVENTS).map_err(|error| {
-            NookError::IndexedDb(format!("Test transaction store error: {error:?}"))
-        })?;
+            .map_err(|source| StoreOperation::TestTransaction.failed(source))?;
+        let store = transaction
+            .store(STORE_EVENTS)
+            .map_err(|source| StoreOperation::TestTransactionStore.failed(source))?;
         let result =
             NookDatabase::load_local_event_store_from_store(EventDbLoadLocalEventStoreFromStore {
                 store: &store,
                 store_id,
             })
             .await;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Test transaction completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|source| StoreOperation::TestTransactionCompletion.failed(source))?;
         NookDatabase::store_delete(EventDbStoreDelete {
             store_name: STORE_EVENTS,
             key: &index_key,
@@ -626,6 +616,10 @@ mod tests {
             ));
         };
         assert!(error.to_string().contains("references missing event"));
+        let missing = EventId::parse(event_id)?;
+        assert!(
+            matches!(error, NookError::Storage(crate::storage::StorageError::MissingIndexedEvent(id)) if id == missing)
+        );
         Ok(())
     }
 
@@ -655,6 +649,7 @@ mod tests {
             ));
         };
         assert!(error.to_string().contains("Invalid indexed event id"));
+        assert!(!format!("{error:?} {error}").contains("not-an-event-id"));
         Ok(())
     }
 
@@ -670,19 +665,21 @@ mod tests {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&[STORE_EVENTS], TransactionMode::ReadOnly)
-            .map_err(|error| NookError::IndexedDb(format!("Test transaction error: {error:?}")))?;
-        let store = transaction.store(STORE_EVENTS).map_err(|error| {
-            NookError::IndexedDb(format!("Test transaction store error: {error:?}"))
-        })?;
+            .map_err(|source| StoreOperation::TestTransaction.failed(source))?;
+        let store = transaction
+            .store(STORE_EVENTS)
+            .map_err(|source| StoreOperation::TestTransactionStore.failed(source))?;
         let result =
             NookDatabase::load_local_event_store_from_store(EventDbLoadLocalEventStoreFromStore {
                 store: &store,
                 store_id,
             })
             .await;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Test transaction completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|source| StoreOperation::TestTransactionCompletion.failed(source))?;
         row_key.remove_fixture().await?;
 
         let Err(error) = result else {
@@ -791,34 +788,35 @@ mod tests {
             store_name: STORE_EVENTS,
             key: &index_key,
             value: EventDbValue::Text(
-                &serde_json::to_string(&vec![indexed_id])
-                    .map_err(|error| NookError::Serialization(error.to_string()))?,
+                &serde_json::to_string(&vec![indexed_id]).map_err(NookError::JsonEncoding)?,
             ),
         })
         .await?;
         row_key
             .install_fixture(EventDbValue::Text(
                 &String::from_utf8(event_bytes.into())
-                    .map_err(|error| NookError::Serialization(error.to_string()))?,
+                    .map_err(|error| crate::storage::StorageError::EventText(error.utf8_error()))?,
             ))
             .await?;
 
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&[STORE_EVENTS], TransactionMode::ReadOnly)
-            .map_err(|error| NookError::IndexedDb(format!("Test transaction error: {error:?}")))?;
-        let store = transaction.store(STORE_EVENTS).map_err(|error| {
-            NookError::IndexedDb(format!("Test transaction store error: {error:?}"))
-        })?;
+            .map_err(|source| StoreOperation::TestTransaction.failed(source))?;
+        let store = transaction
+            .store(STORE_EVENTS)
+            .map_err(|source| StoreOperation::TestTransactionStore.failed(source))?;
         let result =
             NookDatabase::load_local_event_store_from_store(EventDbLoadLocalEventStoreFromStore {
                 store: &store,
                 store_id: store_id.as_str(),
             })
             .await;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Test transaction completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|source| StoreOperation::TestTransactionCompletion.failed(source))?;
         row_key.remove_fixture().await?;
         NookDatabase::store_delete(EventDbStoreDelete {
             store_name: STORE_EVENTS,
@@ -844,9 +842,9 @@ mod tests {
         })
         .await;
         assert!(matches!(
-            error,
-            Err(NookError::Serialization(message)) if message.starts_with("Event bytes not UTF-8:")
-        ));
+                    error,
+        Err(error @ NookError::EventUtf8(_)) if error.to_string().starts_with("Serialization error: Event bytes not UTF-8:")
+                ));
         Ok(())
     }
 }

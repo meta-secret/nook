@@ -190,7 +190,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn selected_vault_context_resolves_current_browser() -> anyhow::Result<()> {
-        let personal_key = AppKey::generate()?;
+        let personal_key = AppKey::generate();
         let store_id = nook_core::StoreId::generate()?;
         let mut personal =
             Keyring::create_with_app_key("Personal", &personal_key, MemberLabelState::Unnamed)?;
@@ -251,8 +251,8 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn selected_vault_context_keeps_other_browser_keyring_without_current() -> anyhow::Result<()> {
-        let work_key = AppKey::generate()?;
-        let travel_key = AppKey::generate()?;
+        let work_key = AppKey::generate();
+        let travel_key = AppKey::generate();
         let work = Keyring::create_with_app_key("Work", &work_key, MemberLabelState::Unnamed)?;
         let travel =
             Keyring::create_with_app_key("Travel", &travel_key, MemberLabelState::Unnamed)?;

@@ -27,7 +27,7 @@ impl NookVaultManager {
         if !self
             .vault
             .architecture
-            .can_create_secret_with_records(&self.stored_records_snapshot())
+            .can_create_secret_with_records(&self.stored_records_snapshot()?)
         {
             return Err(NookError::Database(
                 "Sentinel vault is not ready for secret creation.".to_owned(),
@@ -197,7 +197,7 @@ impl NookVaultManager {
         if !self
             .vault
             .architecture
-            .can_create_secret_with_records(&self.stored_records_snapshot())
+            .can_create_secret_with_records(&self.stored_records_snapshot()?)
         {
             return Err(NookError::Database(
                 "Sentinel vault is not ready for secret creation.".to_owned(),
@@ -375,7 +375,14 @@ impl ProviderVisit<'_> {
 
     async fn finish_flush(self, result: Result<(), NookError>) -> Result<(), NookError> {
         // Always restore after flushing. A write failure takes precedence.
-        result.and(self.restore().await)
+        match (result, self.restore().await) {
+            (Err(operation), Err(restore)) => Err(super::ManagerError::ProviderReturn {
+                operation: Box::new(operation),
+                restore: Box::new(restore),
+            }
+            .into()),
+            (Ok(()), result) | (result, Ok(())) => result,
+        }
     }
 }
 
@@ -424,7 +431,7 @@ mod projection_tests {
     async fn secret_crud_projection_and_status_paths_round_trip() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
@@ -520,7 +527,7 @@ mod projection_tests {
     async fn authenticator_projection_search_and_totp_paths_round_trip() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();

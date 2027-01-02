@@ -6,6 +6,7 @@ use crate::NookError;
 use crate::storage::drive_events::DriveCheckpoint;
 use crate::storage::github_events::GitHubCheckpointVersions;
 use crate::storage::icloud::ICloudCheckpoint;
+use crate::storage::provider_request::{ProviderOperationError, store::StoreOperation};
 use js_sys::{JsString, Uint8Array};
 use nook_core::{
     AppKey, CloudCheckpointCipher, CloudCheckpointError, CloudCheckpointSize,
@@ -94,14 +95,26 @@ struct Envelope {
 impl Keys {
     pub(super) async fn guard(&self, db: &Receipt) -> Result<CloudGuard, NookError> {
         let revision = self.revision(db).await?;
-        let stamp = db
+        let row = db
             .rows
             .get(self.stamp.clone().into())
             .await
-            .map_err(Receipt::failed)?
-            .and_then(|row| row.dyn_into::<JsString>().ok())
+            .map_err(|error| StoreOperation::History.failed(error))?;
+        // An invalid optional stamp prevents resume. It cannot invalidate
+        // the independent, mandatory membership revision checked above.
+        let stamp = match row
+            .as_ref()
+            .and_then(JsCast::dyn_ref::<JsString>)
             .filter(|text| text.length() == 64)
-            .and_then(|text| Sha256Hex::parse(&String::from(text)).ok());
+            .map(|text| Sha256Hex::parse(&String::from(text)))
+            .transpose()
+        {
+            Ok(stamp) => stamp,
+            Err(cause) => {
+                tracing::debug!(%cause, "Discarded invalid cloud checkpoint stamp");
+                None
+            }
+        };
         Ok(CloudGuard {
             target: self.target.clone(),
             revision,
@@ -111,15 +124,20 @@ impl Keys {
 }
 
 impl CloudGuard {
-    fn open(&self, device: &AppKey, row: &Uint8Array) -> Option<Envelope> {
-        let stamp = self.stamp.as_ref()?;
-        let revision = self.revision.as_ref()?;
+    fn open(
+        &self,
+        device: &AppKey,
+        row: &Uint8Array,
+    ) -> Result<Option<Envelope>, CloudCheckpointError> {
+        let (Some(stamp), Some(revision)) = (&self.stamp, &self.revision) else {
+            return Ok(None);
+        };
         if !CloudCheckpointSize::from(row.length()).supported() {
-            return None;
+            return Ok(None);
         }
         let bytes = row.to_vec();
         if Sha256Hex::from_bytes(&bytes) != *stamp {
-            return None;
+            return Ok(None);
         }
         CloudCheckpointCipher {
             device,
@@ -127,7 +145,7 @@ impl CloudGuard {
             revision,
         }
         .open(&bytes.into())
-        .ok()
+        .map(Some)
     }
 }
 
@@ -160,13 +178,22 @@ impl CloudFloor {
         let keys = Keys::new(provider, location);
         let db = Receipt::open(TransactionMode::ReadOnly).await?;
         let guard = keys.guard(&db).await?;
-        let envelope = db
+        let row = db
             .rows
             .get(keys.resume.into())
             .await
-            .map_err(Receipt::failed)?
-            .and_then(|row| row.dyn_into::<Uint8Array>().ok())
-            .and_then(|row| guard.open(device, &row));
+            .map_err(|error| StoreOperation::History.failed(error))?;
+        let envelope = match row.as_ref().and_then(JsCast::dyn_ref::<Uint8Array>) {
+            Some(bytes) => match guard.open(device, bytes) {
+                Ok(envelope) => envelope,
+                Err(cause) => {
+                    // The public display is fixed and never includes cache data.
+                    tracing::debug!(%cause, "Cloud checkpoint rejected, using fresh discovery");
+                    None
+                }
+            },
+            None => None,
+        };
         let restored = if let Some(Envelope {
             keyring,
             checkpoint,
@@ -221,8 +248,7 @@ impl CloudFloor {
         let StagedCheckpoint { snapshot, guard } = match result {
             Ok(staged) => staged,
             Err(error) => {
-                db.transaction.abort().await.map_err(Receipt::failed)?;
-                return Err(error);
+                return Err(error.abort_transaction(db.transaction).await);
             }
         };
         db.finish().await?;
@@ -272,17 +298,14 @@ impl CloudFloor {
         };
         let bytes = match encoded {
             Ok(bytes) => bytes,
-            Err(CloudCheckpointError::Oversize) => {
+            Err(cause @ (CloudCheckpointError::Oversize | CloudCheckpointError::WriteLimit(_))) => {
                 tracing::warn!(
+                    %cause,
                     "Cloud checkpoint exceeds the local limit. Restart will use fresh discovery."
                 );
                 None
             }
-            Err(CloudCheckpointError::Unavailable) => {
-                return Err(NookError::Database(
-                    "Could not protect cloud checkpoint.".to_owned(),
-                ));
-            }
+            Err(source) => return Err(ProviderOperationError::Checkpoint(source).into()),
         };
         let body = bytes.as_deref().unwrap_or_default();
         let stamp = Sha256Hex::from_bytes(body);
@@ -339,7 +362,7 @@ mod tests {
                     KeyringId::parse("idn_abcdefghijk")?,
                     StoreId::generate()?,
                 ),
-                device: AppKey::generate()?,
+                device: AppKey::generate(),
                 ids: BTreeSet::from([EventId::from_sha256_hex(&"bd".repeat(32))?]),
             })
         }
@@ -417,7 +440,10 @@ mod tests {
         writer
             .stage_checkpoint(&db, data.proposal("interrupted")?)
             .await?;
-        db.transaction.abort().await.map_err(Receipt::failed)?;
+        db.transaction
+            .abort()
+            .await
+            .map_err(|error| StoreOperation::History.failed(error))?;
         let mut previous = data.ids.clone();
         data.ids.clone_from(&first);
         data.saved("initial").await?;
@@ -477,13 +503,13 @@ mod tests {
         let writer = data.floor(data.restart().await?.guard);
         writer.checkpoint(data.proposal("cursor")?).await?;
         let wrong =
-            CloudFloor::open_at(&data.target, data.placed.location(), &AppKey::generate()?).await?;
+            CloudFloor::open_at(&data.target, data.placed.location(), &AppKey::generate()).await?;
         assert!(matches!(wrong.restored, Restoration::Cold));
         let db = Receipt::open(TransactionMode::ReadWrite).await?;
         db.rows
             .put(&Uint8Array::new_with_length(60), Some(&writer.keys.resume))
             .await
-            .map_err(Receipt::failed)?;
+            .map_err(|error| StoreOperation::History.failed(error))?;
         db.finish().await?;
         let corrupt = data.restart().await?;
         assert!(matches!(corrupt.restored, Restoration::Cold));
@@ -495,11 +521,11 @@ mod tests {
         db.rows
             .delete(writer.keys.history.into())
             .await
-            .map_err(Receipt::failed)?;
+            .map_err(|error| StoreOperation::History.failed(error))?;
         db.rows
             .delete(writer.keys.revision.into())
             .await
-            .map_err(Receipt::failed)?;
+            .map_err(|error| StoreOperation::History.failed(error))?;
         db.finish().await?;
         assert!(data.restart().await.is_err());
         assert!(

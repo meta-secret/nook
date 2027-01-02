@@ -59,7 +59,7 @@ mod browser_tests {
 
         let mut extension = NookVaultManager::new();
         WasmFixture::js(extension.delete_local_browser_data().await)?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         extension.protect_test_identity(&identity).await?;
         extension.initialize_genesis_vault(&identity)?;
         extension.vault.store_id = StoreId::generate()?.to_string();
@@ -141,7 +141,7 @@ mod browser_tests {
     async fn stored_passkey_projects_details_and_other_items_are_rejected() -> anyhow::Result<()> {
         let mut manager = NookVaultManager::new();
         WasmFixture::js(manager.delete_local_browser_data().await)?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();

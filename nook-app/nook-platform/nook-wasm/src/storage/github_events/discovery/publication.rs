@@ -6,14 +6,14 @@ use super::{
     GitSha, Inventory, NookError, ObservedListing, Revision, Scope,
 };
 use crate::storage::checked_event_write::ParsedLogEvent;
-use crate::storage::provider_request::ProviderRequestExt;
+use crate::storage::provider_request::{InventoryError, ProviderRequestExt, ResponseError};
 use crate::storage::remote_event::ConfirmedHistory;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nook_core::VaultOperation;
-use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
 use nook_core::{
     Base64EventDocument, EventId, EventStorageBytes, GitBlobChecksum, GitHubObject, VaultPlacement,
 };
+use nook_core::{GitHubRequest as Operation, ProtocolViolation};
 use reqwest::{Method, StatusCode, Url};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -83,8 +83,7 @@ impl<'a> TryFrom<&'a [Addition]> for CommitBatch<'a> {
         let mut count = 0;
         for file in pending.iter().take(200) {
             // The two JSON quotes count towards the existing 64-byte overhead.
-            serde_json::to_writer(&mut size, &file.contents)
-                .map_err(|error| NookError::Serialization(error.to_string()))?;
+            serde_json::to_writer(&mut size, &file.contents).map_err(NookError::JsonEncoding)?;
             size.0 += file.path.len() + 62;
             if size.0 > 16 * 1024 * 1024 {
                 break;
@@ -426,7 +425,10 @@ impl GitHubEventStore<'_> {
                 return Err(NookError::CloudInventoryConflict);
             }
             if let Some(sha) = inventory.blobs.get(id) {
-                if event.compare(&self.blob(sha).await?) == nook_core::EventCopyComparison::Diverged
+                if event
+                    .compare(&self.blob(sha).await?)
+                    .map_err(InventoryError::Event)?
+                    == nook_core::EventCopyComparison::Diverged
                 {
                     return Err(NookError::CloudInventoryConflict);
                 }
@@ -528,12 +530,12 @@ impl GitHubEventStore<'_> {
     }
     pub(super) async fn blob(&self, sha: &GitSha) -> Result<EventStorageBytes, NookError> {
         let repository = Url::parse(&format!("https://api.github.com/repos/{}", self.repo))
-            .map_err(|_| {
-                Operation::RepositoryCheck.protocol(ProtocolViolation::InvalidRepository)
+            .map_err(|error| {
+                Operation::RepositoryCheck.response_error(ResponseError::Repository(error))
             })?;
         let url = GitHubObject::Blob(sha)
             .endpoint(&repository)
-            .map_err(|_| NookError::CloudInventoryConflict)?;
+            .map_err(InventoryError::Endpoint)?;
         let response = GitHubStorageClient::new(self.token)?
             .call(GitHubRequest {
                 method: Method::GET,
@@ -552,7 +554,7 @@ impl GitHubEventStore<'_> {
         }
         let bytes: EventStorageBytes = STANDARD
             .decode(blob.content.replace(['\r', '\n'], ""))
-            .map_err(|_| Operation::BlobRead.malformed(AnswerDefect::UnexpectedShape))?
+            .map_err(|error| Operation::BlobRead.response_error(error))?
             .into();
         if GitSha::from(GitBlobChecksum::from(&bytes)) != *sha {
             return Err(NookError::CloudInventoryConflict);
@@ -670,10 +672,14 @@ mod tests {
             placement: &elsewhere,
             ids: &approved,
         })?;
-        assert!(matches!(
-            confirmed.reconcile(unrelated),
-            Err(NookError::CloudInventoryConflict)
-        ));
+        let Err(conflict) = confirmed.reconcile(unrelated) else {
+            anyhow::bail!("unrelated inventory was reconciled")
+        };
+        assert!(conflict.is_publication_conflict());
+        assert_eq!(
+            NookFailure::from(&conflict),
+            NookFailure::Vault(nook_core::VaultFailure::CloudInventoryConflict)
+        );
         assert_eq!(stub.calls().len(), 2);
         Ok(())
     }

@@ -257,18 +257,11 @@ mod browser_tests {
         let stub = FetchStub::install(vec![listed(
             "idn_strangerabc%2Flog%2Fmanifests%2F",
             page(&[], &[]),
-        )])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        )])?;
         let stranger = KeyringId::parse("idn_strangerabc")?;
         // A log the location does not hold reads as empty; core refuses an
         // empty log before any flow writes into it.
-        assert!(
-            location
-                .keyring_events(&stranger)
-                .await
-                .map_err(|error| anyhow::anyhow!("{error}"))?
-                .is_empty()
-        );
+        assert!(location.keyring_events(&stranger).await?.is_empty());
         let event_id = EventId::parse(&format!("sha256u:{DIGEST}"))?;
         // A malformed event is refused before any request.
         assert!(
@@ -324,16 +317,13 @@ mod browser_tests {
             FetchRoute::ok("GET", "/placements/", str::from_utf8(body.body())?),
         ];
         routes.extend(<[FetchRoute; 3]>::from(&published));
-        let _stub = FetchStub::install(routes).map_err(|error| anyhow::anyhow!("{error}"))?;
+        let _stub = FetchStub::install(routes)?;
         let listing = S3VaultListing {
             storage: S3Storage {
                 connection: &connection,
             },
         };
-        let observations = listing
-            .observations()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let observations = listing.observations().await?;
         let [vault] = observations.as_slice() else {
             anyhow::bail!("one vault is listed");
         };
@@ -366,19 +356,14 @@ mod browser_tests {
             ),
             listed("manifests%2F", page(&[], &[])),
             listed("manifests%2F", page(&[], &[])),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        ])?;
         let listing = S3VaultListing {
             storage: S3Storage {
                 connection: &connection,
             },
         };
         let observed = listing.observations().await;
-        assert!(
-            observed
-                .map_err(|error| anyhow::anyhow!("{error}"))?
-                .is_empty()
-        );
+        assert!(observed?.is_empty());
         Ok(())
     }
     impl WasmFixture {
@@ -407,7 +392,7 @@ mod browser_tests {
             connection: &S3Connection,
             keyring_id: &KeyringId,
         ) -> anyhow::Result<Vec<FetchRoute>> {
-            let founder = AppKey::generate()?;
+            let founder = AppKey::generate();
             let event = Self::s3_keyring_genesis(keyring_id, &founder)?;
             let placed = PlacedNamespace::from(keyring_id.clone());
             let store = S3EventStore {
@@ -437,7 +422,7 @@ mod browser_tests {
     async fn keyring_publication_requires_the_pointer_even_on_an_exact_event_retry()
     -> anyhow::Result<()> {
         let keyring_id = KeyringId::generate()?;
-        let founder = AppKey::generate()?;
+        let founder = AppKey::generate();
         let event = WasmFixture::s3_keyring_genesis(&keyring_id, &founder)?;
         let bytes = event.serialize_storage_yaml()?;
         let put = KeyringEventPut {
@@ -463,13 +448,9 @@ mod browser_tests {
             FetchRoute::ok("GET", "/events/", str::from_utf8(bytes.as_ref())?),
             FetchRoute::ok("PUT", "/segments/", ""),
             FetchRoute::ok("PUT", "/manifests/", ""),
-        ])
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+        ])?;
         assert!(location.put_keyring_event(put).await.is_err());
-        location
-            .put_keyring_event(put)
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        location.put_keyring_event(put).await?;
         assert_eq!(stub.calls().len(), 9);
         Ok(())
     }

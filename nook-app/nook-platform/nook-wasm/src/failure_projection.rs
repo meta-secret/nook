@@ -9,11 +9,12 @@
 
 use crate::passkey_browser::CeremonyException;
 use js_sys::WebAssembly::RuntimeError;
+use nook_companion_core::DevicePassphraseDisplayError::{InvalidWords, Rejected};
 use nook_core::{
     AppProtectionFailure, CryptoFailure, EngineFailure, EnginePrecondition, FailureReport,
     FailureReportRequest, FlowFailure, ForeignErrorClass, ForeignThrow, FormatFailure,
-    InviteContinuation, InviteJoinFailure, LocalStoreFailure, NookFailure, ProviderFailure,
-    ProviderFailureCause, ProviderRequest, ProviderSwitchBack, ProviderSyncFailure, VaultFailure,
+    InviteContinuation, InviteJoinFailure, NookFailure, ProviderFailure, ProviderFailureCause,
+    ProviderRequest, ProviderSwitchBack, ProviderSyncFailure, VaultFailure,
 };
 use tsify::Ts;
 use wasm_bindgen::JsCast;
@@ -23,6 +24,9 @@ use crate::application::ConfiguredVaultApplication;
 use crate::error::{InviteJoinError, ProviderSyncError, SwitchBack};
 use crate::types::TypedBoundaryError;
 use crate::{NookError, TypedInput, TypedOutput};
+use nook_core::EnginePrecondition::ProviderCredentialUnencrypted;
+use nook_core::LocalStoreFailure::Transaction;
+use nook_core::ValidationKind::AuthenticatorBackupCodesInvalid;
 
 /// The `name` of every `Error` an export rejects with.
 pub(crate) const NOOK_FAILURE_NAME: &str = "NookFailure";
@@ -35,6 +39,19 @@ pub(crate) const ENGINE_BUSY_MESSAGE: &str =
 impl From<&NookError> for NookFailure {
     fn from(error: &NookError) -> Self {
         match error {
+            NookError::Storage(inner) => Self::from(inner),
+            NookError::Manager(inner) => Self::from(inner),
+            NookError::ProviderOperation(inner) => Self::from(inner),
+            NookError::KeyringOperation(inner) => Self::from(inner),
+            NookError::DriveInvite(inner) => Self::from(inner),
+            NookError::ProviderValidation(inner) => Self::Validation(inner.into()),
+            NookError::SecretImport(inner) => Self::from(inner),
+            NookError::StoreId(inner) => Self::from(inner),
+            NookError::PassphraseDisplay(InvalidWords(cause)) => Self::from(cause),
+            NookError::BackupCodeMode(_) => Self::Validation(AuthenticatorBackupCodesInvalid),
+            NookError::ProviderCredentialAdmission(_) => {
+                Self::Engine(EngineFailure::Precondition(ProviderCredentialUnencrypted))
+            }
             NookError::Vault(inner) => Self::from(inner),
             NookError::Validation(inner) => Self::from(inner),
             NookError::Event(inner) => Self::from(inner),
@@ -44,7 +61,7 @@ impl From<&NookError> for NookFailure {
             NookError::VaultDatabase(inner) => Self::from(inner),
             NookError::SecretPayload(inner) => Self::from(inner),
             NookError::Session(inner) => Self::from(inner),
-            NookError::VaultSync(inner) => Self::from(inner),
+            NookError::VaultSync(inner) | NookError::RejectedVaultSync(inner) => Self::from(inner),
             NookError::Password(inner) => Self::from(inner),
             NookError::VaultEpoch(inner) => Self::from(inner),
             NookError::DeviceKeyProtection(inner) => Self::from(inner),
@@ -82,37 +99,53 @@ impl From<&NookError> for NookFailure {
             NookError::S3Request { request, failure } => {
                 Self::Provider(failure.provider_failure(*request))
             }
-            NookError::S3Signing(request, reason) => Self::Provider(ProviderFailure {
+            NookError::S3Signing { request, reason } => Self::Provider(ProviderFailure {
                 request: ProviderRequest::S3(*request),
-                cause: ProviderFailureCause::Signing(*reason),
+                cause: ProviderFailureCause::Signing(reason.into()),
             }),
             NookError::CloudInventoryConflict => Self::Vault(VaultFailure::CloudInventoryConflict),
-            NookError::TypedBoundary(TypedBoundaryError::Input) | NookError::UnknownLogLevel => {
-                Self::Engine(EngineFailure::Input)
-            }
-            NookError::TypedBoundary(TypedBoundaryError::Output) => {
+            NookError::TypedBoundary(TypedBoundaryError::Input)
+            | NookError::UnknownLogLevel(_)
+            | NookError::ProviderStatus(_) => Self::Engine(EngineFailure::Input),
+            NookError::TypedBoundary(TypedBoundaryError::Output) | NookError::InventoryCount(_) => {
                 Self::Engine(EngineFailure::Output)
             }
-            NookError::InviteJoin(join) => {
-                Self::Flow(FlowFailure::InviteJoin(join.as_ref().into()))
-            }
-            NookError::ProviderSync(sync) => {
-                Self::Flow(FlowFailure::ProviderSync(sync.as_ref().into()))
-            }
-            NookError::IndexedDb(_) => Self::LocalStore(LocalStoreFailure::Transaction),
+            NookError::InviteJoin(join) => Self::from(join.as_ref()),
+            NookError::ProviderSync(sync) => Self::from(sync.as_ref()),
+            NookError::IndexedDb(_) | NookError::LogStore(_) => Self::LocalStore(Transaction),
             NookError::ClientRunMode(_)
             | NookError::VaultConnectIntent(_)
             | NookError::ExtensionSession(_)
             | NookError::EmptyLocalKeyringLabel
             | NookError::InvalidSyncTimestamp
-            | NookError::SecretImport(_)
+            | NookError::SessionAppId(_)
+            | NookError::SecretGroups(_)
+            | NookError::PasskeyCount(_)
+            | NookError::SentinelCount(_)
+            | NookError::ICloudShareRole(_)
+            | NookError::LogFilter(_)
+            | NookError::PassphraseDisplay(Rejected)
+            | NookError::PasskeyBrowser(_)
             | NookError::Database(_) => Self::Engine(EngineFailure::Precondition(
                 EnginePrecondition::StateInvariant,
             )),
-            NookError::Json(_) | NookError::Serialization(_) => {
-                Self::Format(FormatFailure::Serialization)
-            }
+            NookError::Json(_)
+            | NookError::JsonEncoding(_)
+            | NookError::EventUtf8(_)
+            | NookError::Serialization(_) => Self::Format(FormatFailure::Serialization),
         }
+    }
+}
+
+impl From<&InviteJoinError> for NookFailure {
+    fn from(join: &InviteJoinError) -> Self {
+        Self::Flow(FlowFailure::InviteJoin(join.into()))
+    }
+}
+
+impl From<&ProviderSyncError> for NookFailure {
+    fn from(sync: &ProviderSyncError) -> Self {
+        Self::Flow(FlowFailure::ProviderSync(sync.into()))
     }
 }
 
@@ -228,7 +261,7 @@ impl From<&js_sys::Error> for ThrownValue {
 }
 
 impl ThrownValue {
-    fn class(error: &js_sys::Error) -> ForeignErrorClass {
+    pub(crate) fn class(error: &js_sys::Error) -> ForeignErrorClass {
         if error.is_instance_of::<js_sys::TypeError>() {
             ForeignErrorClass::TypeError
         } else if error.is_instance_of::<js_sys::RangeError>() {
@@ -334,7 +367,7 @@ pub fn provider_storage_mode(
 )]
 pub fn provider_answer(status: u16) -> Result<Ts<nook_core::ProviderAnswer>, crate::NookRejection> {
     Ok(nook_core::ProviderAnswer::from(
-        reqwest::StatusCode::from_u16(status).map_err(|_| TypedBoundaryError::Input)?,
+        reqwest::StatusCode::from_u16(status).map_err(NookError::ProviderStatus)?,
     )
     .encode()?)
 }
@@ -469,9 +502,7 @@ mod tests {
         let expected = NookFailure::Flow(FlowFailure::InviteJoin(InviteJoinFailure {
             grant,
             step,
-            switch_back: ProviderSwitchBack::Failed(Box::new(NookFailure::LocalStore(
-                LocalStoreFailure::Transaction,
-            ))),
+            switch_back: ProviderSwitchBack::Failed(Box::new(NookFailure::LocalStore(Transaction))),
             source: Box::new(NookFailure::Provider(ProviderFailure {
                 request: ProviderRequest::GoogleDrive(DriveRequest::About),
                 cause: ProviderFailureCause::Answered(provider_answer(401)?.decode()?),
@@ -499,11 +530,12 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn an_existing_app_key_has_its_own_actionable_failure() -> Result<(), NookRejection> {
-        let rejection = NookRejection::from(MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-            keyring_id: nook_core::KeyringId::parse("idn_abcdefghijk").map_err(NookError::from)?,
-        });
-        assert!(!String::from(rejection.message()).contains("idn_abcdefghijk"));
+        use nook_core::{InviteRefusal, Refusal};
+        let rejection = NookRejection::from(MultiDeviceError::AppKeyBelongsToAnotherKeyring);
+        let expected = NookFailure::Refusal(Refusal::Invite(InviteRefusal::KeyInUse));
+        assert_eq!(String::from(rejection.message()), format!("{expected:?}"));
         let failure = read_nook_failure(&rejection)?;
+        assert_eq!(failure.decode()?, expected);
         assert!(!failure_ends_invite(&failure)?);
         let report = failure
             .decode()?
@@ -512,6 +544,55 @@ mod tests {
             report.message_key,
             MessageKey::from(keys::ErrorsKey::IdentityJoinPasskeyInUse)
         );
+        Ok(())
+    }
+
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn naming_failure_keeps_the_domain_cause_without_the_stored_keyring_id() -> anyhow::Result<()> {
+        use anyhow::Context;
+        use nook_auth2::KeyringDirectoryV1;
+        use nook_core::{
+            AppKey, FreshKeyringNaming, Keyring, KeyringDirectory, KeyringId, KeyringSelection,
+            LocalKeyringLog, MemberLabelState, MultiDeviceErrorKind,
+        };
+        use std::error::Error;
+
+        let key = AppKey::generate();
+        let mut record = Keyring::create_with_app_key("Personal", &key, MemberLabelState::Unnamed)?;
+        let marker = "private persisted identifier";
+        let stored_id: KeyringId = serde_json::from_value(marker.into())?;
+        record.keyring_id.clone_from(&stored_id);
+        let selection = KeyringSelection::Selected(stored_id.clone());
+        let persisted = KeyringDirectory::from_records(vec![record], selection)?.encode()?;
+        let directory = KeyringDirectory::try_from(KeyringDirectoryV1::decode(&persisted)?)?;
+        assert_eq!(directory.selected()?.keyring_id, stored_id);
+        let Err(cause) = directory.fresh_keyring_for_naming(&FreshKeyringNaming {
+            app_key: &key,
+            label: "Family",
+            local_log: LocalKeyringLog::Replicated,
+        }) else {
+            anyhow::bail!("an established keyring was available for renaming");
+        };
+
+        let error = NookError::from(cause);
+        let source = error.source().context("missing keyring failure")?;
+        assert!(matches!(
+            source.downcast_ref::<MultiDeviceError>(),
+            Some(MultiDeviceError::KeyringAlreadyInUse)
+        ));
+        assert!(source.source().is_none());
+        assert!(!format!("{error:?} {error} {source:?} {source}").contains(marker));
+        let expected = NookFailure::Vault(VaultFailure::MultiDevice(
+            MultiDeviceErrorKind::KeyringAlreadyInUse,
+        ));
+        assert_eq!(NookFailure::from(&error), expected);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let rejection = NookRejection::from(error);
+            assert!(!String::from(rejection.message()).contains(marker));
+            assert_eq!(NookFailure::from(&rejection), expected);
+        }
         Ok(())
     }
 

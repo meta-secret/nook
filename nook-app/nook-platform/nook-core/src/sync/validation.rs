@@ -4,7 +4,11 @@
 )]
 #![cfg_attr(dylint_lib = "nook_domain_api", deny(unowned_function))]
 
-use std::fmt;
+use crate::ValidationKind;
+use nook_auth2::JsonInputError;
+use std::{fmt, num::TryFromIntError};
+use time::error::Parse;
+use url::ParseError;
 
 use crate::ReplicationType;
 use crate::errors::{ValidationError, ValidationResult};
@@ -14,6 +18,41 @@ use tsify::Tsify;
 
 mod provider_configuration;
 pub use provider_configuration::*;
+
+/// Provider setup retains parser failures inside Rust. The browser receives
+/// the same validation kind as it does for a rejected field.
+#[derive(Debug, thiserror::Error)]
+pub enum ProviderValidationError {
+    #[error("{0}")]
+    Field(#[from] ValidationError),
+    #[error("{}", ValidationError::S3EndpointInvalid)]
+    Endpoint(#[from] ParseError),
+    #[error("{}", ValidationError::S3SecretAccessKeyRequired)]
+    SecretAccessKey(#[source] ValidationError),
+    #[error("{}", ValidationError::IsoTimestampInvalid)]
+    Timestamp(#[from] Parse),
+    #[error("{}", ValidationError::IsoTimestampInvalid)]
+    Milliseconds(#[from] TryFromIntError),
+    #[error("{}", ValidationError::SharedStorageTargetRequired)]
+    ShareEncoding(#[source] serde_json::Error),
+    #[error("{}", ValidationError::SharedStorageTargetRequired)]
+    ShareDecoding(#[source] JsonInputError),
+}
+
+impl From<&ProviderValidationError> for ValidationKind {
+    fn from(error: &ProviderValidationError) -> Self {
+        match error {
+            ProviderValidationError::Field(error) => Self::from(error),
+            ProviderValidationError::Endpoint(_) => Self::S3EndpointInvalid,
+            ProviderValidationError::SecretAccessKey(_) => Self::S3SecretAccessKeyRequired,
+            ProviderValidationError::Timestamp(_) | ProviderValidationError::Milliseconds(_) => {
+                Self::IsoTimestampInvalid
+            }
+            ProviderValidationError::ShareEncoding(_)
+            | ProviderValidationError::ShareDecoding(_) => Self::SharedStorageTargetRequired,
+        }
+    }
+}
 
 /// Backend that persists the encrypted vault file.
 ///
@@ -184,7 +223,7 @@ pub struct ICloudSharedTarget {
 }
 
 impl TryFrom<&ICloudSharedTarget> for ICloudShareTargetId {
-    type Error = ValidationError;
+    type Error = ProviderValidationError;
 
     /// Serialize the target into the opaque provider/enrollment storage id.
     fn try_from(target: &ICloudSharedTarget) -> Result<Self, Self::Error> {
@@ -195,17 +234,17 @@ impl TryFrom<&ICloudSharedTarget> for ICloudShareTargetId {
             &target.short_guid,
         ] {
             if component.trim().is_empty() {
-                return Err(ValidationError::SharedStorageTargetRequired);
+                return Err(ValidationError::SharedStorageTargetRequired.into());
             }
         }
         serde_json::to_string(target)
             .map(|encoded| Self(format!("icloud-share-v1:{encoded}")))
-            .map_err(|_| ValidationError::SharedStorageTargetRequired)
+            .map_err(ProviderValidationError::ShareEncoding)
     }
 }
 
 impl TryFrom<&str> for ICloudSharedTarget {
-    type Error = ValidationError;
+    type Error = ProviderValidationError;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         let encoded = value
@@ -213,7 +252,7 @@ impl TryFrom<&str> for ICloudSharedTarget {
             .strip_prefix("icloud-share-v1:")
             .ok_or(ValidationError::SharedStorageTargetRequired)?;
         let target: Self = serde_json::from_str(encoded)
-            .map_err(|_| ValidationError::SharedStorageTargetRequired)?;
+            .map_err(|cause| ProviderValidationError::ShareDecoding(cause.into()))?;
         Self::new(
             target.role,
             &target.zone_name,
@@ -221,6 +260,7 @@ impl TryFrom<&str> for ICloudSharedTarget {
             &target.root_record_name,
             &target.short_guid,
         )
+        .map_err(Into::into)
     }
 }
 
@@ -277,7 +317,7 @@ impl From<&ICloudShareTargetId> for nook_event_log::KeyringMountTargetV1 {
 }
 
 impl TryFrom<&ICloudShareTargetId> for ICloudSharedTarget {
-    type Error = ValidationError;
+    type Error = ProviderValidationError;
 
     /// The share and zone the id names.
     fn try_from(ICloudShareTargetId(id): &ICloudShareTargetId) -> Result<Self, Self::Error> {
@@ -295,8 +335,8 @@ impl ICloudShareTargetId {
 
 /// Kept trimmed, as the share was created or accepted.
 impl TryFrom<String> for ICloudShareTargetId {
-    type Error = ValidationError;
-    fn try_from(id: String) -> ValidationResult<Self> {
+    type Error = ProviderValidationError;
+    fn try_from(id: String) -> Result<Self, Self::Error> {
         ICloudSharedTarget::try_from(id.as_str())?;
         Ok(Self(id.trim().to_owned()))
     }
@@ -475,14 +515,26 @@ mod tests {
             short_guid: " ".to_owned(),
             ..owner
         };
-        assert_eq!(
+        assert!(matches!(
             ICloudShareTargetId::try_from(&invalid),
-            Err(ValidationError::SharedStorageTargetRequired)
-        );
+            Err(ProviderValidationError::Field(
+                ValidationError::SharedStorageTargetRequired
+            ))
+        ));
         // Every iCloud provider is shared: a plain record ref is not a target.
         assert!(ICloudSharedTarget::try_from("").is_err());
         assert!(ICloudSharedTarget::try_from("nook-events").is_err());
         assert!(ICloudSharedTarget::try_from("icloud-share-v1:{}").is_err());
+        let Err(rejection) =
+            ICloudSharedTarget::try_from(r#"icloud-share-v1:{"role":"private-principal"}"#)
+        else {
+            anyhow::bail!("the share accepted an unknown role");
+        };
+        assert_eq!(
+            ValidationKind::from(&rejection),
+            ValidationKind::SharedStorageTargetRequired
+        );
+        assert!(!format!("{rejection:?}").contains("private-principal"));
         Ok(())
     }
 

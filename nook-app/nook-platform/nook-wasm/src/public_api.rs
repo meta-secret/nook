@@ -222,12 +222,12 @@ pub fn generate_password(
         return Ok(false);
     }
     let period = Duration::from(authenticator.period).as_secs();
-    for step_offset in [-1_i64, 0, 1] {
-        let Some(shifted) =
-            unix_seconds.checked_add_signed(step_offset * i64::try_from(period).unwrap_or(30))
-        else {
-            continue;
-        };
+    let steps = [
+        unix_seconds.checked_sub(period),
+        Some(unix_seconds),
+        unix_seconds.checked_add(period),
+    ];
+    for shifted in steps.into_iter().flatten() {
         let candidate = authenticator
             .current_code(shifted.into())
             .map_err(NookError::from)?;

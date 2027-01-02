@@ -5,11 +5,25 @@
 )]
 //! Keeper header aliases and ordered custom-field schema.
 use super::super::import_support::{CsvHeader, CsvHeaders};
-use super::KeeperImportError;
+use super::{KeeperColumn, KeeperImportError};
 use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::OptionalPasswordColumn;
 use csv::StringRecord;
-use std::collections;
+use std::{collections, num::ParseIntError};
+
+#[derive(Clone, Copy, PartialEq, Eq, strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
+enum KeeperOptionalColumn {
+    Folder,
+    SharedFolder,
+}
+
+impl KeeperOptionalColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        headers.find_variant(self)
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct KeeperColumns {
     pub(super) folder: CsvExportColumn,
@@ -60,38 +74,21 @@ impl TryFrom<KeeperHeaders<'_>> for KeeperColumns {
     type Error = KeeperImportError;
 
     fn try_from(input: KeeperHeaders<'_>) -> Result<Self, Self::Error> {
-        let folder = input.headers.find(&["folder"]);
-        let title = input
-            .headers
-            .find(&["title", "name"])
-            .required(KeeperImportError::MissingColumn("title"))?;
-        let login = input
-            .headers
-            .find(&["login", "username", "user name"])
-            .required(KeeperImportError::MissingColumn("login"))?;
-        let password = OptionalPasswordColumn::try_from(&input.headers)
-            .map_err(|_| KeeperImportError::MissingColumn("password"))?;
-        let website = input
-            .headers
-            .find(&[
-                "website address",
-                "login url",
-                "url",
-                "website",
-                "website url",
-            ])
-            .required(KeeperImportError::MissingColumn("website address"))?;
-        let notes = input
-            .headers
-            .find(&["notes", "note"])
-            .required(KeeperImportError::MissingColumn("notes"))?;
-        let shared_folder = input.headers.find(&["shared folder", "sharedfolder"]);
+        let folder = KeeperOptionalColumn::Folder.find(&input.headers);
+        let title = KeeperColumn::Title.require(&input.headers)?;
+        let login = KeeperColumn::Login.require(&input.headers)?;
+        let password = KeeperColumn::Password
+            .find(&input.headers)
+            .allow_empty_password(KeeperImportError::MissingColumn(KeeperColumn::Password))?;
+        let website = KeeperColumn::WebsiteAddress.require(&input.headers)?;
+        let notes = KeeperColumn::Notes.require(&input.headers)?;
+        let shared_folder = KeeperOptionalColumn::SharedFolder.find(&input.headers);
 
         let known = [
             folder,
             CsvExportColumn::Exported(title),
             CsvExportColumn::Exported(login),
-            input.headers.find(&["password"]),
+            KeeperColumn::Password.find(&input.headers),
             CsvExportColumn::Exported(website),
             CsvExportColumn::Exported(notes),
             shared_folder,
@@ -131,31 +128,25 @@ impl KeeperHeaders<'_> {
             if raw.is_empty() {
                 continue;
             }
-            if let Ok(pair) = KeeperCustomPairHeader::parse(raw) {
-                let entry = paired.entry(pair.index).or_default();
-                match pair.component {
-                    KeeperCustomPairComponent::Name => {
-                        entry.name = CsvExportColumn::Exported(index);
-                    }
-                    KeeperCustomPairComponent::Value => {
-                        entry.value = CsvExportColumn::Exported(index);
+            match KeeperCustomHeader::from(raw) {
+                KeeperCustomHeader::Pair(pair) => {
+                    let entry = paired.entry(pair.index).or_default();
+                    match pair.component {
+                        KeeperCustomPairComponent::Name => {
+                            entry.name = CsvExportColumn::Exported(index);
+                        }
+                        KeeperCustomPairComponent::Value => {
+                            entry.value = CsvExportColumn::Exported(index);
+                        }
                     }
                 }
-                continue;
-            }
-            let normalized_header = CsvHeader::from(raw).normalized();
-            if normalized_header == "customfields" {
-                blob = CsvExportColumn::Exported(index);
-                continue;
-            }
-            if raw.starts_with('$') {
-                named.push(CustomFieldColumn::Named {
+                KeeperCustomHeader::Blob => blob = CsvExportColumn::Exported(index),
+                KeeperCustomHeader::Named => named.push(CustomFieldColumn::Named {
                     name: raw.to_owned(),
                     value_index: index,
-                });
-                continue;
+                }),
+                KeeperCustomHeader::Trailing => trailing.push(index),
             }
-            trailing.push(index);
         }
 
         let mut custom_fields = Vec::new();
@@ -190,6 +181,27 @@ impl KeeperHeaders<'_> {
         custom_fields
     }
 }
+// Custom fields are resolved in record order, so later blobs and pair components win.
+enum KeeperCustomHeader {
+    Pair(KeeperCustomPairHeader),
+    Blob,
+    Named,
+    Trailing,
+}
+
+impl From<&str> for KeeperCustomHeader {
+    fn from(raw: &str) -> Self {
+        if let Ok(pair) = KeeperCustomPairHeader::try_from(raw) {
+            return Self::Pair(pair);
+        }
+        match CsvHeader::from(raw).normalized().as_str() {
+            "customfields" => Self::Blob,
+            _ if raw.starts_with('$') => Self::Named,
+            _ => Self::Trailing,
+        }
+    }
+}
+
 #[derive(Default)]
 struct KeeperCustomPairColumns {
     name: CsvExportColumn,
@@ -199,30 +211,39 @@ enum KeeperCustomPairComponent {
     Name,
     Value,
 }
-struct KeeperCustomHeaderError;
+#[derive(Debug, thiserror::Error)]
+enum KeeperCustomHeaderError {
+    #[error("unrecognized custom field header")]
+    Unrecognized,
+    #[error("invalid custom field index")]
+    Index(#[from] ParseIntError),
+    #[error("custom field indices start at one")]
+    Zero,
+}
 struct KeeperCustomPairHeader {
     index: usize,
     component: KeeperCustomPairComponent,
 }
-impl KeeperCustomPairHeader {
-    fn parse(header: &str) -> Result<Self, KeeperCustomHeaderError> {
+impl TryFrom<&str> for KeeperCustomPairHeader {
+    type Error = KeeperCustomHeaderError;
+    fn try_from(header: &str) -> Result<Self, Self::Error> {
         let trimmed = header.trim();
         let lower = trimmed.to_ascii_lowercase();
         let rest = lower
             .strip_prefix("custom field")
-            .ok_or(KeeperCustomHeaderError)?;
+            .ok_or(KeeperCustomHeaderError::Unrecognized)?;
         let rest = rest.trim_start();
         let (number, kind) = if let Some(rest) = rest.strip_suffix(" name") {
             (rest.trim(), KeeperCustomPairComponent::Name)
         } else {
-            let rest = rest.strip_suffix(" value").ok_or(KeeperCustomHeaderError)?;
+            let rest = rest
+                .strip_suffix(" value")
+                .ok_or(KeeperCustomHeaderError::Unrecognized)?;
             (rest.trim(), KeeperCustomPairComponent::Value)
         };
-        let index = number
-            .parse::<usize>()
-            .map_err(|_| KeeperCustomHeaderError)?;
-        if index == 0 {
-            return Err(KeeperCustomHeaderError);
+        let index = number.parse::<usize>()?;
+        if let 0 = index {
+            return Err(KeeperCustomHeaderError::Zero);
         }
         Ok(Self {
             index,
@@ -234,7 +255,8 @@ impl KeeperCustomPairHeader {
 #[cfg(test)]
 mod tests {
     use super::{
-        CustomFieldColumn, KeeperColumns, KeeperCustomPairComponent, KeeperCustomPairHeader,
+        CsvExportColumn, CustomFieldColumn, KeeperColumns, KeeperCustomPairComponent,
+        KeeperCustomPairHeader,
     };
     use csv::StringRecord;
 
@@ -261,6 +283,38 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_folders_select_first_and_custom_blobs_select_last() -> anyhow::Result<()> {
+        let headers = StringRecord::from(vec![
+            "Title",
+            "Login",
+            "Password",
+            "Website Address",
+            "Notes",
+            "Folder",
+            "SharedFolder",
+            "folder",
+            "Shared Folder",
+            "Custom Fields",
+            "custom_fields",
+            "$kind",
+        ]);
+        let columns = KeeperColumns::try_from(&headers)?;
+        assert_eq!(columns.folder, CsvExportColumn::Exported(5));
+        assert_eq!(columns.shared_folder, CsvExportColumn::Exported(6));
+        assert!(matches!(
+            columns.custom_fields.as_slice(),
+            [
+                CustomFieldColumn::Named {
+                    value_index: 11,
+                    ..
+                },
+                CustomFieldColumn::Blob { index: 10 },
+            ]
+        ));
+        Ok(())
+    }
+
+    #[test]
     fn paired_headers_keep_positive_index_and_component_rules() {
         for header in [
             "Custom Field0 Name",
@@ -268,9 +322,9 @@ mod tests {
             "Custom Field1 Other",
             "Field1 Name",
         ] {
-            assert!(KeeperCustomPairHeader::parse(header).is_err());
+            assert!(KeeperCustomPairHeader::try_from(header).is_err());
         }
-        let Ok(pair) = KeeperCustomPairHeader::parse("  CUSTOM FIELD 12 VALUE  ") else {
+        let Ok(pair) = KeeperCustomPairHeader::try_from("  CUSTOM FIELD 12 VALUE  ") else {
             panic!("expected value component")
         };
         assert_eq!(pair.index, 12);

@@ -451,11 +451,10 @@ mod tests {
             let admission = KnownSimpleVault::try_from(input.parse::<SimpleVaultTarget>()?);
             assert_eq!(admission, Err(ProductionSimpleVaultTargetError), "{input}");
         }
-        assert_eq!(
-            KnownSimpleVault::try_from("https://attacker.example".parse::<SimpleVaultTarget>()?)
-                .map_err(|error| error.to_string()),
-            Err("A production extension build must target a named Simple vault (nokey, meta-secret, localhost).".to_owned())
-        );
+        assert!(matches!(
+            KnownSimpleVault::try_from("https://attacker.example".parse::<SimpleVaultTarget>()?),
+            Err(error) if error.to_string() == "A production extension build must target a named Simple vault (nokey, meta-secret, localhost)."
+        ));
         Ok(())
     }
 }

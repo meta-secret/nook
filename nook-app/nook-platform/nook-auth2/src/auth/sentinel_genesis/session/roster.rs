@@ -94,12 +94,15 @@ impl SentinelGenesisSession {
         let Roster::Collecting(mut open) = self.participants else {
             return Err(self.reject(MultiDeviceError::SentinelGenesisRosterFull));
         };
-        let Ok(available) = SentinelParticipantCount::try_from(open.participants.len() + 1) else {
-            return Err(Self {
-                request: self.request,
-                participants: Roster::Collecting(open),
+        let available = match SentinelParticipantCount::try_from(open.participants.len() + 1) {
+            Ok(available) => available,
+            Err(error) => {
+                return Err(Self {
+                    request: self.request,
+                    participants: Roster::Collecting(open),
+                }
+                .reject(MultiDeviceError::SentinelParticipantCountOverflow(error)));
             }
-            .reject(MultiDeviceError::SentinelParticipantCountOverflow));
         };
         if let ParticipantLabel::Owner(label) = submission.label {
             label.clone_into(&mut participant.label);
@@ -170,7 +173,9 @@ impl CompletedGenesis {
                     && participant.signing_public_key == self.request.initiator_signing_public_key
             })
         {
-            Err(MultiDeviceError::InvalidSentinelGenesisSignature)
+            Err(MultiDeviceError::InvalidSentinelGenesisSignature(
+                crate::SentinelSignatureError::Issuer,
+            ))
         } else {
             self.request.validate()
         }
@@ -210,10 +215,14 @@ impl ReadySentinelGenesis<'_> {
             let VaultMetaRecord::SentinelShare(device_id, share) =
                 VaultMetaRecord::try_from(record)?
             else {
-                return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+                return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                    crate::SentinelPayloadError::Invalid,
+                ));
             };
             if device_id != participant.device_id {
-                return Err(MultiDeviceError::InvalidSentinelGenesisPayload);
+                return Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                    crate::SentinelPayloadError::Invalid,
+                ));
             }
             let mut delivery = SentinelGenesisShareDelivery {
                 version: GENESIS_VERSION,

@@ -12,6 +12,7 @@ use crate::AuthProviderDatabase;
 use crate::NookDatabase;
 use crate::NookError;
 use crate::ProviderDbReadRawSnapshotFromStore;
+use crate::storage::provider_request::store::AuthOperation;
 use nook_core::{AppId, AppKey, AuthProvidersSnapshot, RecipientEnvelopes};
 use rexie::{Store, Transaction, TransactionMode};
 use serde::Serialize;
@@ -34,12 +35,10 @@ impl ProviderSnapshotPublication<'_> {
         let rexie = AuthProviderDatabase::open_auth_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadWrite)
-            .map_err(|e| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_auth save transaction error", e))
-            })?;
-        let store = transaction.store(STORE).map_err(|e| {
-            NookError::IndexedDb(format!("{}: {:?}", "nook_auth save store error", e))
-        })?;
+            .map_err(|error| AuthOperation::SaveTransaction.failed(error))?;
+        let store = transaction
+            .store(STORE)
+            .map_err(|error| AuthOperation::SaveStore.failed(error))?;
         Ok(PreparedProviderSnapshotWrite {
             database: rexie,
             transaction,
@@ -69,8 +68,7 @@ impl PresealedProviderSnapshotPublication<'_, AuthProvidersSnapshot> {
     pub(crate) async fn save_import(self) -> Result<(), NookError> {
         PresealedProviderSnapshotPublication {
             app_id: self.app_id,
-            snapshot: RecipientEnvelopes::try_from(self.snapshot)
-                .map_err(NookError::Precondition)?,
+            snapshot: RecipientEnvelopes::try_from(self.snapshot)?,
             merge: self.merge,
         }
         .save()
@@ -92,15 +90,10 @@ impl PresealedProviderSnapshotPublication<'_, RecipientEnvelopes> {
         let rexie = AuthProviderDatabase::open_auth_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadWrite)
-            .map_err(|e| {
-                NookError::IndexedDb(format!(
-                    "{}: {:?}",
-                    "nook_auth presealed transaction error", e
-                ))
-            })?;
-        let store = transaction.store(STORE).map_err(|e| {
-            NookError::IndexedDb(format!("{}: {:?}", "nook_auth presealed store error", e))
-        })?;
+            .map_err(|error| AuthOperation::ImportTransaction.failed(error))?;
+        let store = transaction
+            .store(STORE)
+            .map_err(|error| AuthOperation::ImportStore.failed(error))?;
         let raw = AuthProviderDatabase::read_raw_snapshot_from_store(
             ProviderDbReadRawSnapshotFromStore {
                 store: &store,
@@ -109,8 +102,7 @@ impl PresealedProviderSnapshotPublication<'_, RecipientEnvelopes> {
         )
         .await?;
         let existing =
-            RecipientEnvelopes::try_from(AuthProviderDatabase::decode_stored_snapshot(raw)?)
-                .map_err(NookError::Precondition)?;
+            RecipientEnvelopes::try_from(AuthProviderDatabase::decode_stored_snapshot(raw)?)?;
         let merged = match merge {
             PresealedProviderMerge::VaultGrants => existing.replace_active_vault_grants(&snapshot),
             PresealedProviderMerge::KeyringProviders => {
@@ -132,12 +124,12 @@ enum PublicationCompletion {
     Presealed,
 }
 impl PublicationCompletion {
-    fn failure(self, error: &rexie::Error) -> NookError {
-        let action = match self {
-            Self::Normal => "nook_auth save completion error",
-            Self::Presealed => "nook_auth presealed completion error",
-        };
-        NookError::IndexedDb(format!("{action}: {error:?}"))
+    fn failure(self, error: rexie::Error) -> NookError {
+        match self {
+            Self::Normal => AuthOperation::SaveFinish,
+            Self::Presealed => AuthOperation::ImportFinish,
+        }
+        .failed(error)
     }
 }
 /// Owns the exact admitted transaction and snapshot; only persistence consumes it.
@@ -174,7 +166,7 @@ impl PreparedProviderSnapshotWrite {
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| completion.failure(&e));
+            .map_err(|error| completion.failure(error));
         drop(database);
         result
     }
@@ -188,16 +180,14 @@ impl ProviderSnapshotStore<'_> {
     async fn write(self, credentials: &RecipientEnvelopes) -> Result<(), NookError> {
         let Self { store, state_key } = self;
         let key = serde_wasm_bindgen::to_value(state_key)
-            .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth key error", e)))?;
+            .map_err(|error| AuthOperation::EncodeKey.failed(error))?;
         let value = credentials
             .serialize(&Serializer::json_compatible())
-            .map_err(|e| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_auth serialize error", e))
-            })?;
+            .map_err(|error| AuthOperation::Encode.failed(error))?;
         store
             .put(&value, Some(&key))
             .await
-            .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth put error", e)))?;
+            .map_err(|error| AuthOperation::Write.failed(error))?;
         Ok(())
     }
 }
@@ -243,7 +233,7 @@ mod tests {
             NookDatabase::clear_local_key_store_for_test().await?;
             NookDatabase::clear_keyring_directory_for_test().await?;
             Ok(Self {
-                identity: AppKey::generate()?,
+                identity: AppKey::generate(),
                 snapshot: AuthProvidersSnapshot {
                     providers: vec![WasmFixture::github_row("publication", credential, "nook")?],
                     active_vault_store_id: ActiveVaultScope::Unselected,
@@ -284,9 +274,15 @@ mod tests {
         }
         fn expect_plaintext_rejection(result: Result<(), NookError>) -> anyhow::Result<()> {
             match result {
-                Err(NookError::Precondition(
-                    nook_core::EnginePrecondition::ProviderCredentialUnencrypted,
-                )) => Ok(()),
+                Err(error @ NookError::ProviderCredentialAdmission(_)) => {
+                    assert_eq!(
+                        nook_core::NookFailure::from(&error),
+                        nook_core::NookFailure::Engine(nook_core::EngineFailure::Precondition(
+                            nook_core::EnginePrecondition::ProviderCredentialUnencrypted,
+                        ))
+                    );
+                    Ok(())
+                }
                 Err(error) => Err(error.into()),
                 Ok(()) => anyhow::bail!("plaintext import unexpectedly succeeded"),
             }
@@ -417,8 +413,8 @@ mod tests {
     )]
     #[wasm_bindgen_test]
     async fn presealed_snapshot_uses_explicit_recipient_app_id() -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let first = AppKey::generate();
+        let second = AppKey::generate();
         let first_existing = AuthProvidersSnapshot::try_from(GithubSnapshotFixture {
             id: "gh-wasm",
             pat: "github_pat_first_old",
@@ -482,7 +478,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn presealed_save_replaces_the_vaults_local_row_and_keeps_mounts() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let existing = VaultRowsFixture::existing()?.snapshot(&identity)?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
@@ -515,9 +511,7 @@ mod tests {
             stored.active_vault_store_id,
             ActiveVaultScope::StoreId(("store-incoming").to_owned())
         );
-        RecipientEnvelopes::try_from(stored)
-            .map_err(NookError::Precondition)?
-            .authenticate_for(&identity)?;
+        RecipientEnvelopes::try_from(stored)?.authenticate_for(&identity)?;
         Ok(())
     }
 
@@ -531,7 +525,7 @@ mod tests {
     #[wasm_bindgen_test]
     async fn presealed_save_rejects_existing_plaintext_provider_rows() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
             snapshot: &AuthProvidersSnapshot::try_from(GithubSnapshotFixture {
@@ -554,12 +548,7 @@ mod tests {
         }
         .save()
         .await;
-        assert!(matches!(
-            result,
-            Err(NookError::Precondition(
-                nook_core::EnginePrecondition::ProviderCredentialUnencrypted
-            ))
-        ));
+        PublicationFixture::expect_plaintext_rejection(result)?;
 
         let raw = AuthProviderDatabase::read_raw_snapshot_at(
             &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
@@ -584,7 +573,7 @@ mod tests {
     async fn presealed_empty_save_clears_only_the_incoming_vaults_local_row() -> anyhow::Result<()>
     {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let existing = VaultRowsFixture::existing()?.snapshot(&identity)?;
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),

@@ -1,6 +1,7 @@
 //! Verify the recipient before touching the active vault. Only the verified
 //! merged graph may supply metadata, event heads or an optional catalog seed.
 use super::{ExtensionEventLogImportStatus, ExternalEventLogRecord, NookVaultManager};
+use crate::manager::ManagerError;
 use crate::manager::search_catalog::extension_hint::{
     NookEncryptedSearchCatalogHint, NookExtensionLocalEventLogUpdate,
 };
@@ -225,7 +226,8 @@ impl GrantedExtensionImport {
         let store_id = &self.target.vault_store_id;
         match StoreId::parse(&manager.vault.store_id) {
             Ok(id) if &id == store_id => {}
-            Ok(_) | Err(_) => {
+            Err(cause) => return Err(ManagerError::CatalogScope(cause).into()),
+            Ok(_) => {
                 return Err(NookError::Database(
                     "Catalog scope did not match.".to_owned(),
                 ));
@@ -300,9 +302,26 @@ impl NookVaultManager {
                 })
             }
             Err(error) => {
-                LocalEventRows::from(&vault_store_id).clear().await.ok();
-                previous.restore(self).await?;
-                Err(error)
+                // Restoration always runs. A failed restore remains the primary
+                // rejection, while a cleanup failure cannot mask the merge.
+                let cleanup = LocalEventRows::from(&vault_store_id).clear().await;
+                let restored = previous.restore(self).await;
+                let merge = match cleanup {
+                    Ok(()) => error,
+                    Err(cleanup) => ManagerError::ExtensionCleanup {
+                        merge: Box::new(error),
+                        cleanup: Box::new(cleanup),
+                    }
+                    .into(),
+                };
+                match restored {
+                    Ok(()) => Err(merge),
+                    Err(restore) => Err(ManagerError::ExtensionRestore {
+                        restore: Box::new(restore),
+                        merge: Box::new(merge),
+                    }
+                    .into()),
+                }
             }
         }
     }

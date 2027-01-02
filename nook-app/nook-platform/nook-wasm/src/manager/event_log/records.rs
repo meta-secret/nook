@@ -1,5 +1,6 @@
 //! Serializable records exchanged by the event-log manager.
 
+use crate::manager::ManagerError;
 use nook_core::{EventId, VaultEvent};
 use serde::{Deserialize, Serialize};
 
@@ -57,9 +58,7 @@ impl TryFrom<&ExtensionEventLogImportStatus> for nook_companion_core::ExtensionE
         Ok(Self {
             vault_store_id: vault_store_id.clone(),
             event_count: u32::try_from(*event_count)
-                .map_err(|_| {
-                    crate::NookError::invariant("imported event count exceeds the browser contract")
-                })?
+                .map_err(ManagerError::EventCount)?
                 .into(),
             heads,
             access_granted,

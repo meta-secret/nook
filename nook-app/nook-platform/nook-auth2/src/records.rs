@@ -9,7 +9,6 @@
 
 // The signed row pins this Serde callback path.
 use self::RecordTypeDeclarationV1 as RecordTypeDeclaration;
-use crate::errors::{SecretPayloadError, SecretPayloadResult};
 use crate::{AgeArmoredCiphertext, SecretId, ValidationError};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
@@ -84,12 +83,15 @@ pub enum SecretCategory {
     PersonalData,
 }
 
+/// A rejected type tag can contain arbitrary untrusted text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("Unknown secret type")]
+pub struct UnknownSecretType;
+
 impl SecretTypeV1 {
-    pub fn parse(value: &str) -> SecretPayloadResult<Self> {
+    pub fn parse(value: &str) -> Result<Self, UnknownSecretType> {
         let tag = value::StrDeserializer::<value::Error>::new(value);
-        Self::deserialize(tag).map_err(|_| SecretPayloadError::UnknownSecretType {
-            value: value.to_owned(),
-        })
+        Self::deserialize(tag).map_err(|_untrusted_tag| UnknownSecretType)
     }
 }
 

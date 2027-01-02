@@ -7,14 +7,15 @@
 use super::protected_identity::DeviceIdentitySecretEncoding;
 use super::{
     AppKey, DETERMINISTIC_IDENTITY_HKDF_INFO, DETERMINISTIC_PRF_INPUT_CONTEXT,
-    DETERMINISTIC_SIGNER_HKDF_INFO, DeviceIdentitySecret, DeviceKeyProtectionError,
-    DeviceKeyProtectionResult, DeviceProtectionMode, PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION,
-    PRF_INPUT_LEN, PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial,
-    PasskeyDeviceProtectionMode, PasskeyRecoveryRequest, SigningSeedHex, WebAuthnCredentialId,
-    WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity,
-    WrappedDeviceIdentityV3,
+    DeviceIdentitySecret, DeviceKeyProtectionError, DeviceKeyProtectionResult,
+    DeviceProtectionMode, PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION, PRF_INPUT_LEN,
+    PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode,
+    PasskeyRecoveryRequest, SigningSeedHex, WebAuthnCredentialId, WebAuthnPrfInput,
+    WebAuthnPrfOutput, WebAuthnUserHandle, WrappedDeviceIdentity, WrappedDeviceIdentityV3,
 };
 use super::{PasskeyRegistration, PasskeyRegistrationInput};
+use crate::wire::UnlockedDeviceIdentity;
+use crate::{DeviceKeyDerivationError, DeviceKeyProtectionField};
 use hkdf::Hkdf;
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -51,14 +52,11 @@ impl PasskeyRecoveryInput<'_> {
                 }
                 DeviceProtectionMode::Passkey(PasskeyDeviceProtectionMode::AntiHacker) => {}
             }
-            let secret = record.unlock_passkey(&PasskeyIdentityUnlock {
+            let identity = record.unlock_device_identity(&PasskeyIdentityUnlock {
                 stored_device_id: entry.app_id(),
                 prf_output: self.prf_output,
             })?;
-            keys.push(
-                AppKey::try_from(&secret)
-                    .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?,
-            );
+            keys.push(AppKey::from(identity));
         }
         Ok(keys)
     }
@@ -92,16 +90,24 @@ impl WebAuthnUserHandle {
         &self,
         prf_output: &WebAuthnPrfOutput,
     ) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
+        self.derive_device_identity(prf_output)
+            .map(DeviceIdentitySecret::from)
+    }
+
+    pub(super) fn derive_device_identity(
+        &self,
+        prf_output: &WebAuthnPrfOutput,
+    ) -> DeviceKeyProtectionResult<UnlockedDeviceIdentity> {
         let user_handle = self;
 
         let hkdf = Hkdf::<Sha256>::new(Some(user_handle.as_ref()), prf_output.as_ref());
         let mut secret_bytes = Zeroizing::new([0u8; 32]);
         hkdf.expand(DETERMINISTIC_IDENTITY_HKDF_INFO, secret_bytes.as_mut())
-            .map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
-        (DeviceIdentitySecretEncoding {
+            .map_err(DeviceKeyDerivationError::Hkdf)?;
+        Ok((DeviceIdentitySecretEncoding {
             bytes: secret_bytes.as_ref(),
         })
-        .encode()
+        .encode()?)
     }
 
     /// The member's Ed25519 event-signing seed, from the same PRF output as
@@ -111,11 +117,7 @@ impl WebAuthnUserHandle {
         prf_output: &WebAuthnPrfOutput,
     ) -> DeviceKeyProtectionResult<SigningSeedHex> {
         let hkdf = Hkdf::<Sha256>::new(Some(self.as_ref()), prf_output.as_ref());
-        let mut seed_bytes = Zeroizing::new([0u8; 32]);
-        hkdf.expand(DETERMINISTIC_SIGNER_HKDF_INFO, seed_bytes.as_mut())
-            .map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
-        SigningSeedHex::try_from(hex::encode(seed_bytes.as_slice()))
-            .map_err(|_| DeviceKeyProtectionError::KeyDerivation)
+        Ok(SigningSeedHex::derive_device_signer(&hkdf).map_err(DeviceKeyDerivationError::Hkdf)?)
     }
 }
 impl TryFrom<&WrappedDeviceIdentityV3> for PasskeyAssertionRequest {
@@ -134,31 +136,36 @@ impl WrappedDeviceIdentityV3 {
         &self,
         input: &PasskeyIdentityUnlock<'_>,
     ) -> DeviceKeyProtectionResult<DeviceIdentitySecret> {
+        self.unlock_device_identity(input)
+            .map(DeviceIdentitySecret::from)
+    }
+
+    fn unlock_device_identity(
+        &self,
+        input: &PasskeyIdentityUnlock<'_>,
+    ) -> DeviceKeyProtectionResult<UnlockedDeviceIdentity> {
         let record = self;
         let PasskeyIdentityUnlock {
             stored_device_id,
             prf_output,
         } = *input;
 
-        let secret = match record {
+        let identity = match record {
             WrappedDeviceIdentity::WordPin(_) => {
-                return Err(DeviceKeyProtectionError::InvalidField("protection"));
+                return Err(DeviceKeyProtectionError::InvalidField(
+                    DeviceKeyProtectionField::Protection,
+                ));
             }
             WrappedDeviceIdentity::PasskeyDerived(inner) => {
                 if inner.version != PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION {
                     return Err(DeviceKeyProtectionError::UnsupportedVersion(inner.version));
                 }
                 let user_handle = WebAuthnUserHandle::try_from(record)?;
-                user_handle.derive_identity(prf_output)?
+                user_handle.derive_device_identity(prf_output)?
             }
             WrappedDeviceIdentity::PasskeyWrappedLocal(inner) => inner.unwrap(prf_output)?,
         };
-        let identity = AppKey::try_from(&secret)
-            .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
-        if identity.app_id() != stored_device_id {
-            return Err(DeviceKeyProtectionError::DeviceIdentityMismatch);
-        }
-        Ok(secret)
+        identity.require_device(stored_device_id)
     }
 }
 impl PasskeyRecoveryRequest {
@@ -183,7 +190,9 @@ impl PasskeyRecoveryRequest {
 }
 #[cfg(test)]
 mod tests {
-    use super::super::{DeviceKeyProtectionVersion, PasskeyMemberSigner};
+    use super::super::{
+        DETERMINISTIC_SIGNER_HKDF_INFO, DeviceKeyProtectionVersion, PasskeyMemberSigner,
+    };
     use super::*;
 
     #[test]
@@ -203,7 +212,7 @@ mod tests {
         let original = material.record().clone();
         assert!(matches!(
             material.record().unlock_passkey(&PasskeyIdentityUnlock {
-                stored_device_id: AppKey::generate()?.app_id(),
+                stored_device_id: AppKey::generate().app_id(),
                 prf_output: &output,
             }),
             Err(DeviceKeyProtectionError::DeviceIdentityMismatch)
@@ -231,7 +240,12 @@ mod tests {
                 stored_device_id: material.device_id(),
                 prf_output: &output,
             }),
-            Err(DeviceKeyProtectionError::InvalidField("userHandle"))
+            Err(DeviceKeyProtectionError::InvalidField(
+                DeviceKeyProtectionField::Encoded(
+                    crate::EncodedDeviceKeyProtectionField::UserHandle,
+                    _
+                )
+            ))
         ));
         Ok(())
     }

@@ -2,7 +2,7 @@
 
 use crate::SeedPhraseSecret;
 
-use crate::errors::{ValidationError, ValidationResult};
+use super::secret_payload::SeedPhraseError;
 use bip39::{Language, Mnemonic};
 
 /// A supported BIP-39 mnemonic word count inferred from normalized input.
@@ -76,12 +76,12 @@ pub struct Bip39WordSequence<'a> {
 pub struct UnsupportedMnemonicWordCount;
 
 impl SeedPhraseSecret {
-    pub fn validate_bip39_mnemonic(mnemonic: &str) -> ValidationResult<()> {
+    pub fn validate_bip39_mnemonic(mnemonic: &str) -> Result<(), SeedPhraseError> {
         match mnemonic.trim() {
-            "" => Err(ValidationError::Bip39Empty),
+            "" => Err(SeedPhraseError::Empty),
             normalized => Mnemonic::parse_in_normalized(Language::English, normalized)
                 .map(|_| ())
-                .map_err(|_| ValidationError::Bip39Invalid),
+                .map_err(SeedPhraseError::Invalid),
         }
     }
 }
@@ -152,7 +152,7 @@ impl SeedPhraseSecret {
 }
 
 impl TryFrom<SeedPhraseSecret> for crate::SecretValue {
-    type Error = ValidationError;
+    type Error = SeedPhraseError;
 
     fn try_from(value: SeedPhraseSecret) -> Result<Self, Self::Error> {
         SeedPhraseSecret::validate_bip39_mnemonic(&value.seed)?;
@@ -163,7 +163,9 @@ impl TryFrom<SeedPhraseSecret> for crate::SecretValue {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bip39::Mnemonic;
+    use crate::{SecretPayloadError, SecretType, SecretValue};
+    use bip39::{Error as MnemonicError, Mnemonic};
+    use std::error::Error;
 
     const VALID_12: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
@@ -177,18 +179,43 @@ mod tests {
 
     #[test]
     fn mnemonic_ingress_distinguishes_blank_unknown_and_short_input() {
-        assert_eq!(
+        assert!(matches!(
             SeedPhraseSecret::validate_bip39_mnemonic("   "),
-            Err(ValidationError::Bip39Empty)
-        );
-        assert_eq!(
+            Err(SeedPhraseError::Empty)
+        ));
+        assert!(matches!(
             SeedPhraseSecret::validate_bip39_mnemonic("abandon abandon abandon"),
-            Err(ValidationError::Bip39Invalid)
-        );
-        assert_eq!(
+            Err(SeedPhraseError::Invalid(MnemonicError::BadWordCount(3)))
+        ));
+        assert!(matches!(
             SeedPhraseSecret::validate_bip39_mnemonic(&"notaword ".repeat(12)),
-            Err(ValidationError::Bip39Invalid)
+            Err(SeedPhraseError::Invalid(MnemonicError::UnknownWord(0)))
+        ));
+    }
+
+    #[test]
+    fn seed_payload_keeps_mnemonic_errors_but_redacts_yaml() {
+        let Err(malformed) = SecretValue::from_yaml_str(SecretType::SeedPhrase, "private-input")
+        else {
+            panic!("expected malformed seed payload");
+        };
+        assert!(matches!(
+            malformed,
+            SecretPayloadError::InvalidSeedPhrase(SeedPhraseError::Yaml(_))
+        ));
+        assert!(!format!("{malformed:?} {malformed}").contains("private-input"));
+
+        let Err(invalid) =
+            SecretValue::from_yaml_str(SecretType::SeedPhrase, "name: safe\nseed: private-input")
+        else {
+            panic!("expected mnemonic rejection");
+        };
+        let source = invalid.source().and_then(Error::source);
+        assert_eq!(
+            source.and_then(|cause| cause.downcast_ref::<MnemonicError>()),
+            Some(&MnemonicError::BadWordCount(1))
         );
+        assert!(!format!("{invalid:?} {invalid}").contains("private-input"));
     }
 
     #[test]

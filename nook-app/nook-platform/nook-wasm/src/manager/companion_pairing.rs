@@ -1,9 +1,10 @@
 use super::{NookVaultManager, VaultNameState};
 use crate::NookError;
+use crate::manager::ManagerError;
 use crate::{TypedInput, TypedOutput};
 use nook_companion_core::{
     AdmittedCompanionPairingApproval, CompanionExtensionPairingEndpoint,
-    CompanionPairingApprovalAttempt, CompanionPairingFailure, CompanionPairingRequest,
+    CompanionPairingApprovalAttempt, CompanionPairingError, CompanionPairingRequest,
     ConsumedCompanionPairingAuthority, ExtensionConnectScope,
 };
 use nook_core::{ActiveVaultScope, ProviderVaultScope};
@@ -13,6 +14,7 @@ use nook_core::{
 use wasm_bindgen::prelude::wasm_bindgen;
 
 mod activation;
+pub(super) use activation::CompanionPairingPreparationFailure;
 pub use activation::{
     NookCompanionPairingCandidateFailure, NookCompanionPairingCandidateOutcome,
     NookCompanionPairingCandidateOutcomeState, NookPreparedCompanionPairingActivation,
@@ -82,13 +84,13 @@ impl NookCompanionPairingApprovalAuthority {
         manager: &NookVaultManager,
         attempt: CompanionPairingApprovalAttempt,
         providers: AuthProvidersSnapshot,
-    ) -> Result<NookPrevalidatedCompanionPairingApproval, CompanionPairingFailure> {
+    ) -> Result<NookPrevalidatedCompanionPairingApproval, NookError> {
         let authorized = self.inner.authorize_approval(attempt)?;
         let approval = authorized.approval();
         let vault_name = match &manager.vault.vault_name {
             VaultNameState::Named(name) => name,
             VaultNameState::Unnamed => {
-                return Err(CompanionPairingFailure::VaultMismatch);
+                return Err(CompanionPairingError::VaultMismatch.into());
             }
         };
         if manager.application != VaultApplication::Extension
@@ -96,21 +98,21 @@ impl NookCompanionPairingApprovalAuthority {
             || manager.vault.store_id != approval.vault_store_id.as_str()
             || vault_name != &approval.vault_name
         {
-            return Err(CompanionPairingFailure::VaultMismatch);
+            return Err(CompanionPairingError::VaultMismatch.into());
         }
         let identity = manager
             .device_identity()
-            .map_err(|_| CompanionPairingFailure::InstallationMismatch)?;
+            .map_err(|source| ManagerError::InstallationIdentity(Box::new(source)))?;
         let signing = &manager.event_log.signing_public_key;
         identity
             .public_key()
             .require_matching_wire_key(&approval.request.installation.encryption_public_key)
-            .map_err(|_| CompanionPairingFailure::InstallationMismatch)?;
+            .map_err(ManagerError::InstallationKey)?;
         if identity.app_id().as_str() != approval.request.installation.app_id
             || matches!(signing, nook_core::DeviceSigningPublicKey::Unavailable)
             || signing.as_str() != approval.request.installation.signing_public_key
         {
-            return Err(CompanionPairingFailure::InstallationMismatch);
+            return Err(CompanionPairingError::InstallationMismatch.into());
         }
         if !matches!(&providers.active_vault_store_id, ActiveVaultScope::StoreId(id) if id == approval.vault_store_id.as_str())
             || providers.providers.iter().any(|provider| {
@@ -122,38 +124,21 @@ impl NookCompanionPairingApprovalAuthority {
                 .contains(&ExtensionConnectScope::SyncProviderCredentials)
                 && !providers.providers.is_empty())
         {
-            return Err(CompanionPairingFailure::ScopeMismatch);
+            return Err(CompanionPairingError::ScopeMismatch.into());
         }
         let digest = providers
             .companion_pairing_manifest_digest()
-            .map_err(|_| CompanionPairingFailure::ProviderManifestMismatch)?;
+            .map_err(ManagerError::ProviderManifest)?;
         if approval.provider_manifest_digest != digest {
-            return Err(CompanionPairingFailure::ProviderManifestMismatch);
+            return Err(CompanionPairingError::ProviderManifestMismatch.into());
         }
         let providers = RecipientEnvelopes::try_from(providers)
-            .map_err(|_| CompanionPairingFailure::ProviderRecipientMismatch)?
+            .map_err(ManagerError::ProviderCredential)?
             .authenticate_for(&identity)
-            .map_err(|_| CompanionPairingFailure::ProviderRecipientMismatch)?;
+            .map_err(ManagerError::ProviderRecipient)?;
         Ok(NookPrevalidatedCompanionPairingApproval {
             binding: authorized.admit(),
             providers,
-        })
-    }
-}
-
-impl From<CompanionPairingFailure> for NookError {
-    fn from(failure: CompanionPairingFailure) -> Self {
-        use nook_companion_core::CompanionPairingError as Cause;
-        Self::CompanionPairing(match failure {
-            CompanionPairingFailure::InvalidValue => Cause::InvalidValue,
-            CompanionPairingFailure::RequestExpired => Cause::RequestExpired,
-            CompanionPairingFailure::RequestMismatch => Cause::RequestMismatch,
-            CompanionPairingFailure::AuthorityUnavailable => Cause::AuthorityUnavailable,
-            CompanionPairingFailure::InstallationMismatch => Cause::InstallationMismatch,
-            CompanionPairingFailure::VaultMismatch => Cause::VaultMismatch,
-            CompanionPairingFailure::ScopeMismatch => Cause::ScopeMismatch,
-            CompanionPairingFailure::ProviderManifestMismatch => Cause::ProviderManifestMismatch,
-            CompanionPairingFailure::ProviderRecipientMismatch => Cause::ProviderRecipientMismatch,
         })
     }
 }
@@ -168,7 +153,9 @@ pub struct NookPrevalidatedCompanionPairingApproval {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::FixtureFailure;
     use crate::test_fixtures::WasmFixture;
+    use anyhow::Context as _;
     use nook_companion_core::{
         CompanionPairingApproval, CompanionPairingEpochMilliseconds, CompanionPairingInstallation,
         CompanionPairingProviderManifestDigest, ExtensionPairingVaultType,
@@ -193,7 +180,7 @@ mod tests {
         }
 
         fn new(with_provider: bool) -> anyhow::Result<Self> {
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             let (signing, _) = nook_core::SigningIdentity::generate()?;
             let mut manager = NookVaultManager::new();
             manager.application = VaultApplication::Extension;
@@ -257,8 +244,7 @@ mod tests {
 
         fn prevalidate(
             self,
-        ) -> anyhow::Result<Result<NookPrevalidatedCompanionPairingApproval, CompanionPairingFailure>>
-        {
+        ) -> anyhow::Result<Result<NookPrevalidatedCompanionPairingApproval, NookError>> {
             let endpoint = CompanionExtensionPairingEndpoint::issue(self.request)?;
             let authority = endpoint.take_authority();
             Ok(
@@ -307,17 +293,12 @@ mod tests {
             scopes: vec![ExtensionConnectScope::VaultAccess],
         };
         let endpoint = NookCompanionPairingExtensionEndpoint::new(&(request.clone()).into_ts()?)
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .map_err(FixtureFailure::from)?;
         assert_eq!(
-            endpoint
-                .request()
-                .and_then(|value| Ok(value.decode()?))
-                .map_err(|error| anyhow::anyhow!("{error:?}"))?,
+            endpoint.request().map_err(FixtureFailure::from)?.decode()?,
             request
         );
-        let _authority = endpoint
-            .take_authority()
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        let _authority = endpoint.take_authority().map_err(FixtureFailure::from)?;
         // Consuming the endpoint makes a second authority request unrepresentable.
         Ok(())
     }
@@ -328,10 +309,8 @@ mod tests {
             let fixture = PairingFixture::new(with_provider)?;
             let endpoint =
                 NookCompanionPairingExtensionEndpoint::new(&(fixture.request.clone()).into_ts()?)
-                    .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-            let authority = endpoint
-                .take_authority()
-                .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+                    .map_err(FixtureFailure::from)?;
+            let authority = endpoint.take_authority().map_err(FixtureFailure::from)?;
             let admitted = authority
                 .prevalidate(
                     &fixture.manager,
@@ -342,7 +321,8 @@ mod tests {
                     .into_ts()?,
                     &(fixture.providers).into_ts()?,
                 )
-                .map_err(|error| anyhow::anyhow!("unexpected rejection: {error:?}"))?;
+                .map_err(FixtureFailure::from)
+                .context("unexpected rejection")?;
             let snapshot = admitted
                 .providers
                 .reauthenticate_for(&fixture.manager.device_identity()?)?;
@@ -369,7 +349,7 @@ mod tests {
             }
             assert!(matches!(
                 fixture.prevalidate()?,
-                Err(CompanionPairingFailure::VaultMismatch)
+                Err(error) if nook_core::NookFailure::from(&error) == nook_core::NookFailure::from(&CompanionPairingError::VaultMismatch)
             ));
         }
         Ok(())
@@ -383,7 +363,7 @@ mod tests {
                 0 => fixture.manager.device.identity_private_key = Default::default(),
                 1 => {
                     fixture.manager.device.identity_private_key =
-                        AppKey::generate()?.secret_string().into_inner().into();
+                        AppKey::generate().secret_string().into_inner().into();
                 }
                 2 => {
                     fixture.manager.event_log.signing_public_key =
@@ -393,7 +373,7 @@ mod tests {
             }
             assert!(matches!(
                 fixture.prevalidate()?,
-                Err(CompanionPairingFailure::InstallationMismatch)
+                Err(error) if nook_core::NookFailure::from(&error) == nook_core::NookFailure::from(&CompanionPairingError::InstallationMismatch)
             ));
         }
         Ok(())
@@ -414,7 +394,7 @@ mod tests {
             fixture.align_approval_request();
             assert!(matches!(
                 fixture.prevalidate()?,
-                Err(CompanionPairingFailure::InstallationMismatch)
+                Err(error) if nook_core::NookFailure::from(&error) == nook_core::NookFailure::from(&CompanionPairingError::InstallationMismatch)
             ));
         }
         Ok(())
@@ -436,7 +416,7 @@ mod tests {
             }
             assert!(matches!(
                 fixture.prevalidate()?,
-                Err(CompanionPairingFailure::ScopeMismatch)
+                Err(error) if nook_core::NookFailure::from(&error) == nook_core::NookFailure::from(&CompanionPairingError::ScopeMismatch)
             ));
         }
         Ok(())
@@ -452,7 +432,7 @@ mod tests {
         fixture.align_approval_request();
         assert!(matches!(
             fixture.prevalidate()?,
-            Err(CompanionPairingFailure::ScopeMismatch)
+            Err(error) if nook_core::NookFailure::from(&error) == nook_core::NookFailure::from(&CompanionPairingError::ScopeMismatch)
         ));
         Ok(())
     }
@@ -470,7 +450,10 @@ mod tests {
         let Err(failure) = fixture.prevalidate()? else {
             anyhow::bail!("substituted provider must be rejected");
         };
-        assert_eq!(failure, CompanionPairingFailure::ProviderManifestMismatch);
+        assert!(matches!(
+            &failure,
+            NookError::CompanionPairing(CompanionPairingError::ProviderManifestMismatch)
+        ));
         assert_eq!(
             nook_core::NookFailure::from(&crate::NookRejection::from(failure)),
             nook_core::NookFailure::Vault(nook_core::VaultFailure::CompanionPairing(
@@ -484,7 +467,7 @@ mod tests {
     #[wasm_bindgen_test]
     fn sealed_provider_must_authenticate_for_exact_manager_recipient() -> anyhow::Result<()> {
         let mut fixture = PairingFixture::new(true)?;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         let mut replacement = AuthProvidersSnapshot {
             providers: vec![WasmFixture::github_row(
                 "github-other",
@@ -509,7 +492,7 @@ mod tests {
         fixture.refresh_manifest()?;
         assert!(matches!(
             fixture.prevalidate()?,
-            Err(CompanionPairingFailure::ProviderRecipientMismatch)
+            Err(error) if nook_core::NookFailure::from(&error) == nook_core::NookFailure::from(&CompanionPairingError::ProviderRecipientMismatch)
         ));
         Ok(())
     }

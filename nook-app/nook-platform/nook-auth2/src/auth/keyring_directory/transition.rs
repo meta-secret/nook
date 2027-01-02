@@ -53,9 +53,7 @@ impl KeyringDirectoryV1 {
         else {
             return Err(KeyringDirectoryRejection {
                 directory: self,
-                cause: MultiDeviceError::KeyringNotFound {
-                    keyring_id: keyring_id.clone(),
-                },
+                cause: MultiDeviceError::KeyringNotFound,
             });
         };
         let record = self.keyrings.remove(index);
@@ -123,7 +121,7 @@ impl DetachedKeyring {
             return Err(KeyringDirectoryRejection {
                 directory,
                 cause: MultiDeviceError::InvalidDeviceIdentity(
-                    "retired app key does not belong to the selected keyring".to_owned(),
+                    crate::DeviceIdentityFailure::RetiredApp,
                 ),
             });
         };

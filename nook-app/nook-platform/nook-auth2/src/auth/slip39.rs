@@ -135,7 +135,9 @@ impl<'a> SentinelSecretRecoveryRequest<'a> {
         ) && let Some(first) = self.mnemonics.first()
             && Share::decode(first)?.member_threshold < 2
         {
-            return Err(MultiDeviceError::InvalidSentinelThreshold);
+            return Err(MultiDeviceError::InvalidSentinelThreshold(
+                crate::SentinelThresholdError::Policy,
+            ));
         }
         AdmittedQuorum::admit(self.mnemonics)?.recover(self.passphrase)
     }
@@ -144,7 +146,9 @@ impl<'a> SentinelSecretRecoveryRequest<'a> {
         if passphrase.iter().all(|byte| (32..=126).contains(byte)) || passphrase.is_empty() {
             Ok(())
         } else {
-            Err(MultiDeviceError::InvalidSentinelShareEncoding)
+            Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ))
         }
     }
 }
@@ -178,7 +182,9 @@ impl AdmittedQuorum {
                 || share.member_threshold != threshold
                 || share.value.len() != SECRET_BYTES
         }) {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
 
         let mut indexes = BTreeSet::new();
@@ -186,7 +192,9 @@ impl AdmittedQuorum {
             .iter()
             .any(|share| !indexes.insert(share.member_index))
         {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
         let required = usize::from(threshold);
         if shares.len() < required {
@@ -221,7 +229,8 @@ impl AdmittedQuorum {
             .as_slice()
             .try_into()
             .map(Zeroizing::new)
-            .map_err(|_| MultiDeviceError::InvalidSentinelShareEncoding)
+            .map_err(crate::SentinelShareError::Length)
+            .map_err(MultiDeviceError::from)
     }
 }
 
@@ -249,7 +258,7 @@ mod tests {
         );
         assert!(matches!(
             SentinelSecretRecoveryRequest::sentinel(&mnemonics).recover(),
-            Err(MultiDeviceError::InvalidSentinelThreshold)
+            Err(MultiDeviceError::InvalidSentinelThreshold(_))
         ));
         Ok(())
     }
@@ -342,16 +351,16 @@ mod tests {
             .first()
             .ok_or_else(|| anyhow::anyhow!("fixture must contain a valid share"))?
             .split_whitespace()
-            .map(|word| {
-                WordList::values()
-                    .binary_search(&word)
-                    .map_err(|_| io::Error::other("word must exist in SLIP-0039 wordlist"))
-                    .and_then(|index| {
-                        u16::try_from(index)
-                            .map_err(|_| io::Error::other("word index must fit into u16"))
-                    })
+            .map(|word| -> anyhow::Result<u16> {
+                let index =
+                    WordList::values()
+                        .binary_search(&word)
+                        .map_err(|_insertion_point| {
+                            anyhow::anyhow!("word must exist in SLIP-0039 wordlist")
+                        })?;
+                Ok(u16::try_from(index)?)
             })
-            .collect::<Result<Vec<_>, _>>()?;
+            .collect::<anyhow::Result<Vec<_>>>()?;
         *indices
             .get_mut(METADATA_WORDS)
             .ok_or_else(|| anyhow::anyhow!("share must contain metadata words"))? |= 1 << 9;
@@ -439,7 +448,7 @@ mod tests {
         let mnemonics = ["not a mnemonic"];
         assert!(matches!(
             SentinelSecretRecoveryRequest::with_passphrase(&mnemonics, &[0]).recover(),
-            Err(MultiDeviceError::InvalidSentinelShareEncoding)
+            Err(MultiDeviceError::InvalidSentinelShareEncoding(_))
         ));
     }
 }

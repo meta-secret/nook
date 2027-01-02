@@ -25,17 +25,19 @@ pub enum PasskeyObservedPlatform {
     Other,
 }
 
-/// Discard parser diagnostics here. Unknown enum names can contain plaintext.
+/// Unknown enum names can contain plaintext, so only safe causes may escape.
 #[derive(Debug, thiserror::Error)]
 #[error("unreadable creator platform")]
-pub struct UnreadableCreatorPlatform;
+pub struct UnreadableCreatorPlatform(#[source] crate::JsonInputError);
 
 impl TryFrom<DecryptedPlaintext> for PasskeyObservedPlatform {
     type Error = UnreadableCreatorPlatform;
 
     fn try_from(plaintext: DecryptedPlaintext) -> Result<Self, Self::Error> {
         let DecryptedPlaintext(json) = &plaintext;
-        serde_json::from_str(json).map_err(|_| UnreadableCreatorPlatform)
+        serde_json::from_str(json)
+            .map_err(crate::JsonInputError::from)
+            .map_err(UnreadableCreatorPlatform)
     }
 }
 
@@ -83,5 +85,41 @@ impl SealableKeyringName {
     pub(crate) fn adopt_into(&self, record: &mut Keyring) {
         let Self(name) = self;
         record.label.clone_from(name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{JsonFailure, JsonInputError};
+    use std::error::Error;
+
+    #[test]
+    fn creator_json_preserves_syntax_but_never_retains_an_unknown_platform() -> anyhow::Result<()> {
+        let Err(malformed) =
+            PasskeyObservedPlatform::try_from(DecryptedPlaintext("\"unterminated".to_owned()))
+        else {
+            anyhow::bail!("accepted incomplete platform");
+        };
+        let syntax = malformed
+            .source()
+            .and_then(Error::source)
+            .and_then(|source| source.downcast_ref::<serde_json::Error>())
+            .ok_or_else(|| anyhow::anyhow!("missing syntax cause"))?;
+        assert!(syntax.is_eof());
+
+        let Err(unknown) = PasskeyObservedPlatform::try_from(DecryptedPlaintext(
+            "\"private-platform\"".to_owned(),
+        )) else {
+            anyhow::bail!("accepted unknown platform");
+        };
+        assert!(matches!(
+            unknown
+                .source()
+                .and_then(|source| source.downcast_ref::<JsonInputError>()),
+            Some(JsonInputError::Rejected(JsonFailure::Data))
+        ));
+        assert!(!format!("{unknown} {unknown:?}").contains("private-platform"));
+        Ok(())
     }
 }

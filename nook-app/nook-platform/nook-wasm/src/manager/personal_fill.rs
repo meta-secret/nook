@@ -6,6 +6,7 @@
 
 use super::NookVaultManager;
 use crate::NookError;
+use crate::manager::ManagerError;
 use crate::types::{NookPersonalFillRequest, NookPersonalFillResponse};
 use crate::{TypedInput, TypedOutput};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -26,19 +27,7 @@ impl NookVaultManager {
                 kinds: &request.kinds,
             }
             .reveal()
-            .map_err(|error| {
-                NookError::Precondition(match error {
-                    nook_core::PersonalFillError::GroupMismatch { .. } => {
-                        nook_core::EnginePrecondition::PersonalGroupMismatch
-                    }
-                    nook_core::PersonalFillError::KindOutsideGroup { .. } => {
-                        nook_core::EnginePrecondition::PersonalFieldMismatch
-                    }
-                    nook_core::PersonalFillError::StoredBirthDateInvalid => {
-                        nook_core::EnginePrecondition::StoredBirthDateInvalid
-                    }
-                })
-            })?,
+            .map_err(|source| ManagerError::PersonalFill { source })?,
         );
         Ok(NookPersonalFillResponse::from(&*values))
     }

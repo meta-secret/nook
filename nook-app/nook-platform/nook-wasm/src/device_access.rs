@@ -254,8 +254,7 @@ impl NookDeviceAccessSnapshot {
         let protected = if session_device_id.is_empty() {
             NookDatabase::load_wrapped_device_identity().await?
         } else {
-            let app_id = AppId::parse(session_device_id)
-                .map_err(|error| NookError::Database(error.to_string()))?;
+            let app_id = AppId::parse(session_device_id).map_err(NookError::SessionAppId)?;
             NookDatabase::load_wrapped_device_identity_for_app_id(&app_id).await?
         };
         NookDeviceAccessSnapshot::device_access_snapshot_for_session_with_protected(
@@ -396,8 +395,8 @@ mod tests {
 
     #[wasm_bindgen_test]
     fn scopes_verified_access_to_each_local_keyring_profile() -> anyhow::Result<()> {
-        let personal_key = AppKey::generate()?;
-        let work_key = AppKey::generate()?;
+        let personal_key = AppKey::generate();
+        let work_key = AppKey::generate();
         let personal_store = StoreId::parse("store_abcdefghijk")?;
         let work_store = StoreId::parse("store_lmnopqrstuv")?;
         let mut personal =
@@ -484,18 +483,18 @@ mod tests {
 mod browser_tests {
     use super::*;
     use crate::NookError;
-    use nook_core::{AppKey, DeviceAccessKeyringState, Keyring};
+    use crate::test_fixtures::WasmFixture;
+    use nook_core::{AppKey, DeviceAccessKeyringState, Keyring, MultiDeviceError};
     use wasm_bindgen_test::*;
 
     wasm_bindgen_test_configure!(run_in_browser);
 
     #[wasm_bindgen_test]
     async fn locked_session_keeps_its_keyring_evidence_after_another_tab_switches()
-    -> Result<(), crate::NookError> {
+    -> anyhow::Result<()> {
         NookDatabase::clear_local_key_store_for_test().await?;
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let first_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let first_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &first_key,
@@ -503,8 +502,7 @@ mod browser_tests {
             label: "Personal",
         })
         .await?;
-        let second_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let second_key = AppKey::generate();
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &second_key,
@@ -519,8 +517,7 @@ mod browser_tests {
                 session_unlocked: false.into(),
             },
         )
-        .await
-        .map_err(|error| NookError::Database(format!("{error:?}")))?;
+        .await?;
 
         assert_eq!(
             snapshot.protection(),
@@ -528,30 +525,27 @@ mod browser_tests {
         );
         assert_eq!(snapshot.keyring_state(), DeviceAccessKeyringState::Locked);
         assert_eq!(
-            snapshot
-                .device_id()
-                .value()
-                .map_err(|error| NookError::Database(format!("{error:?}")))?,
+            WasmFixture::js(snapshot.device_id().value())?,
             first_key.app_id().as_str()
         );
 
         NookDatabase::clear_local_key_store_for_test().await?;
-        NookDatabase::clear_keyring_directory_for_test().await
+        NookDatabase::clear_keyring_directory_for_test().await?;
+        Ok(())
     }
 
     #[wasm_bindgen_test]
     async fn companion_session_projects_verified_vault_evidence_from_its_profile()
     -> Result<(), crate::NookError> {
         NookDatabase::clear_vault_db().await?;
-        let companion_key = AppKey::generate()?;
+        let companion_key = AppKey::generate();
         let companion_id = companion_key.app_id().clone();
         let store_id = nook_core::StoreId::generate()?;
         let mut keyring =
-            Keyring::create_with_app_key("Companion", &companion_key, MemberLabelState::Unnamed)
-                .map_err(|error| NookError::Database(error.to_string()))?;
+            Keyring::create_with_app_key("Companion", &companion_key, MemberLabelState::Unnamed)?;
         let opened_keyring = keyring
             .generate_vault_dek(store_id.clone())
-            .map_err(|error| NookError::Database(error.to_string()))?;
+            .map_err(MultiDeviceError::from)?;
         keyring = opened_keyring.keyring;
         let snapshot = nook_core::VaultRecordSet::serialize_yaml_with_store(
             &[],
@@ -577,8 +571,7 @@ mod browser_tests {
                 protected: ProtectedKeyringLookup::Unconfigured,
             },
         )
-        .await
-        .map_err(|error| NookError::Database(format!("{error:?}")))?;
+        .await?;
 
         assert_eq!(
             snapshot.protection(),
@@ -597,8 +590,7 @@ mod browser_tests {
                 session_app_id: companion_key.app_id().as_str(),
             },
         )
-        .await
-        .map_err(|error| NookError::Database(format!("{error:?}")))?
+        .await?
         .into_iter()
         .find(|entry| entry.store_id() == store_id.as_str())
         .ok_or_else(|| NookError::Database("Companion keyring vault is missing".to_owned()))?;

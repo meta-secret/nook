@@ -10,8 +10,12 @@ use thiserror::Error;
 mod migration;
 
 /// Persistent identity in the format registry, independent of the owning Rust type's name.
-#[derive(Clone, Copy, Debug, EnumString, Eq, Ord, PartialEq, PartialOrd)]
+/// Serde owns the released filenames and JSON names. `EnumString` reads Rust declarations.
+#[derive(
+    Clone, Copy, Debug, Deserialize, EnumString, Eq, Ord, PartialEq, PartialOrd, Serialize,
+)]
 #[cfg_attr(test, derive(strum::EnumIter))]
+#[serde(rename_all = "kebab-case")]
 pub enum ObjectId {
     BrowserGenerationState,
     CreationRpId,
@@ -20,16 +24,25 @@ pub enum ObjectId {
     DeviceSigningPublicKey,
     EpochMetadataState,
     EpochVaultName,
+    #[serde(rename = "github-checkpoint")]
     GitHubCheckpoint,
+    #[serde(rename = "identity-control-operation")]
     KeyringControlOperation,
+    #[serde(rename = "identity-directory")]
     KeyringDirectory,
+    #[serde(rename = "identity-event")]
     KeyringEvent,
+    #[serde(rename = "identity-mount-target")]
     KeyringMountTarget,
+    #[serde(rename = "identity-provenance")]
     KeyringProvenance,
+    #[serde(rename = "local-identity-keyring")]
     LocalKeyStore,
+    #[serde(rename = "local-identity-recovery")]
     LocalKeyringRecovery,
     MemberDevice,
     PasskeySecret,
+    #[serde(rename = "pending-identity-reconciliation")]
     PendingKeyringReconciliation,
     PendingSimpleGenesis,
     RecordTypeDeclaration,
@@ -50,77 +63,6 @@ pub enum ObjectId {
     VaultStoreIdentity,
     VaultType,
     WrappedDeviceIdentity,
-}
-
-/// Stable history filename stem and JSON identifier of a persisted object.
-/// Only the owning family ID can select a spelling.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(transparent)]
-pub struct HistoryKey {
-    spelling: &'static str,
-}
-
-impl From<ObjectId> for HistoryKey {
-    fn from(id: ObjectId) -> Self {
-        let spelling = match id {
-            ObjectId::BrowserGenerationState => "browser-generation-state",
-            ObjectId::CreationRpId => "creation-rp-id",
-            ObjectId::DeviceAccessProfile => "device-access-profile",
-            ObjectId::DeviceMode => "device-mode",
-            ObjectId::DeviceSigningPublicKey => "device-signing-public-key",
-            ObjectId::EpochMetadataState => "epoch-metadata-state",
-            ObjectId::EpochVaultName => "epoch-vault-name",
-            ObjectId::GitHubCheckpoint => "github-checkpoint",
-            ObjectId::KeyringControlOperation => "identity-control-operation",
-            ObjectId::KeyringDirectory => "identity-directory",
-            ObjectId::KeyringEvent => "identity-event",
-            ObjectId::KeyringMountTarget => "identity-mount-target",
-            ObjectId::KeyringProvenance => "identity-provenance",
-            ObjectId::LocalKeyStore => "local-identity-keyring",
-            ObjectId::LocalKeyringRecovery => "local-identity-recovery",
-            ObjectId::MemberDevice => "member-device",
-            ObjectId::PasskeySecret => "passkey-secret",
-            ObjectId::PendingKeyringReconciliation => "pending-identity-reconciliation",
-            ObjectId::PendingSimpleGenesis => "pending-simple-genesis",
-            ObjectId::RecordTypeDeclaration => "record-type-declaration",
-            ObjectId::RecoveryStrength => "recovery-strength",
-            ObjectId::ReplicationType => "replication-type",
-            ObjectId::S3KeyPrefix => "s3-key-prefix",
-            ObjectId::SecretSearchCatalogBucket => "secret-search-catalog-bucket",
-            ObjectId::SecretType => "secret-type",
-            ObjectId::SentinelConfiguration => "sentinel-configuration",
-            ObjectId::StoredVaultYaml => "stored-vault-yaml",
-            ObjectId::VaultEvent => "vault-event",
-            ObjectId::VaultGenerationFormat => "vault-generation-format",
-            ObjectId::VaultGenerationStore => "vault-generation-store",
-            ObjectId::VaultGenerationValue => "vault-generation-value",
-            ObjectId::VaultMetaRecord => "vault-meta-record",
-            ObjectId::VaultName => "vault-name",
-            ObjectId::VaultOperation => "vault-operation",
-            ObjectId::VaultStoreIdentity => "vault-store-identity",
-            ObjectId::VaultType => "vault-type",
-            ObjectId::WrappedDeviceIdentity => "wrapped-device-identity",
-        };
-        Self { spelling }
-    }
-}
-
-impl HistoryKey {
-    #[must_use]
-    pub fn matches_stem(self, candidate: &str) -> bool {
-        self.spelling == candidate
-    }
-}
-
-/// Explain registry identity failures without exposing the history key as text.
-#[derive(Debug, Error)]
-pub enum HistoryKeyError {
-    #[error("duplicate registration {} ({path})", .key.spelling)]
-    DuplicateRegistration { key: HistoryKey, path: String },
-    #[error("duplicate family ID {}", .key.spelling)]
-    DuplicateFamily { key: HistoryKey },
-    #[error("{}: linked type needs an active history", .key.spelling)]
-    MissingActiveHistory { key: HistoryKey },
 }
 
 /// Positive discriminator for a persisted payload. The owning family decides
@@ -364,8 +306,12 @@ mod tests {
     }
 
     #[test]
-    fn keyring_object_names_keep_their_history_keys() {
+    fn released_object_ids_keep_their_archive_names() -> anyhow::Result<()> {
         for (id, expected) in [
+            (ObjectId::CreationRpId, "creation-rp-id"),
+            (ObjectId::GitHubCheckpoint, "github-checkpoint"),
+            (ObjectId::S3KeyPrefix, "s3-key-prefix"),
+            (ObjectId::StoredVaultYaml, "stored-vault-yaml"),
             (
                 ObjectId::KeyringControlOperation,
                 "identity-control-operation",
@@ -381,26 +327,27 @@ mod tests {
                 "pending-identity-reconciliation",
             ),
         ] {
-            assert!(HistoryKey::from(id).matches_stem(expected));
+            assert_eq!(
+                serde_json::from_value::<ObjectId>(serde_json::json!(expected))?,
+                id
+            );
         }
+        Ok(())
     }
 
     #[test]
-    fn every_registered_object_has_a_distinct_history_key() {
-        let mut keys = BTreeSet::new();
-        for id in ObjectId::iter() {
-            assert!(
-                keys.insert(HistoryKey::from(id)),
-                "duplicate history key for {id:?}"
-            );
-        }
+    fn every_registered_object_has_a_distinct_history_key() -> anyhow::Result<()> {
+        let registered = ObjectId::iter().collect::<BTreeSet<_>>();
+        let restored: BTreeSet<ObjectId> =
+            serde_json::from_slice(&serde_json::to_vec(&registered)?)?;
+        assert_eq!(restored, registered);
+        Ok(())
     }
 
     #[test]
     fn descriptor_carries_the_persisted_identity_and_concrete_rust_type() {
         let descriptor = ProfileV1::descriptor();
         assert_eq!(descriptor.id(), ObjectId::StoredVaultYaml);
-        assert!(HistoryKey::from(descriptor.id()).matches_stem("stored-vault-yaml"));
         assert_eq!(descriptor.version(), ProfileV1::VERSION);
         assert_eq!(descriptor.rust_type().id(), TypeId::of::<ProfileV1>());
         assert_eq!(descriptor.rust_type().name(), type_name::<ProfileV1>());

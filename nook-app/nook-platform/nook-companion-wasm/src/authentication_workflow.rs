@@ -1,5 +1,6 @@
 #![expect(clippy::float_cmp, reason = "wasm-bindgen compares exact JS enum tags")]
 
+use crate::WasmValueError;
 use nook_companion_core::AuthenticationBackupCodesEvidence;
 use nook_companion_core::AuthenticationBackupCodesObservation;
 use nook_companion_core::AuthenticationEnrollmentObservation;
@@ -13,7 +14,6 @@ use nook_companion_core::{
 };
 use serde::Deserialize;
 use tsify::Tsify;
-use wasm_bindgen::JsError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[derive(Deserialize, Tsify)]
@@ -34,13 +34,10 @@ pub fn decode_authentication_workflow_snapshot_response(
     tsify::Ts<nook_companion_core::AuthenticationWorkflowSnapshotResponse>,
     wasm_bindgen::JsError,
 > {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
-    let result = AuthenticationWorkflowSnapshotResponse::try_from(response)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = AuthenticationWorkflowSnapshotResponse::try_from(response)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -54,14 +51,11 @@ pub fn decode_authentication_workflow_runtime_response(
     tsify::Ts<nook_companion_core::AuthenticationWorkflowRoutingResponse>,
     wasm_bindgen::JsError,
 > {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
     let AuthenticationWorkflowRoutingAdmission(response) = response;
-    let result = AuthenticationWorkflowRoutingResponse::try_from(response)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    let result = AuthenticationWorkflowRoutingResponse::try_from(response)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[cfg(test)]
@@ -83,15 +77,12 @@ mod routing_admission_tests {
 pub fn decode_website_login_match_availability(
     response: &tsify::Ts<crate::WebsiteLoginOptionsAdmission>,
 ) -> Result<tsify::Ts<nook_companion_core::WebsiteLoginMatchAvailability>, wasm_bindgen::JsError> {
-    let response = response
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let response = response.to_rust().map_err(WasmValueError::decode)?;
 
     let crate::WebsiteLoginOptionsAdmission(response) = response;
     let result = WebsiteLoginOptions::try_from(response)
-        .and_then(WebsiteLoginMatchAvailability::try_from)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+        .and_then(WebsiteLoginMatchAvailability::try_from)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -101,7 +92,7 @@ pub fn decode_website_login_match_availability(
 let result = {
     WebsiteLoginMatchAvailability::unavailable()
 };
-Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -113,11 +104,9 @@ pub fn authentication_workflow_saved_login_capability(
     snapshot: &tsify::Ts<nook_companion_core::AuthenticationWorkflowSnapshot>,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticationSavedLoginCapability>, wasm_bindgen::JsError>
 {
-    let snapshot = snapshot
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let snapshot = snapshot.to_rust().map_err(WasmValueError::decode)?;
     let result = { snapshot.saved_login_capability() };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -128,9 +117,7 @@ pub fn authentication_workflow_saved_login_capability(
 pub fn authentication_workflow_requires_login_match_availability(
     snapshot: &tsify::Ts<nook_companion_core::AuthenticationWorkflowSnapshot>,
 ) -> Result<bool, wasm_bindgen::JsError> {
-    let snapshot = snapshot
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let snapshot = snapshot.to_rust().map_err(WasmValueError::decode)?;
     let result = { snapshot.requires_login_match_availability() };
     Ok(result)
 }
@@ -146,11 +133,9 @@ pub fn authentication_workflow_pilot_presentation_capability(
     tsify::Ts<nook_companion_core::AuthenticationPilotPresentationCapability>,
     wasm_bindgen::JsError,
 > {
-    let snapshot = snapshot
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let snapshot = snapshot.to_rust().map_err(WasmValueError::decode)?;
     let result = { snapshot.pilot_presentation_capability() };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -171,7 +156,7 @@ let result = {
         },
     )
 };
-Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -189,7 +174,7 @@ let result = {
         },
     )
 };
-Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -201,15 +186,13 @@ Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be 
 pub fn classify_companion_authentication_workflow(
     input: &tsify::Ts<nook_companion_core::AuthenticationPageObservations>,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticationWorkflowMatch>, wasm_bindgen::JsError> {
-    let input = input
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let input = input.to_rust().map_err(WasmValueError::decode)?;
     let result = {
         AuthenticationWorkflowMatch::classify_authentication_workflow_candidates(
             &input.observations,
         )
     };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -221,11 +204,9 @@ pub fn classify_companion_authentication_workflow(
 pub fn classify_companion_authentication_workflow_facts(
     input: &tsify::Ts<nook_companion_core::AuthenticationPageObservationFactsBatch>,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticationWorkflowMatch>, wasm_bindgen::JsError> {
-    let input = input
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let input = input.to_rust().map_err(WasmValueError::decode)?;
     let result = { input.classify() };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -237,9 +218,7 @@ pub fn classify_companion_authentication_workflow_facts(
 pub fn authentication_page_observation_facts_is_admissible(
     input: &tsify::Ts<nook_companion_core::AuthenticationPageObservationFacts>,
 ) -> Result<bool, wasm_bindgen::JsError> {
-    let input = input
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let input = input.to_rust().map_err(WasmValueError::decode)?;
     let result = { input.authentication_page_observation_facts_is_admissible() };
     Ok(result)
 }
@@ -261,9 +240,7 @@ pub enum CompanionAuthenticationWorkflowMatchKind {
 pub fn companion_authentication_workflow_match_kind(
     workflow_match: &tsify::Ts<nook_companion_core::AuthenticationWorkflowMatch>,
 ) -> Result<CompanionAuthenticationWorkflowMatchKind, wasm_bindgen::JsError> {
-    let workflow_match = workflow_match
-        .to_rust()
-        .map_err(|_| JsError::new("Invalid typed WASM input."))?;
+    let workflow_match = workflow_match.to_rust().map_err(WasmValueError::input)?;
     let result = {
         match workflow_match {
             AuthenticationWorkflowMatch::NoMatch => {
@@ -282,6 +259,7 @@ pub fn companion_authentication_workflow_match_kind(
 
 #[cfg(all(test, target_arch = "wasm32"))]
 mod tests {
+    use crate::WasmValueError;
     use nook_companion_core::AuthenticationBackupCodesObservation;
     use nook_companion_core::AuthenticationWorkflowActivity;
     use nook_companion_core::AuthenticationWorkflowSnapshotResponseKind;
@@ -305,7 +283,6 @@ mod tests {
     };
     use serde::{Deserialize, Serialize};
     use serde_wasm_bindgen::Serializer;
-    use std::fmt;
     use tsify::{Ts, Tsify};
     use wasm_bindgen::JsError;
     use wasm_bindgen_test::wasm_bindgen_test;
@@ -342,26 +319,22 @@ mod tests {
     }
     struct WorkflowBridgeFixture;
     impl WorkflowBridgeFixture {
-        fn js_error(_error: impl fmt::Display) -> JsError {
-            JsError::new("Workflow fixture conversion failed.")
-        }
-
         fn js_wire(
             value: serde_json::Value,
-        ) -> Result<Ts<AuthenticationWorkflowSnapshotResponseWire>, JsError> {
+        ) -> Result<Ts<AuthenticationWorkflowSnapshotResponseWire>, WasmValueError> {
             let value = value
                 .serialize(&Serializer::json_compatible())
-                .map_err(WorkflowBridgeFixture::js_error)?;
+                .map_err(WasmValueError::serialize)?;
             Ok(Ts::new_unchecked(value))
         }
     }
 
     impl WorkflowBridgeFixture {
-        fn external<T: Tsify>(value: serde_json::Value) -> Result<Ts<T>, JsError> {
+        fn external<T: Tsify>(value: serde_json::Value) -> Result<Ts<T>, WasmValueError> {
             Ok(Ts::new_unchecked(
                 value
                     .serialize(&Serializer::json_compatible())
-                    .map_err(Self::js_error)?,
+                    .map_err(WasmValueError::serialize)?,
             ))
         }
 
@@ -383,36 +356,34 @@ mod tests {
     fn login_snapshot_projects_saved_login_and_pilot_capabilities() -> Result<(), JsError> {
         let snapshot = WorkflowBridgeFixture::login_snapshot()
             .into_ts()
-            .map_err(WorkflowBridgeFixture::js_error)?;
+            .map_err(WasmValueError::encode)?;
         assert_eq!(
             super::authentication_workflow_saved_login_capability(&snapshot)?
                 .to_rust()
-                .map_err(WorkflowBridgeFixture::js_error)?,
+                .map_err(WasmValueError::decode)?,
             AuthenticationSavedLoginCapability::FillSavedLogin
         );
         assert!(super::authentication_workflow_requires_login_match_availability(&snapshot)?);
         assert_eq!(
             super::authentication_workflow_pilot_presentation_capability(&snapshot)?
                 .to_rust()
-                .map_err(WorkflowBridgeFixture::js_error)?,
+                .map_err(WasmValueError::decode)?,
             AuthenticationPilotPresentationCapability::ProposeAction
         );
         let mut inconsistent = WorkflowBridgeFixture::login_snapshot();
         inconsistent.approval_requirement = AuthenticationApprovalRequirement::TakeoverRequired;
-        let inconsistent = inconsistent
-            .into_ts()
-            .map_err(WorkflowBridgeFixture::js_error)?;
+        let inconsistent = inconsistent.into_ts().map_err(WasmValueError::encode)?;
         assert_eq!(
             super::authentication_workflow_saved_login_capability(&inconsistent)?
                 .to_rust()
-                .map_err(WorkflowBridgeFixture::js_error)?,
+                .map_err(WasmValueError::decode)?,
             AuthenticationSavedLoginCapability::Unavailable
         );
         assert!(!super::authentication_workflow_requires_login_match_availability(&inconsistent)?);
         assert_eq!(
             super::authentication_workflow_pilot_presentation_capability(&inconsistent)?
                 .to_rust()
-                .map_err(WorkflowBridgeFixture::js_error)?,
+                .map_err(WasmValueError::decode)?,
             AuthenticationPilotPresentationCapability::Hidden
         );
         Ok(())
@@ -424,27 +395,27 @@ mod tests {
             observations: vec![],
         }
         .into_ts()
-        .map_err(WorkflowBridgeFixture::js_error)?;
+        .map_err(WasmValueError::encode)?;
         assert_eq!(
             super::classify_companion_authentication_workflow(&observations)?
                 .to_rust()
-                .map_err(WorkflowBridgeFixture::js_error)?,
+                .map_err(WasmValueError::decode)?,
             AuthenticationWorkflowMatch::Rejected
         );
         let facts = AuthenticationPageObservationFactsBatch {
             observations: vec![],
         }
         .into_ts()
-        .map_err(WorkflowBridgeFixture::js_error)?;
+        .map_err(WasmValueError::encode)?;
         assert_eq!(
             super::classify_companion_authentication_workflow_facts(&facts)?
                 .to_rust()
-                .map_err(WorkflowBridgeFixture::js_error)?,
+                .map_err(WasmValueError::decode)?,
             AuthenticationWorkflowMatch::Rejected
         );
         let default_facts = AuthenticationPageObservationFacts::default()
             .into_ts()
-            .map_err(WorkflowBridgeFixture::js_error)?;
+            .map_err(WasmValueError::encode)?;
         assert!(super::authentication_page_observation_facts_is_admissible(
             &default_facts
         )?);
@@ -454,7 +425,7 @@ mod tests {
             )?,
         )?;
         let routing: RoutingProjection = serde_wasm_bindgen::from_value(routing.js_value())
-            .map_err(WorkflowBridgeFixture::js_error)?;
+            .map_err(WasmValueError::deserialize)?;
         assert_eq!(
             routing.workflow.kind,
             AuthenticationWorkflowSnapshotResponseKind::NoMatch
@@ -471,12 +442,12 @@ mod tests {
             &WorkflowBridgeFixture::external(serde_json::json!({"ok":true,"status":"locked"}))?,
         )?;
         let locked: LoginAvailabilityProjection = serde_wasm_bindgen::from_value(locked.js_value())
-            .map_err(WorkflowBridgeFixture::js_error)?;
+            .map_err(WasmValueError::deserialize)?;
         assert_eq!(locked.kind, WebsiteLoginMatchAvailabilityKind::Locked);
         let unavailable = super::unavailable_website_login_match_availability()?;
         let unavailable: LoginAvailabilityProjection =
             serde_wasm_bindgen::from_value(unavailable.js_value())
-                .map_err(WorkflowBridgeFixture::js_error)?;
+                .map_err(WasmValueError::deserialize)?;
         assert_eq!(
             unavailable.kind,
             WebsiteLoginMatchAvailabilityKind::Unavailable
@@ -598,11 +569,8 @@ mod tests {
         ] {
             assert_eq!(
                 super::companion_authentication_workflow_match_kind(
-                    &(workflow_match)
-                        .into_ts()
-                        .map_err(|_| JsError::new("Typed test input could not be encoded."))?
-                )
-                .map_err(|_| JsError::new("Typed test operation failed."))?,
+                    &(workflow_match).into_ts().map_err(WasmValueError::encode)?
+                )?,
                 expected
             );
         }
@@ -616,10 +584,9 @@ mod tests {
             super::classify_authentication_backup_codes_observation(
                 "Save your recovery codes",
                 false,
-            )
-            .map_err(|_| JsError::new("Typed test operation failed."))?
+            )?
             .to_rust()
-            .map_err(|_| JsError::new("Typed test output could not be decoded."))?,
+            .map_err(WasmValueError::decode)?,
             AuthenticationBackupCodesObservation::Present
         );
         assert!(matches!(
@@ -627,10 +594,9 @@ mod tests {
                 true,
                 "Save your recovery codes",
                 false,
-            )
-            .map_err(|_| JsError::new("Typed test operation failed."))?
+            )?
             .to_rust()
-            .map_err(|_| JsError::new("Typed test output could not be decoded."))?,
+            .map_err(WasmValueError::decode)?,
             AuthenticationWorkflowMatch::Matched(_)
         ));
         for (current_password_field_count, new_password_field_count, expected) in [
@@ -643,12 +609,12 @@ mod tests {
                 "newPasswordFieldCount": new_password_field_count,
             })
             .serialize(&Serializer::json_compatible())
-            .map_err(WorkflowBridgeFixture::js_error)?;
+            .map_err(WasmValueError::serialize)?;
             let presentation =
                 super::project_password_workflow_activity(&Ts::new_unchecked(evidence))?;
             let presentation: PasswordKindProjection =
                 serde_wasm_bindgen::from_value(presentation.js_value())
-                    .map_err(WorkflowBridgeFixture::js_error)?;
+                    .map_err(WasmValueError::deserialize)?;
             assert_eq!(presentation.kind, expected);
         }
         for (activity, current, total) in [
@@ -661,19 +627,19 @@ mod tests {
             let progress = super::authentication_workflow_activity_progress(activity)?;
             let progress: DisplayProgressProjection =
                 serde_wasm_bindgen::from_value(progress.js_value())
-                    .map_err(WorkflowBridgeFixture::js_error)?;
+                    .map_err(WasmValueError::deserialize)?;
             assert_eq!(
                 (progress.current_step, progress.total_steps),
                 (current.into(), total.into())
             );
         }
         let post = serde_json::json!({"submissionMethod":"post","usernameFieldCount":0,"passwordFieldCount":0})
-            .serialize(&Serializer::json_compatible()).map_err(WorkflowBridgeFixture::js_error)?;
+            .serialize(&Serializer::json_compatible()).map_err(WasmValueError::serialize)?;
         assert!(super::authentication_control_transportable(
             &Ts::new_unchecked(post)
         )?);
         let dialog = serde_json::json!({"submissionMethod":"dialog","usernameFieldCount":1,"passwordFieldCount":0})
-            .serialize(&Serializer::json_compatible()).map_err(WorkflowBridgeFixture::js_error)?;
+            .serialize(&Serializer::json_compatible()).map_err(WasmValueError::serialize)?;
         assert!(!super::authentication_control_transportable(
             &Ts::new_unchecked(dialog)
         )?);
@@ -686,11 +652,11 @@ mod tests {
             "live": AuthenticationPageObservationFactsBatch { observations: vec![] },
         })
         .serialize(&Serializer::json_compatible())
-        .map_err(WorkflowBridgeFixture::js_error)?;
+        .map_err(WasmValueError::serialize)?;
         let rejected =
             super::revalidate_approved_authentication_workflow(&Ts::new_unchecked(request))?;
         let rejected: RevalidationProjection = serde_wasm_bindgen::from_value(rejected.js_value())
-            .map_err(WorkflowBridgeFixture::js_error)?;
+            .map_err(WasmValueError::deserialize)?;
         assert!(matches!(rejected, RevalidationProjection::Rejected {}));
 
         Ok(())
@@ -709,7 +675,7 @@ mod tests {
             }))?,
         )?;
         let matched: SnapshotKindProjection = serde_wasm_bindgen::from_value(matched.js_value())
-            .map_err(WorkflowBridgeFixture::js_error)?;
+            .map_err(WasmValueError::deserialize)?;
         assert_eq!(
             matched.kind,
             AuthenticationWorkflowSnapshotResponseKind::Matched
@@ -718,7 +684,7 @@ mod tests {
             &WorkflowBridgeFixture::js_wire(serde_json::json!({"ok": true}))?,
         )?;
         let no_match: SnapshotKindProjection = serde_wasm_bindgen::from_value(no_match.js_value())
-            .map_err(WorkflowBridgeFixture::js_error)?;
+            .map_err(WasmValueError::deserialize)?;
         assert_eq!(
             no_match.kind,
             AuthenticationWorkflowSnapshotResponseKind::NoMatch
@@ -729,7 +695,7 @@ mod tests {
             )?,
         )?;
         let rejected: SnapshotKindProjection = serde_wasm_bindgen::from_value(rejected.js_value())
-            .map_err(WorkflowBridgeFixture::js_error)?;
+            .map_err(WasmValueError::deserialize)?;
         assert_eq!(
             rejected.kind,
             AuthenticationWorkflowSnapshotResponseKind::Rejected
@@ -737,14 +703,14 @@ mod tests {
 
         let ready = serde_json::json!({"action": 4, "loginMatches": {"kind": "ready", "count": 1}})
             .serialize(&Serializer::json_compatible())
-            .map_err(WorkflowBridgeFixture::js_error)?;
+            .map_err(WasmValueError::serialize)?;
         assert!(super::saved_login_action_available(&Ts::new_unchecked(
             ready
         ))?);
         let unavailable =
             serde_json::json!({"action": 0, "loginMatches": {"kind": "ready", "count": 1}})
                 .serialize(&Serializer::json_compatible())
-                .map_err(WorkflowBridgeFixture::js_error)?;
+                .map_err(WasmValueError::serialize)?;
         assert!(!super::saved_login_action_available(&Ts::new_unchecked(
             unavailable
         ))?);
@@ -763,11 +729,9 @@ pub fn project_password_workflow_activity(
     tsify::Ts<nook_companion_core::PasswordWorkflowActivityPresentation>,
     wasm_bindgen::JsError,
 > {
-    let evidence = evidence
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let evidence = evidence.to_rust().map_err(WasmValueError::decode)?;
     let result = nook_companion_core::PasswordWorkflowActivityPresentation::from(evidence);
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 #[wasm_bindgen]
 #[cfg_attr(
@@ -778,7 +742,7 @@ pub fn authentication_workflow_activity_progress(
     activity: nook_companion_core::AuthenticationWorkflowActivity,
 ) -> Result<tsify::Ts<nook_companion_core::AuthenticationDisplayProgress>, wasm_bindgen::JsError> {
     let result = nook_companion_core::AuthenticationDisplayProgress::from(activity);
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 #[wasm_bindgen]
 #[cfg_attr(
@@ -788,9 +752,7 @@ pub fn authentication_workflow_activity_progress(
 pub fn saved_login_action_available(
     request: &tsify::Ts<nook_companion_core::SavedLoginActionPresentationRequest>,
 ) -> Result<bool, wasm_bindgen::JsError> {
-    let request = request
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let request = request.to_rust().map_err(WasmValueError::decode)?;
     let result = { request.is_available() };
     Ok(result)
 }
@@ -802,9 +764,7 @@ pub fn saved_login_action_available(
 pub fn authentication_control_transportable(
     request: &tsify::Ts<nook_companion_core::AuthenticationControlTransportability>,
 ) -> Result<bool, wasm_bindgen::JsError> {
-    let request = request
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let request = request.to_rust().map_err(WasmValueError::decode)?;
     let result = { request.is_transportable() };
     Ok(result)
 }
@@ -824,11 +784,9 @@ pub fn revalidate_approved_authentication_workflow(
     tsify::Ts<nook_companion_core::ApprovedAuthenticationWorkflowDecision>,
     wasm_bindgen::JsError,
 > {
-    let request = request
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let request = request.to_rust().map_err(WasmValueError::decode)?;
     let result = { request.revalidate() };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 mod setup_context;

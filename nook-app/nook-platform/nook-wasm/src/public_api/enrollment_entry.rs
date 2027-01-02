@@ -272,13 +272,14 @@ mod tests {
 
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test]
-    fn enrollment_labels_links_and_normalization_project_typed_values() {
+    fn enrollment_labels_links_and_normalization_project_typed_values()
+    -> Result<(), crate::NookRejection> {
         let unlabeled = NookEnrollmentEntryLabel(EnrollmentEntryLabel::Unlabeled);
         assert_eq!(unlabeled.state(), NookEnrollmentEntryLabelState::Unlabeled);
         assert!(unlabeled.value().is_err());
         let labeled = NookEnrollmentEntryLabel(EnrollmentEntryLabel::Labeled("Work".into()));
         assert_eq!(labeled.state(), NookEnrollmentEntryLabelState::Labeled);
-        assert_eq!(labeled.value().unwrap(), "Work");
+        assert_eq!(labeled.value()?, "Work");
 
         assert_eq!(normalize_enrollment_code(" ab-cd \n"), "ab-cd");
         assert_eq!(
@@ -299,5 +300,6 @@ mod tests {
         );
         assert!(normalize_sentinel_genesis_participant_payload("{}\n").is_err());
         assert!(sentinel_genesis_participant_fingerprint("{}").is_err());
+        Ok(())
     }
 }

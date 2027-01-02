@@ -716,7 +716,8 @@ mod tests {
         );
     }
     #[test]
-    fn archive_requires_explicit_agreeing_profile_and_an_exact_same_origin_path() {
+    fn archive_requires_explicit_agreeing_profile_and_an_exact_same_origin_path()
+    -> serde_json::Result<()> {
         let mut entries = vec![];
         for (tag, contract) in [
             ("v3.2.0", Value::Null),
@@ -730,7 +731,7 @@ mod tests {
             ),
             (
                 "v3.5.0",
-                serde_json::to_value(SimpleReleaseCapabilities::from(Isolated)).unwrap_or_default(),
+                serde_json::to_value(SimpleReleaseCapabilities::from(Isolated))?,
             ),
         ] {
             let mut value = entry(tag, Baseline);
@@ -749,6 +750,7 @@ mod tests {
         let result = report(&[badpath], local);
         assert!(!result.catalog_available);
         assert!(rows(&result, Baseline).next().is_none());
+        Ok(())
     }
     #[test]
     fn no_known_vault_is_distinct_from_unavailable_or_duplicate_inventory() {

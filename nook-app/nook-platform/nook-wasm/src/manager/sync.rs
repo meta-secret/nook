@@ -161,7 +161,12 @@ impl NookVaultManager {
             | StorageMode::S3 => Ok(()),
         };
         match (sync_result, restore_result) {
-            (Err(sync_error), _) => Err(sync_error),
+            (Err(operation), Err(restore)) => Err(super::ManagerError::ProviderReturn {
+                operation: Box::new(operation),
+                restore: Box::new(restore),
+            }
+            .into()),
+            (Err(sync_error), Ok(())) => Err(sync_error),
             (Ok(_), Err(restore_error)) => Err(restore_error),
             (Ok(result), Ok(())) => Ok(result),
         }
@@ -281,7 +286,7 @@ mod browser_tests {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
         NookDatabase::clear_event_log_mode().await?;
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         manager.device.id = identity.app_id().to_string();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.vault.last_synced_content = "stale local projection".to_owned();

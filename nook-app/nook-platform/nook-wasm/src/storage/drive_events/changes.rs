@@ -135,7 +135,7 @@ mod tests {
         use crate::NookError;
         use crate::storage::checked_event_write::tests::EventFixture;
         use crate::storage::drive_events::DrivePublication;
-        use nook_core::Sha256Hex;
+        use nook_core::{NookFailure, Sha256Hex};
         use std::{collections::BTreeSet, str};
         use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -354,9 +354,10 @@ mod tests {
                     BTreeSet::from([event.event_id.clone()])
                 );
             }
+            let result = store.discover_event_ids(&mut discovery).await;
             assert!(matches!(
-                store.discover_event_ids(&mut discovery).await,
-                Err(NookError::Provider(_))
+                result.as_ref().map_err(NookFailure::from),
+                Err(NookFailure::Provider(_))
             ));
             assert_eq!(stub.calls().len(), 7);
             Ok(())

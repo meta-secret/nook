@@ -1,11 +1,11 @@
 use super::*;
 
 #[test]
-fn extension_and_release_contract_preserve_origin_isolation() {
+fn extension_and_release_contract_preserve_origin_isolation() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let manifest = root.read("nook-app/nook-web/nook-web-extension/src/manifest.ts");
+    let manifest = root.read("nook-app/nook-web/nook-web-extension/src/manifest.ts")?;
     let vault_target =
-        root.read("nook-app/nook-web/nook-web-extension/src/lib/simple-vault-target.ts");
+        root.read("nook-app/nook-web/nook-web-extension/src/lib/simple-vault-target.ts")?;
     for required_contract in [
         "nook_vault_app_exclude_match_patterns(simpleVaultBaseUrl)",
         "exclude_matches: vaultAppExclusions",
@@ -24,7 +24,7 @@ fn extension_and_release_contract_preserve_origin_isolation() {
             && vault_target.contains("matching_sentinel_vault_base_url"),
         "extension vault targeting must call companion WASM host policy"
     );
-    let build_target = root.read("nook-app/nook-web/nook-web-extension/scripts/vault-target.ts");
+    let build_target = root.read("nook-app/nook-web/nook-web-extension/scripts/vault-target.ts")?;
     assert!(
         build_target.contains("resolve_simple_vault_target(requested)")
             && build_target.contains("default_simple_vault_target_name()")
@@ -32,7 +32,7 @@ fn extension_and_release_contract_preserve_origin_isolation() {
         "the extension build must resolve NOOK_EXTENSION_VAULT through companion WASM"
     );
     let known_targets =
-        root.read("nook-app/nook-platform/nook-companion-core/src/simple_vault_target.rs");
+        root.read("nook-app/nook-platform/nook-companion-core/src/simple_vault_target.rs")?;
     for known_base_url in ["https://simple.nokey.sh/", "https://simple.meta-secret.io/"] {
         assert!(
             known_targets.contains(known_base_url),
@@ -40,7 +40,7 @@ fn extension_and_release_contract_preserve_origin_isolation() {
         );
     }
     let vault_host_policy =
-        root.read("nook-app/nook-platform/nook-companion-core/src/vault_host_policy.rs");
+        root.read("nook-app/nook-platform/nook-companion-core/src/vault_host_policy.rs")?;
     for production_boundary in [
         "https://simple.dev.nokey.sh/*",
         "https://simple.meta-secret.io/*",
@@ -53,13 +53,14 @@ fn extension_and_release_contract_preserve_origin_isolation() {
             "companion vault host policy must preserve production boundary {production_boundary}"
         );
     }
-    root.assert_release_origin_isolation();
+    root.assert_release_origin_isolation()?;
+    Ok(())
 }
 
 impl RepositoryFixture {
-    fn assert_release_origin_isolation(&self) {
+    fn assert_release_origin_isolation(&self) -> anyhow::Result<()> {
         let root = self;
-        let release = root.read(".github/workflows/release.yml");
+        let release = root.read(".github/workflows/release.yml")?;
         for required in [
             "task ci:release:deploy-vaults",
             "task ci:release:attach-prod-domains",
@@ -77,7 +78,7 @@ impl RepositoryFixture {
             !release.contains("gh release "),
             "release publication must not assume the self-hosted runner has the GitHub CLI"
         );
-        let deploy_script = root.read(".github/scripts/ci-release-deploy-vaults.sh");
+        let deploy_script = root.read(".github/scripts/ci-release-deploy-vaults.sh")?;
         for required in [
             "nook-vault-simple/dist",
             "nook-vault-sentinel/dist",
@@ -96,7 +97,7 @@ impl RepositoryFixture {
                 "release vault deployment must run directly in its Kubernetes Pod: {forbidden}"
             );
         }
-        let domains_script = root.read(".github/scripts/ci-release-attach-prod-domains.sh");
+        let domains_script = root.read(".github/scripts/ci-release-attach-prod-domains.sh")?;
         for required in [
             "simple.nokey.sh:nokey-simple",
             "sentinel.nokey.sh:nokey-sentinel",
@@ -116,31 +117,28 @@ impl RepositoryFixture {
             !domains_script.contains("meta-secret.io"),
             "the release must not attach or verify the hand-attached simple.meta-secret.io alias"
         );
-        let research_verifier = root.read(".github/scripts/web-research-verify-live.sh");
+        let research_verifier = root.read(".github/scripts/web-research-verify-live.sh")?;
         assert!(
             research_verifier.contains("Web research deployment verification failed")
                 && !research_verifier.contains("--retry")
                 && !research_verifier.contains("sleep "),
             "web research deployment verification must probe the live artifact once"
         );
+        Ok(())
     }
 }
 
 #[test]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "integration contracts share a fallible test signature"
-)]
 fn development_and_release_wasm_build_modes_stay_separate() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let main = root.read(".github/workflows/main.yml");
+    let main = root.read(".github/workflows/main.yml")?;
     assert!(main.contains("WASM_BUILD_MODE=dev"));
     assert!(
         !main.contains("WASM_BUILD_MODE=prod") && !main.contains("WASM_BUILD_MODE: prod"),
         "main must not serialize production wasm optimization for development artifacts"
     );
 
-    let release = root.read(".github/workflows/release.yml");
+    let release = root.read(".github/workflows/release.yml")?;
     assert!(release.contains("WASM_BUILD_MODE: prod"));
     assert!(
         !release.contains("WASM_BUILD_MODE=dev"),
@@ -154,13 +152,9 @@ fn development_and_release_wasm_build_modes_stay_separate() -> anyhow::Result<()
     clippy::too_many_lines,
     reason = "one deployment contract verifies the complete origin-isolation boundary"
 )]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "integration contracts share a fallible test signature"
-)]
 fn development_cloudflare_deploy_preserves_isolated_origins() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
-    let main = root.read(".github/workflows/main.yml");
+    let main = root.read(".github/workflows/main.yml")?;
     for required in [
         "bash .github/scripts/ci-main-deploy-development.sh",
         "bash .github/scripts/ci-main-configure-dev-domains.sh",
@@ -181,7 +175,7 @@ fn development_cloudflare_deploy_preserves_isolated_origins() -> anyhow::Result<
         "development artifacts must embed their stable isolated channel origins"
     );
 
-    let deploy_script = root.read(".github/scripts/ci-main-deploy-development.sh");
+    let deploy_script = root.read(".github/scripts/ci-main-deploy-development.sh")?;
     for required in [
         "bash \"$ROOT/.github/scripts/ci-pr-host-pages-deploy.sh\"",
         "deploy nokey-sh development nook-app/nook-web/nook-web-app/dist/site",
@@ -194,7 +188,7 @@ fn development_cloudflare_deploy_preserves_isolated_origins() -> anyhow::Result<
         );
     }
 
-    let domains_script = root.read(".github/scripts/ci-main-configure-dev-domains.sh");
+    let domains_script = root.read(".github/scripts/ci-main-configure-dev-domains.sh")?;
     for required in [
         "site_pages_host=\"development.nokey-sh.pages.dev\"",
         "simple_pages_host=\"development.nokey-simple.pages.dev\"",
@@ -226,8 +220,8 @@ fn development_cloudflare_deploy_preserves_isolated_origins() -> anyhow::Result<
         "main development verification must fail directly"
     );
 
-    let pull_request = root.read(".github/workflows/pr.yml");
-    let preview_action = root.read(".github/actions/nook-pr-preview/action.yml");
+    let pull_request = root.read(".github/workflows/pr.yml")?;
+    let preview_action = root.read(".github/actions/nook-pr-preview/action.yml")?;
     assert!(
         pull_request.contains("uses: ./.github/actions/nook-pr-preview")
             && preview_action.contains("bash .github/scripts/ci-pr-deploy-and-verify-previews.sh")
@@ -235,7 +229,7 @@ fn development_cloudflare_deploy_preserves_isolated_origins() -> anyhow::Result<
             && preview_action.contains("wait \"$research_pid\" || failed=1"),
         "PR preview deploy action must invoke the host Pages script and join both uploads"
     );
-    let pr_deploy_script = root.read(".github/scripts/ci-pr-deploy-and-verify-previews.sh");
+    let pr_deploy_script = root.read(".github/scripts/ci-pr-deploy-and-verify-previews.sh")?;
     assert!(
         pr_deploy_script.contains("EXTENSION_CACHE_BUST=\"$HEAD_SHA\""),
         "PR extension verification must use one exact-head cache key"
@@ -252,12 +246,12 @@ fn development_cloudflare_deploy_preserves_isolated_origins() -> anyhow::Result<
         "PR deployment must fail directly instead of polling exact-head evidence"
     );
 
-    let release = root.read(".github/workflows/release.yml");
+    let release = root.read(".github/workflows/release.yml")?;
     assert!(
         release.contains("task ci:release:verify-extension"),
         "release extension verification must invoke the Taskfile entry"
     );
-    let release_extension = root.read(".github/scripts/ci-release-verify-extension.sh");
+    let release_extension = root.read(".github/scripts/ci-release-verify-extension.sh")?;
     assert!(
         release_extension.contains("EXTENSION_CACHE_BUST=\"$RELEASE_SHA\"")
             && !release_extension.contains("Waiting for exact-release extension artifacts"),
@@ -277,14 +271,15 @@ fn development_cloudflare_deploy_preserves_isolated_origins() -> anyhow::Result<
             && !release_extension.contains("meta-secret.io"),
         "release must verify the Simple vault's own package on its immutable deployment, never the alias host"
     );
-    let release_vault_deploy = root.read(".github/scripts/ci-release-deploy-vaults.sh");
+    let release_vault_deploy = root.read(".github/scripts/ci-release-deploy-vaults.sh")?;
     assert!(
         release_vault_deploy.contains("echo \"simple_deployment_url=$simple_deployment_url\"")
             && release_vault_deploy.contains("^https://[0-9a-f]{8}\\.nokey-simple\\.pages\\.dev$"),
         "release vault deploy must hand its immutable Simple deployment to extension verification"
     );
 
-    let verifier = root.read("nook-app/nook-web/nook-web-extension/scripts/verify-deployment.sh");
+    let verifier =
+        root.read("nook-app/nook-web/nook-web-extension/scripts/verify-deployment.sh")?;
     assert!(
         verifier.contains(": \"${EXPECTED_EXTENSION_INSTALL_METHOD:?")
             && verifier.contains(".install_method == $install_method")
@@ -304,13 +299,13 @@ fn development_cloudflare_deploy_preserves_isolated_origins() -> anyhow::Result<
         );
     }
 
-    let docker_tasks = root.read("nook-app/nook-web/docker/Taskfile.yml");
+    let docker_tasks = root.read("nook-app/nook-web/docker/Taskfile.yml")?;
     assert!(
         docker_tasks.contains("-e CF_PAGES_DIST_DIR"),
         "the selected Cloudflare artifact directory must reach the sealed deploy container"
     );
 
-    let ci_tasks = root.read("nook-app/ci/Taskfile.yml");
+    let ci_tasks = root.read("nook-app/ci/Taskfile.yml")?;
     assert!(
         ci_tasks.contains("*) deploy_dir=\"{{.REPO_ROOT}}/$deploy_dir\" ;;"),
         "repo-relative Cloudflare artifact directories must resolve from the repository root"

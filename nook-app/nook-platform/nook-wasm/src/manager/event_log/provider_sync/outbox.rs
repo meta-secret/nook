@@ -131,7 +131,12 @@ mod tests {
         };
         assert!(matches!(
             pending.publish(&mut manager, &BTreeSet::new()).await,
-            Err(NookError::Serialization(_))
+            Err(NookError::Storage(
+                crate::storage::StorageError::ProviderEvent {
+                    provider: crate::storage::checked_event_write::EventWriteProvider::GitHub,
+                    ..
+                }
+            ))
         ));
         assert!(matches!(
             provider_id.load_outbox().await?.as_slice(),

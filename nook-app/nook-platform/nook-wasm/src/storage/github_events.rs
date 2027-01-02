@@ -8,7 +8,7 @@
 
 use crate::GitHubStorageClient;
 use crate::storage::provider_request::ProviderRequestExt;
-use nook_core::{AnswerDefect, GitHubRequest as Operation, ProtocolViolation};
+use nook_core::{GitHubRequest as Operation, ProtocolViolation};
 
 use crate::storage::github::GitHubRequest;
 use nook_core::EventId;
@@ -82,7 +82,7 @@ impl TryFrom<RepositoryResponse<'_>> for RepositoryDiscovery {
 
         serde_json::from_str(text)
             .map(RepositoryDiscovery::Loaded)
-            .map_err(|_| Operation::RepositoryCheck.malformed(AnswerDefect::UnexpectedShape))
+            .map_err(|error| Operation::RepositoryCheck.response_error(error))
     }
 }
 
@@ -91,10 +91,8 @@ impl GitHubEventStore<'_> {
         if status == StatusCode::NOT_FOUND {
             return Ok(TreeDiscovery::Missing);
         }
-        if status == StatusCode::CONFLICT
-            && serde_json::from_str::<GitHubTreeConflict>(text)
-                .is_ok_and(|body| matches!(body.message, TreeConflict::EmptyRepository))
-        {
+        if status == StatusCode::CONFLICT {
+            GitHubTreeConflict::confirm_empty(text, Operation::TreeRead)?;
             return Ok(TreeDiscovery::EmptyRepository);
         }
         match status {
@@ -103,7 +101,7 @@ impl GitHubEventStore<'_> {
         }
 
         let tree: GitTreeResponse = serde_json::from_str(text)
-            .map_err(|_| Operation::TreeRead.malformed(AnswerDefect::UnexpectedShape))?;
+            .map_err(|error| Operation::TreeRead.response_error(error))?;
         tree.try_into()
     }
 }
@@ -141,6 +139,16 @@ impl TryFrom<GitTreeResponse> for TreeDiscovery {
 #[cfg_attr(test, derive(serde::Serialize))]
 struct GitHubTreeConflict {
     message: TreeConflict,
+}
+
+impl GitHubTreeConflict {
+    fn confirm_empty(text: &str, operation: Operation) -> Result<(), NookError> {
+        let Self {
+            message: TreeConflict::EmptyRepository,
+        } = serde_json::from_str(text)
+            .map_err(|error| operation.rejected(StatusCode::CONFLICT).failed(error))?;
+        Ok(())
+    }
 }
 
 #[derive(Deserialize, strum::EnumString)]
@@ -444,7 +452,9 @@ impl EventStore for GitHubEventStore<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_core::{NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest};
+    use nook_core::{
+        AnswerDefect, NookFailure, ProviderFailure, ProviderFailureCause, ProviderRequest,
+    };
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -484,8 +494,8 @@ mod tests {
             text: "not-json",
         });
         assert!(matches!(
-            malformed,
-            Err(NookError::Provider(ProviderFailure {
+            malformed.map_err(|error| NookFailure::from(&error)),
+            Err(NookFailure::Provider(ProviderFailure {
                 cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
                 ..
             }))
@@ -538,8 +548,8 @@ mod tests {
 
         let malformed = GitHubEventStore::github_tree_response(StatusCode::OK, "not-json");
         assert!(matches!(
-            malformed,
-            Err(NookError::Provider(ProviderFailure {
+            malformed.map_err(|error| NookFailure::from(&error)),
+            Err(NookFailure::Provider(ProviderFailure {
                 cause: ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
                 ..
             }))

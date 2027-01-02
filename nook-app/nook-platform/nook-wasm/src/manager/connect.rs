@@ -53,13 +53,12 @@ mod tests {
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
         use crate::test_fixtures::WasmFixture;
         use js_sys::Reflect;
-        let _stub = FetchStub::install(vec![FetchRoute::failing("GET", "127.0.0.1:8333", 403)])
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let _stub = FetchStub::install(vec![FetchRoute::failing("GET", "127.0.0.1:8333", 403)])?;
         let connection = StorageConnection::S3 {
             connection: WasmFixture::s3_connection()?,
         };
         let mut manager = NookVaultManager::new();
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         manager.device.id = identity.app_id().as_str().to_owned();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         let connection = connection.encode()?;
@@ -76,7 +75,7 @@ mod tests {
 
         assert!(
             Reflect::get(&failure, &"code".into())
-                .map_err(|error| anyhow::anyhow!("{error:?}"))?
+                .map_err(|_| anyhow::anyhow!("failed to reflect the failure code"))?
                 .is_undefined()
         );
         Ok(())
@@ -104,10 +103,7 @@ mod tests {
         });
         manager.vault.vault_name = VaultNameState::Named("Local vault".to_owned());
 
-        manager
-            .restore_local_after_provider_assessment()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+        manager.restore_local_after_provider_assessment().await?;
 
         assert!(matches!(
             manager.storage.provider,
@@ -133,7 +129,7 @@ mod tests {
     {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         manager.device.id = identity.app_id().as_str().to_owned();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
 
@@ -160,13 +156,13 @@ mod tests {
         )
     )]
     fn genesis_key_helpers_cover_simple_and_sentinel_architectures() -> Result<(), NookError> {
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         let mut simple = NookVaultManager::new();
         simple.initialize_genesis_vault(&identity)?;
         assert!(simple.vault.crypto.keys().is_ok());
         assert!(
             simple
-                .stored_records_snapshot()
+                .stored_records_snapshot()?
                 .iter()
                 .any(|record| matches!(
                     nook_core::VaultMetaRecord::try_from(record),
@@ -175,7 +171,7 @@ mod tests {
         );
         assert!(
             simple
-                .stored_records_snapshot()
+                .stored_records_snapshot()?
                 .iter()
                 .any(|record| record.key.as_str().starts_with("member:"))
         );
@@ -193,7 +189,7 @@ mod tests {
         assert!(sentinel.vault.crypto.keys().is_ok());
         assert!(
             !sentinel
-                .stored_records_snapshot()
+                .stored_records_snapshot()?
                 .iter()
                 .any(|record| matches!(
                     nook_core::VaultMetaRecord::try_from(record),
@@ -202,7 +198,7 @@ mod tests {
         );
         assert!(
             sentinel
-                .stored_records_snapshot()
+                .stored_records_snapshot()?
                 .iter()
                 .any(|record| record.key.as_str().starts_with("member:"))
         );
@@ -221,7 +217,7 @@ mod tests {
     -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         manager.protect_test_identity(&identity).await?;
         let local = tsify::Tsify::into_ts(&StorageConnection::Local)?;
 
@@ -255,7 +251,7 @@ mod tests {
     -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         manager.device.id = identity.app_id().as_str().to_owned();
         manager.device.identity_private_key = identity.secret_string().into_inner().into();
         manager.prepare_storage(&StorageConnection::Local).await?;
@@ -283,7 +279,7 @@ mod tests {
     -> Result<(), crate::NookRejection> {
         let mut owner = NookVaultManager::new();
         owner.delete_local_browser_data().await?;
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         owner.protect_test_identity(&identity).await?;
         owner.initialize_genesis_vault(&identity)?;
         owner.initialize_empty().await?;
@@ -291,7 +287,7 @@ mod tests {
         let mut manager = NookVaultManager::new();
         manager.vault.store_id.clone_from(&owner.vault.store_id);
         manager.persist_projection_cache().await?;
-        manager.set_test_app_key(&nook_core::AppKey::generate()?);
+        manager.set_test_app_key(&nook_core::AppKey::generate());
         let local = tsify::Tsify::into_ts(&StorageConnection::Local)?;
         assert_eq!(
             manager.assess_vault_connect(&local).await?,
@@ -319,7 +315,7 @@ mod tests {
     -> Result<(), crate::NookRejection> {
         let mut owner = NookVaultManager::new();
         owner.delete_local_browser_data().await?;
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         owner.initialize_genesis_vault(&identity)?;
         let store = StoreId::generate()?;
         owner.vault.store_id = store.to_string();
@@ -368,7 +364,7 @@ mod tests {
     -> Result<(), crate::NookRejection> {
         let mut manager = NookVaultManager::new();
         manager.delete_local_browser_data().await?;
-        let identity = nook_core::AppKey::generate()?;
+        let identity = nook_core::AppKey::generate();
         manager.protect_test_identity(&identity).await?;
         manager.initialize_genesis_vault(&identity)?;
 
@@ -405,7 +401,7 @@ impl NookVaultManager {
             if !self.vault.store_id.is_empty() && self.event_log_has_events().await? {
                 let status = VaultAccessStatus::from(VaultMetaState::assess_connect_access(
                     AssessConnectAccessRequest {
-                        records: &self.stored_records_snapshot(),
+                        records: &self.stored_records_snapshot()?,
                         identity: &identity,
                     },
                 )?);
@@ -440,7 +436,7 @@ impl NookVaultManager {
                 self.apply_event_membership(&graph)?;
                 VaultAccessStatus::from(VaultMetaState::assess_connect_access(
                     AssessConnectAccessRequest {
-                        records: &self.stored_records_snapshot(),
+                        records: &self.stored_records_snapshot()?,
                         identity: &identity,
                     },
                 )?)
@@ -607,7 +603,7 @@ impl NookVaultManager {
         };
         let graph = store.load_graph(&self.vault.store_id)?;
         self.apply_event_membership(&graph)?;
-        let records = self.stored_records_snapshot();
+        let records = self.stored_records_snapshot()?;
         match VaultMetaState::assess_connect_access(AssessConnectAccessRequest {
             records: &records,
             identity,

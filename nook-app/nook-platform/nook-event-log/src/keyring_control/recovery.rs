@@ -15,7 +15,7 @@ use nook_auth2::{AppId, RecoverySealedSecret, RecoveryStrength};
 use super::builder::{ApprovedApp, OpenedVaultDek};
 use super::projection::KeyringControlState;
 use super::wire::{KeyringControlOperation, KeyringMemberKeys, MemberDevice};
-use crate::{EventError, EventResult};
+use crate::{EventResult, KeyringControlError};
 
 /// Named values a member needs to add a recovery passphrase.
 pub struct KeyringRecoveryAddition<'a> {
@@ -49,10 +49,7 @@ impl KeyringControlState {
     ) -> EventResult<Vec<KeyringControlOperation>> {
         let member = addition.member;
         if self.member(&member.app_id).is_some() {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "app {} is already a keyring member",
-                member.app_id
-            )));
+            return Err(KeyringControlError::DuplicateMember(member.app_id.clone()).into());
         }
         member.signing_actor()?;
         let covered = self.current_vaults(addition.vaults)?;
@@ -71,17 +68,12 @@ impl KeyringControlState {
         &self,
         approval: &KeyringRecoveryApproval<'_>,
     ) -> EventResult<KeyringControlOperation> {
-        self.recovery_member(approval.recovery).ok_or_else(|| {
-            EventError::KeyringControlInvalid(format!(
-                "{} is not a recovery passphrase of this keyring",
-                approval.recovery
-            ))
-        })?;
+        self.recovery_member(approval.recovery)
+            .ok_or_else(|| KeyringControlError::NotRecoveryPassphrase(approval.recovery.clone()))?;
         if self.member(&approval.member.app_id).is_some() {
-            return Err(EventError::KeyringControlInvalid(format!(
-                "app {} is already a keyring member",
-                approval.member.app_id
-            )));
+            return Err(
+                KeyringControlError::DuplicateMember(approval.member.app_id.clone()).into(),
+            );
         }
         approval.member.signing_actor()?;
         self.current_vaults(approval.vaults)?.approve(ApprovedApp {
@@ -340,7 +332,7 @@ mod tests {
                 keys,
             })
             .collect::<Vec<_>>();
-        let device = Installation::new()?;
+        let device = Installation::new();
         let approval = state.recovery_approval_operation(&KeyringRecoveryApproval {
             recovery: recovery.app_id(),
             member: &device.keys("New laptop"),
@@ -389,7 +381,7 @@ mod tests {
 
         // Not a rename, a revocation of another member, an invite, a vault,
         // or a device beside another member's.
-        let other = Installation::new()?;
+        let other = Installation::new();
         for refused in [
             vec![rename(&founder_app, "Taken over")],
             vec![KeyringControlOperation::KeyringPublicNameSet {
@@ -518,7 +510,7 @@ mod tests {
         assert_eq!(opened_by(&state, &founder.app, &vault.store_id)?, rotated);
 
         // A removed passphrase approves nothing.
-        let device = Installation::new()?;
+        let device = Installation::new();
         let (_, status) = fixture.append(
             &recovery.installation(),
             vec![KeyringControlOperation::MemberApproved {
@@ -548,7 +540,7 @@ mod tests {
             recovery.secret.app_key(),
             &vault.store_id,
         )?;
-        let device = Installation::new()?;
+        let device = Installation::new();
         let approval = fixture
             .state()?
             .recovery_approval_operation(&KeyringRecoveryApproval {
@@ -620,7 +612,7 @@ mod tests {
         let mut fixture = Fixture::new()?;
         let recovery = Recovery::new()?;
         add_recovery(&mut fixture, &recovery, &[])?;
-        let kept = Installation::new()?;
+        let kept = Installation::new();
         let approval = fixture
             .state()?
             .recovery_approval_operation(&KeyringRecoveryApproval {

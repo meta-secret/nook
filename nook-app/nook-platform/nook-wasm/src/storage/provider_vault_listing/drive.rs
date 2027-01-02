@@ -120,7 +120,7 @@ mod tests {
             ))?),
         };
         let genesis = EventFixture::new()?;
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let (joiner, _) = SigningIdentity::generate()?;
         let tip = VaultEvent::sign(
             VaultEventBody {

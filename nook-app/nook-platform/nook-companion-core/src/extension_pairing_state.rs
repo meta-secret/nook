@@ -23,7 +23,9 @@ use std::collections::{HashMap, HashSet};
 pub use value_types::*;
 
 use crate::{ExtensionEventCount, ExtensionSyncProviderCount};
+use nook_auth2::JsonInputError;
 use serde::{Deserialize, Serialize};
+use std::num::ParseIntError;
 use tsify::Tsify;
 
 pub const EXTENSION_SETUP_KEY: &str = "nook:extension-setup";
@@ -149,12 +151,19 @@ pub enum ExtensionSetupAfterRemoval {
     Ready { setup: ExtensionReadySetup },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ExtensionPairingStateError {
     #[error("extension pairing record used an unsupported storage key")]
     UnsupportedKey,
     #[error("extension pairing grant is incomplete or inconsistent")]
     InvalidGrant,
+    #[error("extension pairing grant is incomplete or inconsistent")]
+    #[non_exhaustive]
+    GrantStoreId(#[source] nook_auth2::ValidationError),
+    #[error("extension pairing grant is incomplete or inconsistent")]
+    ApprovalTime(#[from] ParseIntError),
+    #[error("extension pairing grant is incomplete or inconsistent")]
+    ImportedLog(#[from] ImportedExtensionEventLogError),
     #[error("extension pairing setup is incomplete or inconsistent")]
     InvalidSetup,
     #[error("joined keyring record is incomplete or inconsistent")]
@@ -175,7 +184,7 @@ impl ExtensionPairingRecord {
                     return Err(ExtensionPairingStateError::UnsupportedKey);
                 };
                 let requested = StoreId::try_from(vault_store_id.to_owned())
-                    .map_err(|_| ExtensionPairingStateError::InvalidGrant)?;
+                    .map_err(ExtensionPairingStateError::GrantStoreId)?;
                 grant.validate_for_store(&requested)?;
             }
             Self::Setup(setup) => {
@@ -415,12 +424,22 @@ impl StoredExtensionPairingGrant {
     }
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum PairingRecordDecodeError {
+    #[error("extension pairing grant is incomplete or inconsistent")]
+    Grant(#[source] JsonInputError),
+    #[error("extension pairing setup is incomplete or inconsistent")]
+    Setup(#[source] JsonInputError),
+    #[error("{0}")]
+    State(#[from] ExtensionPairingStateError),
+}
+
 impl TryFrom<&str> for StoredExtensionPairingGrant {
-    type Error = ExtensionPairingStateError;
+    type Error = PairingRecordDecodeError;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         let grant = serde_json::from_str::<Self>(value)
-            .map_err(|_| ExtensionPairingStateError::InvalidGrant)?;
+            .map_err(|error| PairingRecordDecodeError::Grant(error.into()))?;
         grant.validate_metadata()?;
         Ok(grant)
     }
@@ -443,11 +462,11 @@ impl From<&StoredExtensionPairingGrant> for ExtensionReadySetup {
 }
 
 impl TryFrom<&str> for ExtensionReadySetup {
-    type Error = ExtensionPairingStateError;
+    type Error = PairingRecordDecodeError;
 
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         let setup = serde_json::from_str::<Self>(value)
-            .map_err(|_| ExtensionPairingStateError::InvalidSetup)?;
+            .map_err(|error| PairingRecordDecodeError::Setup(error.into()))?;
         ExtensionPairingRecord::Setup(setup.clone()).validate_for_key(EXTENSION_SETUP_KEY)?;
         Ok(setup)
     }
@@ -467,6 +486,7 @@ impl From<bool> for PairingSelection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nook_auth2::{JsonFailure, ValidationError};
 
     #[test]
     fn granted_event_log_evidence_rejects_each_inconsistent_shape() {
@@ -489,7 +509,9 @@ mod tests {
                     imported: evidence,
                     ..Fixture::refresh_input(PairingSelection::Select)
                 }),
-                Err(ExtensionPairingStateError::InvalidGrant)
+                Err(ExtensionPairingStateError::ImportedLog(
+                    ImportedExtensionEventLogError
+                ))
             );
         }
     }
@@ -545,6 +567,24 @@ mod tests {
             serde_json::to_value(&state)?,
             serde_json::to_value(ExtensionPairingState::from(expected))?
         );
+        Ok(())
+    }
+
+    #[test]
+    fn grant_record_keeps_only_the_store_validation_error() -> anyhow::Result<()> {
+        use std::error::Error;
+        let record = ExtensionPairingRecord::Grant(Fixture::grant());
+        let key = format!("{EXTENSION_GRANT_KEY_PREFIX}private-marker");
+        let Err(rejection) = record.validate_for_key(&key) else {
+            anyhow::bail!("invalid store key accepted");
+        };
+        assert!(matches!(
+            rejection
+                .source()
+                .and_then(|error| error.downcast_ref::<ValidationError>()),
+            Some(ValidationError::StoreIdInvalid)
+        ));
+        assert!(!format!("{rejection} {rejection:?}").contains("private-marker"));
         Ok(())
     }
 
@@ -615,7 +655,7 @@ mod tests {
                 sync_provider_count: 1.into(),
             },
             imported: ImportedExtensionEventLog {
-                vault_store_id: Fixture::other_store(),
+                vault_store_id: Fixture::other_store()?,
                 event_count: 2.into(),
                 heads: vec!["event-2".to_owned()],
                 access_granted: true,
@@ -693,7 +733,7 @@ mod tests {
     fn removal_preserves_setup_when_a_non_selected_vault_is_removed() -> anyhow::Result<()> {
         let selected = Fixture::grant();
         let mut removed = Fixture::grant();
-        removed.vault_store_id = Fixture::other_store();
+        removed.vault_store_id = Fixture::other_store()?;
         removed.vault_name = "Removed".to_owned();
         removed.approved_at = Fixture::approved_at("1753488000000")?;
         let expected = ExtensionReadySetup::from(&selected);
@@ -715,7 +755,7 @@ mod tests {
         };
 
         assert_eq!(
-            PairingDirectory::try_from(&state)?.setup_after_removal(&Fixture::other_store()),
+            PairingDirectory::try_from(&state)?.setup_after_removal(&Fixture::other_store()?),
             ExtensionSetupAfterRemoval::Ready { setup: expected }
         );
         Ok(())
@@ -726,11 +766,11 @@ mod tests {
     -> anyhow::Result<()> {
         let selected = Fixture::grant();
         let mut older = Fixture::grant();
-        older.vault_store_id = Fixture::other_store();
+        older.vault_store_id = Fixture::other_store()?;
         older.vault_name = "Older".to_owned();
         older.approved_at = Fixture::approved_at("1753228800000")?;
         let mut newer = Fixture::grant();
-        newer.vault_store_id = Fixture::newer_store();
+        newer.vault_store_id = Fixture::newer_store()?;
         newer.vault_name = "Newer".to_owned();
         newer.approved_at = Fixture::approved_at("1753574400000")?;
         let state = ExtensionPairingState {
@@ -803,16 +843,18 @@ mod tests {
         let mut grant = Fixture::grant();
         StoredExtensionPairingGrant::try_from(serde_json::to_string(&grant)?.as_str())?;
         for malformed in ["{", "{}"] {
-            assert_eq!(
+            assert!(matches!(
                 StoredExtensionPairingGrant::try_from(malformed),
-                Err(ExtensionPairingStateError::InvalidGrant)
-            );
+                Err(PairingRecordDecodeError::Grant(_))
+            ));
         }
         grant.device_id = "  ".to_owned();
-        assert_eq!(
+        assert!(matches!(
             StoredExtensionPairingGrant::try_from(serde_json::to_string(&grant)?.as_str()),
-            Err(ExtensionPairingStateError::InvalidGrant)
-        );
+            Err(PairingRecordDecodeError::State(
+                ExtensionPairingStateError::InvalidGrant
+            ))
+        ));
         Ok(())
     }
 
@@ -831,10 +873,12 @@ mod tests {
             r#""approvedAt":"2026-07-25T00:00:00.000Z""#,
         );
         assert_ne!(iso_json, canonical_json);
-        assert_eq!(
+        assert!(matches!(
             StoredExtensionPairingGrant::try_from(iso_json.as_str()),
-            Err(ExtensionPairingStateError::InvalidGrant)
-        );
+            Err(PairingRecordDecodeError::Grant(JsonInputError::Rejected(
+                JsonFailure::Data
+            )))
+        ));
         Ok(())
     }
 
@@ -846,16 +890,18 @@ mod tests {
             setup
         );
         for malformed in ["{", "{}"] {
-            assert_eq!(
+            assert!(matches!(
                 ExtensionReadySetup::try_from(malformed),
-                Err(ExtensionPairingStateError::InvalidSetup)
-            );
+                Err(PairingRecordDecodeError::Setup(_))
+            ));
         }
         setup.event_count = 0.into();
-        assert_eq!(
+        assert!(matches!(
             ExtensionReadySetup::try_from(serde_json::to_string(&setup)?.as_str()),
-            Err(ExtensionPairingStateError::InvalidSetup)
-        );
+            Err(PairingRecordDecodeError::State(
+                ExtensionPairingStateError::InvalidSetup
+            ))
+        ));
         Ok(())
     }
 
@@ -866,19 +912,12 @@ mod tests {
             StoreId::before_genesis_placeholder()
         }
 
-        pub(super) fn other_store() -> StoreId {
-            Self::valid_store("store_lmnopqrstuv")
+        pub(super) fn other_store() -> nook_auth2::ValidationResult<StoreId> {
+            StoreId::parse("store_lmnopqrstuv")
         }
 
-        pub(super) fn newer_store() -> StoreId {
-            Self::valid_store("store_uvwxyzABCDE")
-        }
-
-        pub(super) fn valid_store(value: &str) -> StoreId {
-            match StoreId::parse(value) {
-                Ok(store_id) => store_id,
-                Err(error) => panic!("invalid fixture store id: {error}"),
-            }
+        pub(super) fn newer_store() -> nook_auth2::ValidationResult<StoreId> {
+            StoreId::parse("store_uvwxyzABCDE")
         }
 
         pub(super) fn approved_at(

@@ -2,6 +2,7 @@
 
 use super::NookVaultManager;
 use crate::NookError;
+use crate::manager::ManagerError;
 use nook_auth2::UserSecretId;
 use nook_core::VaultOperation;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -25,9 +26,10 @@ impl NookVaultManager {
         observed: crate::NookReplacementConflict,
     ) -> Result<CurrentConflict<'_>, crate::NookRejection> {
         self.vault.crypto.get()?;
-        if observed.verify_parents(&self.event_log.heads).is_err()
-            || !self.list_projection_conflicts().await?.contains(&observed)
-        {
+        observed
+            .verify_parents(&self.event_log.heads)
+            .map_err(ManagerError::ConflictParents)?;
+        if !self.list_projection_conflicts().await?.contains(&observed) {
             return Err(NookError::Database(
                 "Vault changed before the event could commit.".to_owned(),
             )
@@ -112,7 +114,9 @@ impl NookVaultManager {
 mod tests {
     use super::NookVaultManager;
     use crate::storage::event_db::{RemoteEventUnion, VaultEventPersistence};
+    use crate::test_fixtures::FixtureFailure;
     use crate::{NookDatabase, NookReplacementConflict};
+    use anyhow::Context as _;
     use nook_core::{
         AppKey, EventLookup, LoginSecret, ReplacementProjection, SecretAdditionInput, SecretId,
         SecretPayloadYaml, SecretReplacementContent, SecretReplacementInput, SecretType,
@@ -142,8 +146,9 @@ mod tests {
             manager
                 .delete_local_browser_data()
                 .await
-                .map_err(|_| anyhow::anyhow!("clear fixture"))?;
-            let identity = AppKey::generate()?;
+                .map_err(FixtureFailure::from)
+                .context("clear fixture")?;
+            let identity = AppKey::generate();
             manager.protect_test_identity(&identity).await?;
             manager.initialize_genesis_vault(&identity)?;
             manager.vault.store_id = StoreId::generate()?.to_string();
@@ -158,7 +163,7 @@ mod tests {
                     data: SecretPayloadYaml::try_from(&Self::login("original"))?,
                 })
                 .await
-                .map_err(|_| anyhow::anyhow!("create fixture"))?;
+                .context("create fixture")?;
             let operation = SecretReplacementInput {
                 new_id: right.clone().into(),
                 content: SecretReplacementContent::Ordinary {
@@ -187,7 +192,7 @@ mod tests {
                     },
                 })
                 .await
-                .map_err(|_| anyhow::anyhow!("local branch"))?;
+                .context("local branch")?;
             let (heads, _) = VaultEventPersistence::from(manager.vault.store_id.as_str())
                 .union_remote(RemoteEventUnion {
                     events: &[(remote.event.id()?, remote.bytes.into())],
@@ -208,7 +213,8 @@ mod tests {
                 .manager
                 .list_projection_conflicts()
                 .await
-                .map_err(|_| anyhow::anyhow!("list choices"))?;
+                .map_err(FixtureFailure::from)
+                .context("list choices")?;
             assert_eq!(conflicts.len(), 1);
             let conflict = conflicts
                 .pop()
@@ -241,7 +247,7 @@ mod tests {
                 },
             })
             .await
-            .map_err(|_| anyhow::anyhow!("successor edit"))?;
+            .context("successor edit")?;
         let after_edit = fork.manager.event_log.heads.clone();
         assert!(
             fork.manager
@@ -274,7 +280,8 @@ mod tests {
         fork.manager
             .delete_secret(fork.right.to_string())
             .await
-            .map_err(|_| anyhow::anyhow!("delete branch"))?;
+            .map_err(FixtureFailure::from)
+            .context("delete branch")?;
         assert!(
             fork.manager
                 .resolve_projection_conflict(changed, successor.to_string())
@@ -296,7 +303,8 @@ mod tests {
         fork.manager
             .resolve_projection_conflict(survivor, successor.to_string())
             .await
-            .map_err(|_| anyhow::anyhow!("confirm surviving branch"))?;
+            .map_err(FixtureFailure::from)
+            .context("confirm surviving branch")?;
         let store_id = &fork.manager.vault.store_id;
         let graph = NookDatabase::load_local_event_store(store_id)
             .await?
@@ -316,7 +324,8 @@ mod tests {
             fork.manager
                 .list_projection_conflicts()
                 .await
-                .map_err(|_| anyhow::anyhow!("recheck projection"))?
+                .map_err(FixtureFailure::from)
+                .context("recheck projection")?
                 .is_empty()
         );
         Ok(())
@@ -429,7 +438,8 @@ mod tests {
         fork.manager
             .resolve_projection_conflict(displayed, fork.left.to_string())
             .await
-            .map_err(|_| anyhow::anyhow!("select left"))?;
+            .map_err(FixtureFailure::from)
+            .context("select left")?;
         let store_id = &fork.manager.vault.store_id;
         let graph = NookDatabase::load_local_event_store(store_id)
             .await?

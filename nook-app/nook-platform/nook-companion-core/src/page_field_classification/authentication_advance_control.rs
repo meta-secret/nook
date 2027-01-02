@@ -10,8 +10,8 @@ use super::AuthenticationUsernameEvidence;
 use super::control_identity::AuthenticationControlIdentity;
 use super::destination_identity::CanonicalControlDestination;
 use super::form_identity::AuthenticationRouteIdentity;
-use crate::ControlDestinationEvidence;
 use crate::{AuthenticationFieldCount, AuthenticationSemanticSubmitControlCount};
+use crate::{ControlDestinationEvidence, InvalidControlDestination};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
@@ -150,19 +150,18 @@ impl AuthenticationAdvanceControlObservation {
                 && !self.is_identifier_only_get_advance()
                 && !self.is_tesla_scripted_password_submit_shape())
         {
-            return Err(InvalidAuthenticationControl);
+            return Err(InvalidAuthenticationControl::Untrusted);
         }
         let destination = CanonicalControlDestination::canonicalize_control_destination(
             ControlDestinationEvidence {
                 source_origin: &self.source_origin,
                 destination_identity: &self.destination_identity,
             },
-        )
-        .map_err(|_| InvalidAuthenticationControl)?;
+        )?;
         if self.is_tesla_scripted_password_submit_shape()
             && !destination.is_tesla_account_authorization()
         {
-            return Err(InvalidAuthenticationControl);
+            return Err(InvalidAuthenticationControl::Untrusted);
         }
         if destination.has_provider_authority
             && matches!(
@@ -173,7 +172,7 @@ impl AuthenticationAdvanceControlObservation {
                     | AuthenticationUsernameEvidence::WebAuthnEmail
             )
         {
-            return Err(InvalidAuthenticationControl);
+            return Err(InvalidAuthenticationControl::Untrusted);
         }
         Ok(CheckedAuthenticationControl {
             observation: self,
@@ -184,8 +183,13 @@ impl AuthenticationAdvanceControlObservation {
 
 /// Classification admission binds canonical evidence to the unchanged browser report.
 /// It deliberately carries no browser-freshness or actuation authority.
-#[derive(Debug)]
-struct InvalidAuthenticationControl;
+#[derive(Debug, thiserror::Error)]
+enum InvalidAuthenticationControl {
+    #[error("authentication control cannot be admitted")]
+    Untrusted,
+    #[error("invalid authentication control destination")]
+    Destination(#[from] InvalidControlDestination),
+}
 
 struct CheckedAuthenticationControl<'a> {
     observation: &'a AuthenticationAdvanceControlObservation,
@@ -210,6 +214,31 @@ pub mod tests {
     use crate::MAX_AUTHENTICATION_CONTROL_TEXT_BYTES;
 
     #[test]
+    fn malformed_destination_keeps_the_parse_failure_without_the_url() -> anyhow::Result<()> {
+        use std::error::Error;
+        let mut report = AuthenticationAdvanceControlObservation::login_control();
+        report.destination_identity = "https://[bad-host/?token=private-marker".to_owned();
+        let Err(error) = report.check() else {
+            anyhow::bail!("invalid destination accepted");
+        };
+        let Some(cause) = error.source() else {
+            anyhow::bail!("destination rejection missing");
+        };
+        assert!(cause.is::<crate::InvalidControlDestination>());
+        assert!(
+            cause
+                .source()
+                .is_some_and(<dyn Error + 'static>::is::<url::ParseError>)
+        );
+        assert!(!format!("{error:?}").contains("private-marker"));
+        assert_eq!(
+            report.classify(),
+            AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication
+        );
+        Ok(())
+    }
+
+    #[test]
     fn checked_classification_keeps_canonical_evidence_bound_to_the_report() -> anyhow::Result<()> {
         for (next, expected) in [
             (
@@ -225,9 +254,7 @@ pub mod tests {
             report.destination_identity =
                 format!("https://login.example.test/auth/%6cogin?next=%2F{next}");
             let original = report.clone();
-            let checked = report.check().map_err(|_| {
-                anyhow::anyhow!("same-origin login must enter checked classification")
-            })?;
+            let checked = report.check()?;
             assert_eq!(checked.destination.path_identity, "/auth/login");
             assert_eq!(
                 checked.destination.route_identity,
@@ -290,9 +317,7 @@ pub mod tests {
             if destination == "/auth/login" {
                 report.actionability = PageControlActionability::Inert;
             }
-            let checked = report.check().map_err(|_| {
-                anyhow::anyhow!("canonical route must be admitted before action policy")
-            })?;
+            let checked = report.check()?;
             assert_eq!(
                 checked.classify(),
                 AuthenticationAdvanceControlDecision::DoesNotAdvanceAuthentication

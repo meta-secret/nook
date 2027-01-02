@@ -43,7 +43,7 @@ struct WriterSchemas {
 
 #[derive(Debug, thiserror::Error)]
 enum ReportError {
-    #[error(transparent)]
+    #[error("{0}")]
     History(#[from] FormatHistoryError),
     #[error("Cannot write schema inventory: {0}")]
     Output(#[from] serde_json::Error),

@@ -9,15 +9,13 @@
 use crate::IdbPutStringRequest;
 use crate::NookDatabase;
 use crate::StoredStringRecord;
+use crate::storage::StorageError;
 use crate::storage::keyring::StoredKeyringProtection;
 use crate::{IndexedDbUpdate, NookError};
 use nook_core::AppId;
 
 use super::{DEVICE_ACCESS_PROFILE_KEY, DeviceAccessProfile, DeviceAccessProfileDecodeResult};
 use crate::storage::indexed_db::{AtomicStringWrite, StringUpdateGuard, StringUpdateResult};
-
-const DEVICE_ACCESS_PROFILE_VERSION_ERROR: &str =
-    "errors.device_access.profile_version_incompatible";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DeviceAccessProfileUpdateIntent {
@@ -60,16 +58,14 @@ impl DeviceAccessProfileKey {
         }
         Ok(Self::scoped(app_id))
     }
-    pub(super) async fn for_verified_app_id(app_id: &str) -> Result<Self, NookError> {
-        let app_id =
-            AppId::parse(app_id).map_err(|error| NookError::Database(error.to_string()))?;
+    pub(super) async fn for_verified_app_id(app_id: &AppId) -> Result<Self, NookError> {
         let key_store = NookDatabase::load_local_key_store().await?;
         if key_store
             .entries()
             .iter()
-            .any(|entry| entry.app_id() == &app_id)
+            .any(|entry| entry.app_id() == app_id)
         {
-            return Ok(Self::scoped(&app_id));
+            return Ok(Self::scoped(app_id));
         }
         // Verified companion and extension sessions can prove vault access without
         // owning a wrapped local app key. Keep their evidence in the companion
@@ -89,10 +85,12 @@ impl TryFrom<StoredStringRecord> for nook_core::DeviceAccessProfileV1 {
         };
         match DeviceAccessProfile::decode(&raw) {
             DeviceAccessProfileDecodeResult::Current(profile) => Ok(*profile),
-            DeviceAccessProfileDecodeResult::Invalid
-            | DeviceAccessProfileDecodeResult::FutureVersion => Err(NookError::Database(
-                DEVICE_ACCESS_PROFILE_VERSION_ERROR.to_owned(),
-            )),
+            DeviceAccessProfileDecodeResult::Invalid(source) => {
+                Err(StorageError::InvalidProfile(source).into())
+            }
+            DeviceAccessProfileDecodeResult::FutureVersion => {
+                Err(StorageError::FutureProfile.into())
+            }
         }
     }
 }
@@ -124,9 +122,7 @@ impl DeviceAccessProfileKey {
     }
     #[cfg(test)]
     pub(super) async fn save_companion(profile: &DeviceAccessProfile) -> Result<(), NookError> {
-        let json = serde_json::to_string(profile).map_err(|error| {
-            NookError::IndexedDb(format!("Device access profile serialize error: {error}"))
-        })?;
+        let json = serde_json::to_string(profile).map_err(StorageError::ProfileEncoding)?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: DEVICE_ACCESS_PROFILE_KEY,
             value: &json,
@@ -147,14 +143,12 @@ where
         let profile = (self.update)(raw.try_into()?)?;
         serde_json::to_string(&profile)
             .map(AtomicStringWrite::from)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Device access profile serialize error: {error}"))
-            })
+            .map_err(|source| NookError::Storage(StorageError::ProfileEncoding(source)))
     }
 }
 #[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 mod browser_tests {
-    use super::DEVICE_ACCESS_PROFILE_VERSION_ERROR;
+    use super::StorageError;
     use crate::{IdbPutStringRequest, NookDatabase, StoredStringRecord};
     use nook_core::{AppKey, IsoTimestamp};
     use std::cell::Cell;
@@ -170,9 +164,9 @@ mod browser_tests {
         key: String,
     }
     impl ProfileMutationFixture {
-        fn new() -> anyhow::Result<Self> {
-            let key = DeviceAccessProfileKey::scoped(AppKey::generate()?.app_id());
-            Ok(Self { key: key.value })
+        fn new() -> Self {
+            let key = DeviceAccessProfileKey::scoped(AppKey::generate().app_id());
+            Self { key: key.value }
         }
     }
     impl From<&ProfileMutationFixture> for DeviceAccessProfileKey {
@@ -217,7 +211,7 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn dropping_resolved_destination_does_not_change_profile() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new()?;
+        let fixture = ProfileMutationFixture::new();
         let original = r#" {"version":999,"verifiedVaults":[]} "#;
         fixture.write(original).await?;
         let destination = DeviceAccessProfileKey::from(&fixture);
@@ -240,10 +234,10 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn rejected_mutation_does_not_publish_its_modified_profile() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new()?;
+        let fixture = ProfileMutationFixture::new();
         let original = serde_json::to_string(&DeviceAccessProfile::default())?;
         fixture.write(&original).await?;
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let device_id = app.app_id().clone();
         let store_id = nook_core::StoreId::generate()?;
         let called = Cell::new(false);
@@ -282,7 +276,7 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn malformed_and_unsupported_profiles_are_not_replaced() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new()?;
+        let fixture = ProfileMutationFixture::new();
         for original in [
             "malformed",
             r#"{"version":0}"#,
@@ -300,8 +294,17 @@ mod browser_tests {
                     },
                 })
                 .await;
-            assert!(
-                matches!(rejected, Err(NookError::Database(message)) if message == DEVICE_ACCESS_PROFILE_VERSION_ERROR)
+            let Err(
+                error @ NookError::Storage(
+                    StorageError::InvalidProfile(_) | StorageError::FutureProfile,
+                ),
+            ) = rejected
+            else {
+                anyhow::bail!("invalid or unsupported profile was not refused");
+            };
+            assert_eq!(
+                error.to_string(),
+                "Database error: errors.device_access.profile_version_incompatible"
             );
             assert!(!called.get());
             assert_eq!(
@@ -322,10 +325,10 @@ mod browser_tests {
     )]
     #[wasm_bindgen_test]
     async fn guarded_rejection_skips_profile_admission() -> anyhow::Result<()> {
-        let fixture = ProfileMutationFixture::new()?;
+        let fixture = ProfileMutationFixture::new();
         let original = "not-json";
         fixture.write(original).await?;
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let called = Cell::new(false);
         let outcome = DeviceAccessProfileKey::from(&fixture)
             .update(DeviceAccessProfileMutation {

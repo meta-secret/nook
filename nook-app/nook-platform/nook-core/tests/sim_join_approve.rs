@@ -18,7 +18,7 @@ fn join_denial_converges_across_all_delivery_orders() -> anyhow::Result<()> {
 
 #[test]
 fn rejected_decisions_preserve_the_request_and_world() -> anyhow::Result<()> {
-    let joiner = AppKey::generate()?;
+    let joiner = AppKey::generate();
     let genesis = EventLogDevice::genesis("genesis")?;
     let mut peer = EventLogDevice::replica_of(&genesis)?;
     // Epoch identifiers are typed. A malformed store id still prevents the
@@ -58,9 +58,7 @@ fn rejected_decisions_preserve_the_request_and_world() -> anyhow::Result<()> {
         .store
         .load_graph(approved.device.store_id())?;
     let mut resolved = VaultMetaState::default();
-    VaultMetaGraphProjection::from(&graph)
-        .materialize(&mut resolved)
-        .map_err(VaultError::from)?;
+    VaultMetaGraphProjection::from(&graph).materialize(&mut resolved)?;
     assert!(resolved.enrolled_devices.contains_key(joiner.app_id()));
     assert!(!resolved.joins.contains_key(joiner.app_id()));
     Ok(())

@@ -1,12 +1,25 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use nook_app_common::{HistoryKey, HistoryKeyError, ObjectId, ObjectVersion};
+use nook_app_common::{ObjectId, ObjectVersion};
 use serde_json::{Value, json};
 use std::path::Path;
 
-use super::{DiscoveryError, Result, conversions::Conversion};
+use super::{DiscoveryError, ObjectIdError, Result, conversions::Conversion};
 
 pub(super) const OBJECT_VERSION: &str = "nook_app_common::versioned::ObjectVersion";
+
+/// Required members of the version traits, using their exact rustdoc spelling.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, strum::EnumString, strum::Display)]
+pub enum VersionMember {
+    #[strum(serialize = "curr")]
+    Curr,
+    #[strum(serialize = "ID")]
+    Id,
+    Current,
+    Family,
+    #[strum(serialize = "VERSION")]
+    Version,
+}
 
 #[derive(Clone, Copy, Eq, PartialEq, strum::AsRefStr)]
 #[strum(serialize_all = "snake_case")]
@@ -35,12 +48,16 @@ pub(super) struct Family {
 
 impl Family {
     fn identity(value: &str) -> Result<ObjectId> {
-        value
+        let invalid = |source| DiscoveryError::UnknownObjectId {
+            value: value.to_owned(),
+            source,
+        };
+        let variant = value
             .strip_prefix("ObjectId::")
-            .and_then(|variant| variant.parse().ok())
-            .ok_or_else(|| DiscoveryError::UnknownObjectId {
-                value: value.to_string(),
-            })
+            .ok_or_else(|| invalid(ObjectIdError::Unqualified))?;
+        variant
+            .parse::<ObjectId>()
+            .map_err(|source| invalid(source.into()))
     }
 }
 
@@ -175,10 +192,7 @@ impl Graph {
             .collect::<BTreeSet<_>>();
         for (name, family) in &self.families {
             if !ids.insert(family.id) {
-                return Err(HistoryKeyError::DuplicateFamily {
-                    key: family.id.into(),
-                }
-                .into());
+                return Err(DiscoveryError::DuplicateFamilyId { id: family.id });
             }
             let payloads = self.payloads(name)?;
             let latest = family.current.as_str();
@@ -263,7 +277,7 @@ impl Graph {
                         });
                     }
                     let id = self.tagged_family(path)?.id;
-                    *ty = json!({"nested": HistoryKey::from(id), "encoding": "{version:Vn,data}"});
+                    *ty = json!({"nested": id, "encoding": "{version:Vn,data}"});
                     return Ok(());
                 }
                 if let Some(Value::String(path)) = fields.get_mut("path") {
@@ -298,13 +312,32 @@ impl Doc<'_> {
             .get(id.to_string())
             .ok_or_else(|| DiscoveryError::MissingRustdocItem { id: id.to_string() })
     }
+    // Rustdoc omits paths for some items. An entry it did emit must be well formed.
+    fn listed_path(&self, id: &Value) -> Result<Option<String>> {
+        let paths = self.0["paths"]
+            .as_object()
+            .ok_or(DiscoveryError::RustdocFormat)?;
+        let Some(entry) = paths.get(&id.to_string()) else {
+            return Ok(None);
+        };
+        let parts = array(&entry["path"])?;
+        let components = parts.iter().map(string).collect::<Result<Vec<_>>>()?;
+        Ok(Some(components.join("::")))
+    }
     fn path(&self, id: &Value) -> Result<String> {
-        let parts = array(&self.0["paths"][id.to_string()]["path"])?;
-        Ok(parts
-            .iter()
-            .map(string)
-            .collect::<Result<Vec<_>>>()?
-            .join("::"))
+        self.listed_path(id)?
+            .ok_or(DiscoveryError::UnlistedRustdocPath)
+    }
+    // The conversion index also sees foreign references without a canonical
+    // type. A required Serde conversion must still resolve through that index.
+    fn conversion_type(&self, ty: &Value, links: &mut BTreeSet<String>) -> Result<Option<Value>> {
+        match self.ty(ty, links) {
+            Ok(value) => Ok(Some(value)),
+            Err(
+                DiscoveryError::UnlistedRustdocPath | DiscoveryError::UnsupportedCompilerReference,
+            ) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
     fn ty(&self, ty: &Value, links: &mut BTreeSet<String>) -> Result<Value> {
         if let Some(reference) = ty.get("resolved_path") {
@@ -392,7 +425,7 @@ impl Doc<'_> {
         if imp["trait"].is_null() {
             return Ok(());
         }
-        let Ok(path) = self.path(&imp["trait"]["id"]) else {
+        let Some(path) = self.listed_path(&imp["trait"]["id"])? else {
             return Ok(());
         };
         if imp["blanket_impl"].is_null()
@@ -405,9 +438,9 @@ impl Doc<'_> {
             let receiver = &imp["for"];
             let mut receiver_links = BTreeSet::new();
             let mut input_links = BTreeSet::new();
-            if let (Ok(canon_receiver), Ok(canon_input)) = (
-                self.ty(receiver, &mut receiver_links),
-                self.ty(input, &mut input_links),
+            if let (Some(canon_receiver), Some(canon_input)) = (
+                self.conversion_type(receiver, &mut receiver_links)?,
+                self.conversion_type(input, &mut input_links)?,
             ) {
                 match path.as_str() {
                     "core::convert::From" => {
@@ -457,7 +490,7 @@ impl Doc<'_> {
         }
         match path.as_str() {
             "serde_core::ser::Serialize" | "serde_core::de::Deserialize" => {
-                let Ok(owner) = self.path(&imp["for"]["resolved_path"]["id"]) else {
+                let Some(owner) = self.listed_path(&imp["for"]["resolved_path"]["id"])? else {
                     return Ok(());
                 };
                 match path.as_str() {
@@ -496,27 +529,31 @@ impl Doc<'_> {
             .iter()
             .map(|id| self.index(id))
             .collect::<Result<Vec<_>>>()?;
-        let member = |name: &str| {
+        let member = |name: VersionMember| {
             members
                 .iter()
-                .find(|item| item["name"] == name)
+                // Only the requested member matters. The impl also contains unrelated methods.
+                .find(|item| {
+                    item["name"].as_str().map(str::parse::<VersionMember>) == Some(Ok(name))
+                })
                 .copied()
                 .ok_or_else(|| DiscoveryError::MissingMember {
-                    name: name.to_string(),
+                    name,
                     owner: owner.to_string(),
                 })
         };
         match path.as_str() {
             "nook_app_common::versioned::VersionFamily" => {
-                member("curr")?;
+                member(VersionMember::Curr)?;
                 if members.iter().any(|item| item["name"] == "CURRENT") {
                     return Err(DiscoveryError::ExplicitCurrentVersion {
                         owner: owner.to_string(),
                     });
                 }
-                let id =
-                    Family::identity(string(&member("ID")?["inner"]["assoc_const"]["value"])?)?;
-                let selected = &member("Current")?["inner"]["assoc_type"]["type"]["resolved_path"];
+                let id = Family::identity(string(
+                    &member(VersionMember::Id)?["inner"]["assoc_const"]["value"],
+                )?)?;
+                let selected = &member(VersionMember::Current)?["inner"]["assoc_type"]["type"]["resolved_path"];
                 if !selected["args"].is_null() {
                     return Err(DiscoveryError::GenericCurrent {
                         owner: owner.to_string(),
@@ -545,9 +582,10 @@ impl Doc<'_> {
             }
             _ => {
                 let family = self.path(
-                    &member("Family")?["inner"]["assoc_type"]["type"]["resolved_path"]["id"],
+                    &member(VersionMember::Family)?["inner"]["assoc_type"]["type"]["resolved_path"]
+                        ["id"],
                 )?;
-                let version = self.version((item, member("VERSION")?))?;
+                let version = self.version((item, member(VersionMember::Version)?))?;
                 let declaration = Declaration { family, version };
                 if graph.versions.insert(owner.clone(), declaration).is_some() {
                     return Err(DiscoveryError::DuplicateImplementation {
@@ -597,7 +635,7 @@ pub(super) fn add_document(graph: &mut Graph, input: (&Value, &Path)) -> Result<
             if item["inner"].get(kind.as_ref()).is_none() {
                 continue;
             }
-            let Ok(path) = doc.path(&item["id"]) else {
+            let Some(path) = doc.listed_path(&item["id"])? else {
                 continue;
             };
             if graph
@@ -632,6 +670,123 @@ fn serde_attrs(item: &Value) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_local_path_survives_document_context() -> Result<()> {
+        use std::{error::Error, sync::Arc};
+
+        let workspace = tempfile::tempdir()?;
+        let file = workspace.path().join("fixture.json");
+        let facts = json!({
+            "format_version":61, "includes_private":true,
+            "paths":{"1":{"path":["fixture",1]}},
+            "index":{"1":{"id":1,"crate_id":0,"attrs":[],"inner":{"struct":{"kind":"unit"}}}}
+        });
+        std::fs::write(&file, serde_json::to_vec(&facts)?)?;
+        let document = crate::discovery::compiler::Document {
+            workspace: workspace.path().to_owned(),
+            file,
+        };
+        assert!(matches!(
+            Graph::default().add_documents(vec![document]),
+            Err(error @ DiscoveryError::Document { .. }) if matches!(
+                error.source().and_then(|cause| cause.downcast_ref::<Arc<DiscoveryError>>()).map(Arc::as_ref),
+                Some(DiscoveryError::ExpectedString)
+            )
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn optional_inventory_paths_must_be_valid_when_listed() -> Result<()> {
+        use serde::Serialize;
+
+        #[derive(Serialize)]
+        struct Paths {
+            #[serde(rename = "1", skip_serializing_if = "Option::is_none")]
+            subject: Option<MalformedPath>,
+            #[serde(rename = "2")]
+            serializer: SerializerPath,
+        }
+        #[derive(Serialize)]
+        struct MalformedPath {
+            path: &'static str,
+        }
+        #[derive(Serialize)]
+        struct SerializerPath {
+            path: [&'static str; 3],
+        }
+
+        for inner in [
+            json!({"struct":{"kind":"unit"}}),
+            json!({"impl":{"trait":{"id":1}}}),
+            json!({"impl":{"trait":{"id":2},"for":{"resolved_path":{"id":1}}}}),
+        ] {
+            let document = |subject| -> Result<Value> {
+                let paths = serde_json::to_value(Paths {
+                    subject,
+                    serializer: SerializerPath {
+                        path: ["serde_core", "ser", "Serialize"],
+                    },
+                })?;
+                Ok(json!({
+                    "format_version":61, "includes_private":true,
+                    "paths":paths,
+                    "index":{"1":{"id":1,"crate_id":0,"attrs":[],"inner":inner}}
+                }))
+            };
+            let absent = document(None)?;
+            let mut graph = Graph::default();
+            add_document(&mut graph, (&absent, Path::new(".")))?;
+            assert!(graph.shapes.is_empty() && graph.serializers.is_empty());
+            let malformed = document(Some(MalformedPath { path: "fixture" }))?;
+            assert!(matches!(
+                add_document(&mut Graph::default(), (&malformed, Path::new("."))),
+                Err(DiscoveryError::ExpectedList)
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn conversions_propagate_malformed_receiver_and_input_paths() -> Result<()> {
+        let facts = json!({"paths":{
+            "1":{"path":["core","convert","From"]},
+            "2":{"path":["fixture","Payload"]},
+            "3":{"path":["fixture",1]},
+            "4":{"path":null}
+        }});
+        let doc = Doc(&facts, Path::new("."));
+        let read = |receiver: &Value, input: &Value| {
+            let item = json!({"inner":{"impl":{
+                "trait":{"id":1,"args":{"angle_bracketed":{"args":[{"type":input}]}}},
+                "for":receiver
+            }}});
+            doc.read_impl(&mut Graph::default(), &item)
+        };
+        let owner = json!({"resolved_path":{"id":2}});
+        let malformed = json!({"resolved_path":{"id":3}});
+        let foreign = json!({"qualified_path":{"trait":{"id":5}}});
+        let unlisted = json!({"resolved_path":{"id":6}});
+        read(&owner, &foreign)?;
+        read(&unlisted, &owner)?;
+        for other in [&owner, &foreign, &unlisted] {
+            assert!(matches!(
+                read(&malformed, other),
+                Err(DiscoveryError::ExpectedString)
+            ));
+            assert!(matches!(
+                read(other, &malformed),
+                Err(DiscoveryError::ExpectedString)
+            ));
+        }
+        let nested = json!({"tuple":[{"resolved_path":{"id":4}}]});
+        assert!(matches!(
+            read(&owner, &nested),
+            Err(DiscoveryError::ExpectedList)
+        ));
+        Ok(())
+    }
 
     #[test]
     fn signed_checkpoint_scalar_is_checked_without_exposing_a_v1_tag() -> Result<()> {
@@ -733,6 +888,37 @@ mod tests {
             assert!(Family::identity(value).is_err());
         }
         Ok(())
+    }
+
+    #[test]
+    fn unknown_object_variant_keeps_the_variant_parser_failure() {
+        use std::error::Error;
+        assert!(matches!(
+            Family::identity("ObjectId::Unknown"),
+            Err(error @ DiscoveryError::UnknownObjectId { .. })
+                if error.to_string() == "expected a known ObjectId variant, got ObjectId::Unknown"
+                    && error.source().and_then(Error::source).is_some_and(|cause| cause.is::<strum::ParseError>())
+        ));
+    }
+
+    #[test]
+    fn rustdoc_member_names_are_case_sensitive() {
+        let facts = json!({
+            "paths":{
+                "1":{"path":["nook_app_common","versioned","VersionFamily"]},
+                "2":{"path":["example","Family"]}
+            },
+            "index":{"3":{"name":"curr"},"4":{"name":"Id"}}
+        });
+        let implementation = json!({"inner":{"impl":{
+            "trait":{"id":1},"for":{"resolved_path":{"id":2}},
+            "generics":{"params":[]},"items":[3,4]
+        }}});
+        let doc = Doc(&facts, Path::new("."));
+        assert!(matches!(
+            doc.read_impl(&mut Graph::default(), &implementation),
+            Err(DiscoveryError::MissingMember { name: VersionMember::Id, owner }) if owner == "example::Family"
+        ));
     }
 
     #[test]

@@ -88,27 +88,38 @@ impl CompanionPairingEpochMilliseconds {
 #[tsify(type = "string")]
 pub struct CompanionPairingProviderManifestDigest(Sha256Hex);
 
+/// Only digest validation may create these input-free SHA-256 failures.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("companion pairing value is empty or malformed")]
+pub enum CompanionPairingDigestError {
+    Length,
+    #[non_exhaustive]
+    Encoding(#[source] nook_auth2::ValidationError),
+    #[non_exhaustive]
+    Case(#[source] nook_auth2::ValidationError),
+}
+
 impl TryFrom<String> for CompanionPairingProviderManifestDigest {
-    type Error = CompanionPairingError;
+    type Error = CompanionPairingDigestError;
 
     fn try_from(value: String) -> Result<Self, Self::Error> {
         // The general digest parser permits surrounding whitespace. Pairing never does.
         match value.len() {
             64 => Sha256Hex::try_from(value)
-                .map_err(|_| CompanionPairingError::InvalidValue)?
+                .map_err(CompanionPairingDigestError::Encoding)?
                 .try_into(),
-            _ => Err(CompanionPairingError::InvalidValue),
+            _ => Err(CompanionPairingDigestError::Length),
         }
     }
 }
 
 impl TryFrom<Sha256Hex> for CompanionPairingProviderManifestDigest {
-    type Error = CompanionPairingError;
+    type Error = CompanionPairingDigestError;
 
     fn try_from(value: Sha256Hex) -> Result<Self, Self::Error> {
         value
             .require_lowercase()
-            .map_err(|_| CompanionPairingError::InvalidValue)?;
+            .map_err(CompanionPairingDigestError::Case)?;
         Ok(Self(value))
     }
 }
@@ -447,7 +458,7 @@ impl ConsumedCompanionPairingAuthority {
     pub fn authorize_approval(
         self,
         attempt: CompanionPairingApprovalAttempt,
-    ) -> Result<AuthorizedCompanionPairingApproval, CompanionPairingFailure> {
+    ) -> Result<AuthorizedCompanionPairingApproval, CompanionPairingError> {
         attempt.approval.revalidate_at(attempt.observed_at)?;
         self.issued
             .request
@@ -623,6 +634,8 @@ mod tests {
     #[test]
     fn manifest_digest_requires_exact_lowercase_hex_even_after_deserialization()
     -> anyhow::Result<()> {
+        use nook_auth2::ValidationError;
+        use std::error::Error;
         let encoded = "0123456789abcdef".repeat(4);
         let digest = CompanionPairingProviderManifestDigest::try_from(encoded.clone())?;
         assert_eq!(digest, Sha256Hex::try_from(encoded.clone())?);
@@ -636,10 +649,24 @@ mod tests {
             encoded.to_ascii_uppercase(),
             format!(" {encoded}"),
         ] {
+            let Err(error) = CompanionPairingProviderManifestDigest::try_from(invalid.clone())
+            else {
+                anyhow::bail!("malformed manifest digest accepted");
+            };
             assert_eq!(
-                CompanionPairingProviderManifestDigest::try_from(invalid.clone()),
-                Err(CompanionPairingError::InvalidValue)
+                error.to_string(),
+                "companion pairing value is empty or malformed"
             );
+            assert!(!format!("{error:?}").contains(&invalid));
+            match invalid.len() {
+                64 => assert!(matches!(
+                    error
+                        .source()
+                        .and_then(|cause| cause.downcast_ref::<ValidationError>()),
+                    Some(ValidationError::Sha256HexInvalid)
+                )),
+                _ => assert!(error.source().is_none()),
+            }
             assert!(
                 serde_json::from_value::<CompanionPairingProviderManifestDigest>(
                     serde_json::Value::String(invalid)
@@ -663,12 +690,10 @@ mod tests {
             .authorize(PairingFixture::authorization()?)?
             .approve(PairingFixture::provider_manifest_digest()?);
         let authority = extension.take_authority();
-        let authorized = authority
-            .authorize_approval(CompanionPairingApprovalAttempt {
-                approval,
-                observed_at: PairingFixture::epoch("175")?,
-            })
-            .map_err(|failure| anyhow::anyhow!("{failure:?}"))?;
+        let authorized = authority.authorize_approval(CompanionPairingApprovalAttempt {
+            approval,
+            observed_at: PairingFixture::epoch("175")?,
+        })?;
         let admitted = authorized.admit();
         assert_eq!(admitted.approval(), &PairingFixture::approval()?);
         Ok(())
@@ -732,7 +757,7 @@ mod tests {
             let Err(rejected) = authority.authorize_approval(attempt) else {
                 anyhow::bail!("terminal attempt was accepted");
             };
-            assert_eq!(rejected, failure);
+            assert_eq!(CompanionPairingFailure::from(rejected), failure);
         }
         Ok(())
     }
@@ -749,7 +774,7 @@ mod tests {
         mismatched.request.installation.extension_runtime_id = "runtime-other".to_owned();
         match endpoint.authorize(mismatched) {
             Err(CompanionPairingError::InstallationMismatch) => {}
-            Err(other) => anyhow::bail!("unexpected authorization failure: {other:?}"),
+            Err(other) => return Err(other.into()),
             Ok(_) => anyhow::bail!("mismatched authorization was accepted"),
         }
         Ok(())

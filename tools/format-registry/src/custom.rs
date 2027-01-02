@@ -5,7 +5,9 @@ mod generation;
 
 use std::{collections::BTreeMap, fs, path::Path};
 
-use generation::{GenerationState, StaticCodec};
+use crate::CheckpointField;
+use generation::GenerationState;
+pub use generation::StaticCodec;
 use nook_app_common::ObjectVersion;
 use quote::ToTokens;
 use serde_json::{Value, json};
@@ -13,6 +15,22 @@ use syn::{Arm, Expr, ExprMatch, Item, Lit, Pat, Stmt, Type, parse_quote, visit::
 use thiserror::Error;
 
 type Result<T> = std::result::Result<T, CodecError>;
+
+#[derive(Debug, Error)]
+pub enum StaticNameError {
+    #[error("missing enum declaration")]
+    MissingEnum,
+    #[error("expected EnumString with a single serialize_all rule")]
+    InvalidRule,
+    #[error("unsupported serialize_all casing")]
+    Casing(#[from] strum::ParseError),
+    #[error("expected unit variants without custom names")]
+    InvalidVariant,
+    #[error("expected a single array of literal store names")]
+    StoreList,
+    #[error("opened stores differ from declared names")]
+    StoreMismatch,
+}
 
 #[derive(Debug, Error)]
 pub enum CodecError {
@@ -28,7 +46,7 @@ pub enum CodecError {
     #[error("{0}")]
     Event(#[from] nook_event_log::EventError),
     #[error("checkpoint field {key} failed round trip")]
-    CheckpointRoundTrip { key: &'static str },
+    CheckpointRoundTrip { key: CheckpointField },
     #[error("storage key {key} does not identify revision {revision}")]
     StorageRevision {
         key: String,
@@ -47,7 +65,10 @@ pub enum CodecError {
     #[error("missing physical database name")]
     MissingDatabaseName,
     #[error("unsupported static string codec for {owner}")]
-    UnsupportedStaticNames { owner: &'static str },
+    UnsupportedStaticNames {
+        owner: StaticCodec,
+        source: StaticNameError,
+    },
     #[error("missing state variant")]
     MissingStateVariant,
     #[error("expected YAML section insertion")]
@@ -777,7 +798,10 @@ mod tests {
         fs::write(&target, &source)?;
         assert!(matches!(
             wire(scratch.path(), stores),
-            Err(CodecError::UnsupportedStaticNames { .. })
+            Err(error @ CodecError::UnsupportedStaticNames {
+                owner: StaticCodec::VaultGenerationStoreV1,
+                source: StaticNameError::StoreMismatch,
+            }) if error.to_string() == "unsupported static string codec for VaultGenerationStoreV1"
         ));
         fs::write(&connection, opened)?;
         for invalid in [
@@ -791,7 +815,10 @@ mod tests {
             fs::write(&target, invalid)?;
             assert!(matches!(
                 wire(scratch.path(), stores),
-                Err(CodecError::UnsupportedStaticNames { .. })
+                Err(CodecError::UnsupportedStaticNames {
+                    owner: StaticCodec::VaultGenerationStoreV1,
+                    ..
+                })
             ));
         }
         Ok(())

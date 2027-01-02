@@ -1,5 +1,6 @@
 //! Recovery directory evidence and fail-closed full-reset selection.
 use super::{RecoveryPlanning, keyring};
+use crate::storage::keyring::{KeyringOperationError, KeyringStoreError};
 use crate::{NookDatabase, NookError};
 use nook_core::KeyringDirectory;
 pub(super) enum RecoveryDirectory {
@@ -10,24 +11,36 @@ impl RecoveryPlanning<'_> {
     pub(super) async fn directory(&self) -> Result<RecoveryDirectory, NookError> {
         let store = self.store;
         let directory_key = serde_wasm_bindgen::to_value(keyring::KEYRING_DIRECTORY_KEY)
-            .map_err(|error| NookError::IndexedDb(format!("Keyring reset key error: {error:?}")))?;
-        let raw = store.get(directory_key).await.map_err(|error| {
-            NookError::IndexedDb(format!("Keyring reset read error: {error:?}"))
-        })?;
-        let decoded = raw
-            .filter(|value| !value.is_undefined() && !value.is_null())
-            .and_then(|value| serde_wasm_bindgen::from_value::<String>(value).ok())
-            .and_then(|raw| NookDatabase::decode_directory_value(&raw).ok());
-        // Missing and unreadable metadata cannot attribute surviving keys.
-        // Preserve independently recorded tombstones in both branches.
-        let mut recovery = match decoded {
-            Some(directory) => RecoveryDirectory::Readable(directory),
+            .map_err(|error| KeyringStoreError::ResetKey(error.into()))?;
+        // Recovery needs independent key-store evidence when the directory is
+        // missing or malformed. An I/O failure is never evidence of corruption.
+        let mut recovery = match store
+            .get(directory_key)
+            .await
+            .map_err(|error| KeyringStoreError::ResetRead(error.into()))?
+            .and_then(|value| value.as_string())
+        {
+            Some(raw) => match NookDatabase::decode_directory_value(&raw) {
+                Ok(directory) => RecoveryDirectory::Readable(directory),
+                Err(
+                    NookError::KeyringOperation(KeyringOperationError::DirectoryDecode(_))
+                    | NookError::MultiDevice(_),
+                ) => RecoveryDirectory::FullReset(KeyringDirectory::empty()),
+                Err(error) => return Err(error),
+            },
             None => RecoveryDirectory::FullReset(KeyringDirectory::empty()),
         };
-        for app_id in NookDatabase::load_retired_app_ids(store)
-            .await
-            .unwrap_or_default()
-        {
+        // The committed reset replaces a malformed retirement ledger with
+        // validated evidence. A failed read must leave that ledger intact.
+        let retired = match NookDatabase::load_retired_app_ids(store).await {
+            Ok(retired) => retired,
+            Err(NookError::KeyringOperation(
+                KeyringOperationError::RetiredDecode(_)
+                | KeyringOperationError::Store(KeyringStoreError::RetiredValue(_)),
+            )) => return Ok(recovery),
+            Err(error) => return Err(error),
+        };
+        for app_id in retired {
             recovery = match recovery {
                 RecoveryDirectory::Readable(directory) => {
                     RecoveryDirectory::Readable(directory.retire_app_id(app_id))
@@ -61,8 +74,8 @@ mod tests {
     {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let first_key = AppKey::generate()?;
-        let second_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
+        let second_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
@@ -116,8 +129,8 @@ mod tests {
     {
         NookDatabase::clear_keyring_directory_for_test().await?;
         NookDatabase::clear_local_key_store_for_test().await?;
-        let first_key = AppKey::generate()?;
-        let second_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
+        let second_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {

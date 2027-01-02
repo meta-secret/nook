@@ -1,10 +1,34 @@
 //! Compiler, declaration and codec failures discovered while tracing persisted types.
 use std::{path::PathBuf, sync::Arc};
 
-use nook_app_common::{HistoryKeyError, ObjectVersion};
+use nook_app_common::{ObjectId, ObjectVersion};
 use thiserror::Error;
 
+use super::keyring::KeyringMember;
+use super::{KeyringRename, ProtectionParameter, VersionMember};
 use crate::custom::CodecError;
+
+#[derive(Debug, Error)]
+pub enum ObjectIdError {
+    #[error("expected an ObjectId:: declaration")]
+    Unqualified,
+    #[error("unknown ObjectId variant")]
+    Variant(#[from] strum::ParseError),
+}
+
+#[derive(Debug, Error)]
+pub enum KeyringNameError {
+    #[error("missing keyring member")]
+    MissingMember,
+    #[error("missing Serde name")]
+    MissingName,
+    #[error("expected exactly one Serde rename attribute")]
+    InvalidAttribute,
+    #[error("unknown Serde rename")]
+    Unknown(#[from] strum::ParseError),
+    #[error("different published Serde rename")]
+    Mismatch,
+}
 
 #[derive(Debug, Error)]
 pub enum DiscoveryError {
@@ -48,8 +72,8 @@ pub enum DiscoveryError {
     Compiler { command: String, stderr: String },
     #[error("ambiguous local library target {name}")]
     AmbiguousTarget { name: String },
-    #[error(transparent)]
-    Identity(#[from] HistoryKeyError),
+    #[error("duplicate family ID {id:?}")]
+    DuplicateFamilyId { id: ObjectId },
     #[error("native and WebAssembly contracts disagree for {rust_type}")]
     TargetMismatch { rust_type: String },
     #[error("expected Serde wire type literal")]
@@ -80,6 +104,10 @@ pub enum DiscoveryError {
     RustdocFormat,
     #[error("missing rustdoc index")]
     MissingIndex,
+    // Retain the required path diagnostic while distinguishing an absent ID
+    // from an invalid list in a present path entry.
+    #[error("expected compiler list")]
+    UnlistedRustdocPath,
     #[error("expected compiler list")]
     ExpectedList,
     #[error("expected compiler string")]
@@ -159,7 +187,10 @@ pub enum DiscoveryError {
         owner: String,
     },
     #[error("expected a known ObjectId variant, got {value}")]
-    UnknownObjectId { value: String },
+    UnknownObjectId {
+        value: String,
+        source: ObjectIdError,
+    },
     #[error("expected transparent NonZeroU32 ObjectVersion, found {definition}")]
     ObjectVersionShape { definition: String },
     #[error("missing family {path}")]
@@ -204,7 +235,7 @@ pub enum DiscoveryError {
     #[error("generic implementation needs a concrete descriptor: {owner}")]
     GenericImplementation { owner: String },
     #[error("missing {name} on {owner}")]
-    MissingMember { name: String, owner: String },
+    MissingMember { name: VersionMember, owner: String },
     #[error("{owner} must derive CURRENT from its Current payload")]
     ExplicitCurrentVersion { owner: String },
     #[error("expected a concrete Current on {owner}")]
@@ -215,11 +246,11 @@ pub enum DiscoveryError {
     DuplicateImplementation { owner: String },
     #[error("ambiguous Rust type path {path}")]
     AmbiguousPath { path: String },
-    #[error("{owner}::{member} must retain its exact published Serde name {wire}")]
+    #[error("{owner}::{} must retain its exact published Serde name {rename}", KeyringMember::from(.rename))]
     KeyringRename {
         owner: String,
-        member: &'static str,
-        wire: &'static str,
+        rename: KeyringRename,
+        source: KeyringNameError,
     },
     #[error("no payload {owner}")]
     MissingParentPayload { owner: String },
@@ -236,14 +267,16 @@ pub enum DiscoveryError {
     NestedCodec { name: String },
     #[error("unexpected released codec for {path}")]
     ReleasedCodec { path: String },
+    #[error("unexpected released codec for {path}")]
+    ReleasedShape { path: String, source: Arc<Self> },
     #[error("missing released type {path}")]
     MissingReleasedKey { path: &'static str },
     #[error("missing released record {path}")]
     MissingReleasedRecord { path: String },
-    #[error("missing protection field {path}")]
-    MissingProtectionField { path: String },
-    #[error("expected protection field of type {path}")]
-    ProtectionFieldType { path: String },
+    #[error("missing protection field {parameter}")]
+    MissingProtectionField { parameter: ProtectionParameter },
+    #[error("expected protection field of type {parameter}")]
+    ProtectionFieldType { parameter: ProtectionParameter },
     #[error("missing Serde descriptor for {name}")]
     MissingSerdeDescriptor { name: String },
 }

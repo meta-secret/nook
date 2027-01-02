@@ -1,6 +1,7 @@
 //! Only new-generation migration and erase coordinators take this lock. Old
 //! binaries' writes are serialized by the source `IndexedDB` transaction.
 use crate::NookError;
+use crate::storage::StorageError;
 use js_sys::{Error, Promise, Undefined};
 use std::future::Future;
 use wasm_bindgen::{closure::Closure, prelude::wasm_bindgen};
@@ -19,10 +20,6 @@ extern "C" {
 pub(super) struct GenerationLock;
 
 impl GenerationLock {
-    fn unavailable() -> NookError {
-        NookError::IndexedDb("This browser cannot lock the local vault for migration".into())
-    }
-
     pub(super) async fn run<T: 'static>(
         operation: impl Future<Output = Result<T, NookError>> + 'static,
     ) -> Result<T, NookError> {
@@ -33,11 +30,11 @@ impl GenerationLock {
                 Ok(Undefined::UNDEFINED)
             })
         });
-        let pending =
-            request("nook.simple.vault-generation", &callback).map_err(|_| Self::unavailable())?;
+        let pending = request("nook.simple.vault-generation", &callback)
+            .map_err(|_exception| StorageError::RequestLock)?;
         JsFuture::from(pending)
             .await
-            .map_err(|_| Self::unavailable())?;
-        rx.try_recv().map_err(|_| Self::unavailable())?
+            .map_err(|_exception| StorageError::AcquireLock)?;
+        rx.try_recv().map_err(StorageError::LockResult)?
     }
 }

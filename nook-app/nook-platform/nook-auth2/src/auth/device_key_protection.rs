@@ -25,7 +25,7 @@ use std::fmt;
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::{
-    DeviceIdentitySecret, SigningSeedHex,
+    DeviceIdentitySecret, DeviceKeyRandomError, SigningSeedHex,
     auth::multi_device::AppKey,
     errors::{DeviceKeyProtectionError, DeviceKeyProtectionResult},
 };
@@ -100,7 +100,7 @@ const AES_GCM_NONCE_LEN: usize = 12;
 const DETERMINISTIC_PRF_INPUT_CONTEXT: &[u8] = b"nook/passkey-device-prf-input/v1";
 const DETERMINISTIC_IDENTITY_HKDF_INFO: &[u8] = b"nook/passkey-derived-age-pq/v1";
 /// The member's event signer, from the same PRF output as the app key.
-const DETERMINISTIC_SIGNER_HKDF_INFO: &[u8] = b"nook/passkey-derived-ed25519-signer/v1";
+pub(crate) const DETERMINISTIC_SIGNER_HKDF_INFO: &[u8] = b"nook/passkey-derived-ed25519-signer/v1";
 const PASSKEY_WRAPPING_HKDF_INFO: &[u8] = b"nook/passkey-wrapped-local-age-pq/v1";
 const PASSKEY_WRAPPED_AAD_CONTEXT: &[u8] = b"nook/device-identity-passkey-wrapped-local/v1";
 const AGE_SECRET_KEY_PREFIX: &str = "age-secret-key-pq-";
@@ -127,8 +127,7 @@ impl DeviceKeyProtectionSetup {
 
     pub fn generate() -> DeviceKeyProtectionResult<Self> {
         let mut user_handle = [0u8; PRF_INPUT_LEN];
-        fill(&mut user_handle)
-            .map_err(|error| DeviceKeyProtectionError::RandomBytes(error.to_string()))?;
+        fill(&mut user_handle).map_err(DeviceKeyRandomError::Bytes)?;
         Ok(Self {
             user_handle: user_handle.to_vec().try_into()?,
             prf_input: WebAuthnPrfInput::deterministic(),

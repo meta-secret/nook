@@ -5,9 +5,10 @@
 //! nothing sensitive is stored in plaintext. Pure snapshot transforms live in
 //! `nook_core`; this module adds the `IndexedDB` I/O and sealing.
 
+use crate::storage::provider_request::ProviderOperationError;
+use crate::storage::provider_request::store::AuthOperation;
 mod cleanup;
 mod publication;
-#[cfg(all(test, target_arch = "wasm32", feature = "browser-wasm-tests"))]
 use crate::NookDatabase;
 use crate::NookError;
 pub(crate) use publication::{
@@ -60,7 +61,7 @@ impl AuthProviderDatabase {
             .build()
             .await
             .map(|connection| AuthProviderDatabase { connection })
-            .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth build error", e)))
+            .map_err(|error| AuthOperation::Open.failed(error))
     }
 }
 
@@ -70,24 +71,23 @@ impl AuthProviderDatabase {
     ) -> Result<serde_json::Value, NookError> {
         let ProviderDbReadRawSnapshotFromStore { store, state_key } = request;
         let key = serde_wasm_bindgen::to_value(state_key)
-            .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth key error", e)))?;
+            .map_err(|error| AuthOperation::EncodeKey.failed(error))?;
         let value = store
             .get(key)
             .await
-            .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth get error", e)))?;
+            .map_err(|error| AuthOperation::Read.failed(error))?;
         match value {
             None => Ok(Value::Null),
             Some(value) if value.is_undefined() || value.is_null() => Ok(Value::Null),
             Some(value) => serde_wasm_bindgen::from_value(value)
-                .map_err(|_| NookError::IndexedDb("nook_auth parse error".to_owned())),
+                .map_err(|error| AuthOperation::Decode.failed(error)),
         }
     }
 
     /// Decode a stored snapshot; anything but the current shape is rejected.
     fn decode_stored_snapshot(raw: Value) -> Result<AuthProvidersSnapshot, NookError> {
-        AuthProvidersSnapshot::try_from(raw).map_err(|_| {
-            NookError::Serialization("Stored sync providers are unreadable".to_owned())
-        })
+        AuthProvidersSnapshot::try_from(raw)
+            .map_err(|error| ProviderOperationError::Snapshot(error.into()).into())
     }
 }
 
@@ -97,12 +97,10 @@ impl AuthProviderDatabase {
         let rexie = AuthProviderDatabase::open_auth_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadOnly)
-            .map_err(|e| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_auth transaction error", e))
-            })?;
+            .map_err(|error| AuthOperation::Transaction.failed(error))?;
         let store = transaction
             .store(STORE)
-            .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth store error", e)))?;
+            .map_err(|error| AuthOperation::Store.failed(error))?;
         let value = AuthProviderDatabase::read_raw_snapshot_from_store(
             ProviderDbReadRawSnapshotFromStore {
                 store: &store,
@@ -110,9 +108,11 @@ impl AuthProviderDatabase {
             },
         )
         .await?;
-        transaction.done().await.map_err(|e| {
-            NookError::IndexedDb(format!("{}: {:?}", "nook_auth transaction done error", e))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| AuthOperation::Finish.failed(error))?;
         Ok(value)
     }
 }
@@ -131,26 +131,25 @@ impl AuthProviderDatabase {
         let rexie = AuthProviderDatabase::open_auth_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadWrite)
-            .map_err(|e| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_auth transaction error", e))
-            })?;
+            .map_err(|error| AuthOperation::Transaction.failed(error))?;
         let store = transaction
             .store(STORE)
-            .map_err(|e| NookError::IndexedDb(format!("{}: {:?}", "nook_auth store error", e)))?;
+            .map_err(|error| AuthOperation::Store.failed(error))?;
         // Test-only corruption fixture. The production writer cannot take a raw snapshot.
-        let key = serde_wasm_bindgen::to_value(state_key)?;
-        let value = snapshot.serialize(&Serializer::json_compatible())?;
+        let key = serde_wasm_bindgen::to_value(state_key)
+            .map_err(|error| AuthOperation::EncodeKey.failed(error))?;
+        let value = snapshot
+            .serialize(&Serializer::json_compatible())
+            .map_err(|error| AuthOperation::Encode.failed(error))?;
         store
             .put(&value, Some(&key))
             .await
-            .map_err(|_| NookError::IndexedDb("nook_auth fixture write failed".to_owned()))?;
+            .map_err(|error| AuthOperation::FixtureWrite.failed(error))?;
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|e| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_auth transaction done error", e))
-            })?;
+            .map_err(|error| AuthOperation::Finish.failed(error))?;
         Ok(())
     }
 }
@@ -176,6 +175,7 @@ mod wasm_idb_tests {
         GoogleDriveProvider, IsoTimestamp, OAuthAccountIdentity, OAuthFileProvider,
         ProviderVaultScope, StorageProvider, StoredProvider,
     };
+    use std::error::Error;
 
     use super::*;
     use crate::test_fixtures::WasmFixture;
@@ -219,8 +219,8 @@ mod wasm_idb_tests {
 
     #[wasm_bindgen_test]
     async fn provider_snapshots_are_scoped_to_their_local_app_keys() -> anyhow::Result<()> {
-        let first = AppKey::generate()?;
-        let second = AppKey::generate()?;
+        let first = AppKey::generate();
+        let second = AppKey::generate();
         ProviderSnapshotPublication {
             identity: &first,
             snapshot: &github_snapshot("github_pat_first")?,
@@ -258,7 +258,7 @@ mod wasm_idb_tests {
     #[wasm_bindgen_test]
     async fn load_rejects_plaintext_and_unreadable_snapshots() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         AuthProviderDatabase::write_snapshot_at(ProviderDbWriteSnapshotAt {
             state_key: &AuthProviderDatabase::state_key_for_app_id(identity.app_id()),
             snapshot: &github_snapshot("github_pat_33PLAINTEXT")?,
@@ -274,8 +274,24 @@ mod wasm_idb_tests {
                 .is_err()
         );
         let malformed = serde_json::json!({"providers": "private-provider-payload"});
+        let Err(error) = AuthProviderDatabase::decode_stored_snapshot(malformed) else {
+            anyhow::bail!("malformed provider snapshot was accepted")
+        };
+        assert_eq!(
+            error.to_string(),
+            "Serialization error: Stored sync providers are unreadable"
+        );
+        assert_eq!(
+            nook_core::NookFailure::from(&error),
+            nook_core::NookFailure::Format(nook_core::FormatFailure::Serialization)
+        );
+        assert!(!format!("{error:?}").contains("private-provider-payload"));
+
         assert!(
-            matches!(AuthProviderDatabase::decode_stored_snapshot(malformed), Err(NookError::Serialization(message)) if !message.contains("private-provider-payload"))
+            error
+                .source()
+                .and_then(Error::source)
+                .is_some_and(|source| source.is::<nook_core::JsonInputError>())
         );
         Ok(())
     }
@@ -283,7 +299,7 @@ mod wasm_idb_tests {
     #[wasm_bindgen_test]
     async fn save_seals_oauth_tokens_in_indexed_db() -> anyhow::Result<()> {
         AuthProviderDatabase::clear_auth_providers_db().await?;
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let github_pat = "github_pat_44WASMgithubSECRET";
         let access = "ya29.wasm-oauth-access";
         ProviderSnapshotPublication {

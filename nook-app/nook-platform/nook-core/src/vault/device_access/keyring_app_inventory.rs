@@ -3,6 +3,7 @@
 //! Vault roster observations describe access; they never enroll an app in the
 //! keyring directory or copy its private key into another installation.
 
+use nook_auth2::DeviceIdentityFailure;
 use std::collections::BTreeMap;
 
 use crate::{
@@ -16,9 +17,9 @@ use crate::{
 #[strum_discriminants(serde(rename_all = "camelCase"))]
 #[strum_discriminants(doc = "Why a vault's app inventory could not be derived.")]
 pub enum KeyringAppInventoryError {
-    #[error(transparent)]
+    #[error("{0}")]
     Event(#[from] EventError),
-    #[error(transparent)]
+    #[error("{0}")]
     Member(#[from] MultiDeviceError),
     #[error("App inventory requires complete vault history")]
     IncompleteHistory,
@@ -147,7 +148,7 @@ impl VaultAppRoster {
                     observed if observed == *device_id => {}
                     _ => {
                         return Err(MultiDeviceError::InvalidDeviceIdentity(
-                            "Vault app id does not match its public key".to_owned(),
+                            DeviceIdentityFailure::VaultPublicKeyMismatch,
                         )
                         .into());
                     }
@@ -207,7 +208,7 @@ pub mod tests {
 
     impl InventoryFixture {
         fn new() -> anyhow::Result<Self> {
-            let browser = AppKey::generate()?;
+            let browser = AppKey::generate();
             let store_id = StoreId::generate()?;
             let keyring =
                 Keyring::create_with_app_key("Personal", &browser, MemberLabelState::Unnamed)?
@@ -218,7 +219,7 @@ pub mod tests {
             let fixture = Self {
                 keyring: keyring.keyring,
                 browser,
-                extension: AppKey::generate()?,
+                extension: AppKey::generate(),
                 signing,
                 keys: keyring.keys,
                 store_id,

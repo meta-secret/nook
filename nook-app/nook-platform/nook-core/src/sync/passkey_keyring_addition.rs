@@ -82,39 +82,31 @@ impl<'a> TryFrom<PasskeyKeyringAddition<'a>> for RestorableKeyring<'a> {
     type Error = VaultError;
 
     fn try_from(request: PasskeyKeyringAddition<'a>) -> VaultResult<Self> {
-        let not_found = || MultiDeviceError::KeyringNotFound {
-            keyring_id: request.keyring_id.clone(),
-        };
         let listed = request
             .keyring_logs
             .iter()
             .find(|listed| &listed.keyring_id == request.keyring_id)
             .filter(|listed| !listed.events.is_empty())
-            .ok_or_else(not_found)?;
+            .ok_or(MultiDeviceError::KeyringNotFound)?;
         let log = KeyringControlLog::from(request.keyring_id.clone())
             .union_storage_bytes(&listed.events)
             .map_err(|rejection| rejection.cause)?;
         let state = KeyringControlState::project(&log)?;
         let app_id = request.app_key.app_id();
         let member = match ReplicatedKeyringStanding::of(&state, app_id) {
-            ReplicatedKeyringStanding::ActiveMember => state.member(app_id).ok_or_else(not_found),
-            ReplicatedKeyringStanding::Revoked => Err(MultiDeviceError::AppKeyRevokedFromKeyring {
-                keyring_id: request.keyring_id.to_string(),
-            }),
+            ReplicatedKeyringStanding::ActiveMember => state
+                .member(app_id)
+                .ok_or(MultiDeviceError::KeyringNotFound),
+            ReplicatedKeyringStanding::Revoked => Err(MultiDeviceError::AppKeyRevokedFromKeyring),
             ReplicatedKeyringStanding::PendingJoin | ReplicatedKeyringStanding::NotListed => {
-                Err(MultiDeviceError::AppKeyNotKeyringMember {
-                    keyring_id: request.keyring_id.clone(),
-                })
+                Err(MultiDeviceError::AppKeyNotKeyringMember)
             }
         }?;
         // A member whose signer the passkey does not derive could not sign
         // here, so it is not added.
         let signer = DeviceSigningPublicKey::try_from(request.signer).map_err(EventError::from)?;
         if member.keys.signing_public_key != signer {
-            return Err(MultiDeviceError::PasskeySignerNotListed {
-                keyring_id: request.keyring_id.to_string(),
-            }
-            .into());
+            return Err(MultiDeviceError::PasskeySignerNotListed.into());
         }
         match &member.kind {
             KeyringMemberKind::App { .. }
@@ -128,10 +120,7 @@ impl<'a> TryFrom<PasskeyKeyringAddition<'a>> for RestorableKeyring<'a> {
                 })
             }
             KeyringMemberKind::App { .. } | KeyringMemberKind::Recovery(_) => {
-                Err(MultiDeviceError::AppKeyNotKeyringMember {
-                    keyring_id: request.keyring_id.clone(),
-                }
-                .into())
+                Err(MultiDeviceError::AppKeyNotKeyringMember.into())
             }
         }
     }
@@ -339,7 +328,7 @@ mod tests {
     fn browser_with_personal() -> anyhow::Result<(KeyringDirectory, KeyringId)> {
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
-            app_key: &AppKey::generate()?,
+            app_key: &AppKey::generate(),
             member_label: MemberLabelState::Unnamed,
         })?;
         Ok((created.directory, created.keyring_id))
@@ -378,7 +367,7 @@ mod tests {
         assert!(matches!(
             family.add_to(&added.directory, &laptop),
             Err(VaultError::MultiDevice(
-                MultiDeviceError::ReplicatedKeyringAlreadyLocal { .. }
+                MultiDeviceError::ReplicatedKeyringAlreadyLocal
             ))
         ));
         Ok(())
@@ -390,7 +379,7 @@ mod tests {
         let (browser, _) = browser_with_personal()?;
         let before = browser.clone();
         let stranger = LaptopPasskey {
-            app_key: AppKey::generate()?,
+            app_key: AppKey::generate(),
             signer: SigningIdentity::generate()?.1,
         };
 
@@ -398,8 +387,9 @@ mod tests {
 
         assert!(matches!(
             refused,
-            Err(VaultError::MultiDevice(MultiDeviceError::AppKeyNotKeyringMember { keyring_id }))
-                if keyring_id == family.keyring_id
+            Err(VaultError::MultiDevice(
+                MultiDeviceError::AppKeyNotKeyringMember
+            ))
         ));
         let elsewhere = ProviderKeyring {
             keyring_id: KeyringId::generate()?,
@@ -410,11 +400,29 @@ mod tests {
         .add_to(&browser, &LaptopPasskey::new()?);
         assert!(matches!(
             elsewhere,
-            Err(VaultError::MultiDevice(
-                MultiDeviceError::KeyringNotFound { .. }
-            ))
+            Err(VaultError::MultiDevice(MultiDeviceError::KeyringNotFound))
         ));
         assert_eq!(browser, before);
+        Ok(())
+    }
+
+    #[test]
+    fn a_missing_keyring_error_does_not_repeat_the_stored_identifier() -> anyhow::Result<()> {
+        let laptop = LaptopPasskey::new()?;
+        let keyring_id = serde_json::from_str(r#""private-keyring-id""#)?;
+        let request = PasskeyKeyringAddition {
+            app_key: &laptop.app_key,
+            signer: &laptop.signer,
+            keyring_id: &keyring_id,
+            keyring_logs: &[],
+            directory: &KeyringDirectory::empty(),
+        };
+        let Err(failure @ VaultError::MultiDevice(MultiDeviceError::KeyringNotFound)) =
+            request.add()
+        else {
+            anyhow::bail!("missing keyring must be refused");
+        };
+        assert!(!format!("{failure} {failure:?}").contains("private-keyring-id"));
         Ok(())
     }
 
@@ -437,7 +445,7 @@ mod tests {
         assert!(matches!(
             refused,
             Err(VaultError::MultiDevice(
-                MultiDeviceError::PasskeySignerNotListed { .. }
+                MultiDeviceError::PasskeySignerNotListed
             ))
         ));
         Ok(())

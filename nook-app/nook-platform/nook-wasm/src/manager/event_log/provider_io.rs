@@ -8,6 +8,7 @@ use crate::EventDbSaveEventBytes;
 use crate::EventDbSaveHeads;
 use crate::KeyringDbSetKeyringMemberSigningPublicKey;
 use crate::NookDatabase;
+use crate::manager::ManagerError;
 use crate::manager::prepared_provider::{InventoryRead, ProviderFloorRef};
 use crate::storage::keyring::StoredKeyring;
 use crate::storage::remote_event::RemoteEventRead;
@@ -89,9 +90,7 @@ impl TryFrom<&VaultSessionState> for EventLogLocation {
 
     /// Where the open vault's events live at the prepared provider.
     fn try_from(vault: &VaultSessionState) -> Result<Self, Self::Error> {
-        let store_id = StoreId::parse(vault.store_id.trim()).map_err(|_| {
-            NookError::Database("Choose a vault before syncing its events.".to_owned())
-        })?;
+        let store_id = StoreId::parse(vault.store_id.trim()).map_err(ManagerError::SyncTarget)?;
         Ok(Self::Vault(store_id))
     }
 }
@@ -457,6 +456,8 @@ impl NookVaultManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_fixtures::FixtureFailure;
+    use anyhow::Context as _;
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[wasm_bindgen_test]
@@ -500,11 +501,13 @@ mod tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("clear browser data")?;
         manager
             .protect_passkey_fixture()
             .await
-            .map_err(|error| anyhow::anyhow!("protect device: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("protect device")?;
         let identity = manager.device_identity()?;
         manager.initialize_genesis_vault(&identity)?;
         manager.vault.store_id = nook_core::StoreId::generate()?.to_string();
@@ -517,7 +520,8 @@ mod tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|error| anyhow::anyhow!("clear browser data: {error:?}"))?;
+            .map_err(FixtureFailure::from)
+            .context("clear browser data")?;
         Ok(())
     }
 }

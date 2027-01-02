@@ -52,6 +52,15 @@ impl<Policy: fmt::Display> fmt::Display for CausalQuarantineReason<Policy> {
     }
 }
 
+impl<Policy: Error + 'static> Error for CausalQuarantineReason<Policy> {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Policy(cause) => Some(cause),
+            Self::AncestorRejected | Self::Cycle | Self::ConflictingParents => None,
+        }
+    }
+}
+
 /// Result of indexing an immutable event and its parent set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CausalInsertStatus<Id, Policy> {

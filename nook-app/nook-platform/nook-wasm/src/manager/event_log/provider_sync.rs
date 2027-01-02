@@ -6,6 +6,7 @@
 
 use crate::EventDbSaveKeyEpoch;
 use crate::VaultSnapshotLookup;
+use crate::manager::ManagerError;
 use crate::manager::prepared_provider::S3Pull;
 use crate::storage::CheckpointDevice;
 use crate::storage::event_db::{RemoteEventUnion, StoredKeyEpoch, VaultEventPersistence};
@@ -667,7 +668,7 @@ impl NookVaultManager {
                 Ok(LocalFolderEventWrite {
                     event_id: event_id.into_inner(),
                     content: String::from_utf8(content.into())
-                        .map_err(|error| NookError::Serialization(error.to_string()))?,
+                        .map_err(|error| ManagerError::EventDocument(error.utf8_error()))?,
                 })
             })
             .collect::<Result<Vec<_>, NookError>>()?;

@@ -189,7 +189,8 @@ mod tests {
     }
 
     #[test]
-    fn keyring_exceptions_apply_only_to_the_original_signed_body_and_directory_member() {
+    fn keyring_exceptions_apply_only_to_the_original_signed_body_and_directory_member() -> Result<()>
+    {
         let mut graph = Graph::default();
         for (name, id, version) in [
             ("event", KeyringEvent, 2),
@@ -218,11 +219,7 @@ mod tests {
         }
 
         let body = "nook_event_log::keyring_control::wire::KeyringEventBody";
-        assert!(
-            graph
-                .fixed_child((DIRECTORY_V1, DIRECTORY_MEMBER, MEMBER_KEY_V1))
-                .is_ok()
-        );
+        graph.fixed_child((DIRECTORY_V1, DIRECTORY_MEMBER, MEMBER_KEY_V1))?;
         for invalid in [
             ("directory-v2", DIRECTORY_MEMBER, MEMBER_KEY_V1),
             (DIRECTORY_V1, "sibling", MEMBER_KEY_V1),
@@ -231,7 +228,7 @@ mod tests {
             assert!(graph.fixed_child(invalid).is_err());
         }
         for child in ["signed-key", "operation"] {
-            assert!(graph.fixed_child(("event", body, child)).is_ok());
+            graph.fixed_child(("event", body, child))?;
             for other in ["event", "sibling"] {
                 assert!(graph.fixed_child(("event", other, child)).is_err());
             }
@@ -252,5 +249,6 @@ mod tests {
             "nook_core::vault::device_access::passkey_observation::PasskeyObservedPlatform",
         )));
         assert!(!graph.frozen_component((profile, "other::PasskeyObservedPlatform")));
+        Ok(())
     }
 }

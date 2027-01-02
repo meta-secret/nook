@@ -6,10 +6,10 @@ use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
-use serde::{Deserialize, Deserializer, ser};
+use serde::{Deserialize, Deserializer};
 
 use super::{KeyringDirectoryV1, KeyringDirectoryVersions};
-use crate::{DeviceSigningPublicKeyVersions, MultiDeviceResult};
+use crate::{DeviceSigningPublicKeyVersions, DirectoryEncodingError, MultiDeviceResult};
 
 impl Versioned for KeyringDirectoryV1 {
     type Family = KeyringDirectoryVersions;
@@ -57,7 +57,7 @@ impl<'de> Visitor<'de> for DirectoryObject {
 impl KeyringDirectoryV1 {
     pub const STORAGE_KEY: &'static str = "identity_directory_v1";
 
-    fn validate_envelopes(&self) -> MultiDeviceResult<()> {
+    fn validate_envelopes(&self) -> crate::ValidationResult<()> {
         for vault in self.keyrings.iter().flat_map(|record| &record.vault_deks) {
             for key in vault
                 .secrets_envelopes
@@ -65,9 +65,7 @@ impl KeyringDirectoryV1 {
                 .chain(&vault.members_envelopes)
             {
                 if !crate::AgeArmoredCiphertext::is_recipient_envelope(key.envelope.as_str()) {
-                    return Err(crate::MultiDeviceError::Validation(
-                        crate::ValidationError::AgeArmoredInvalid,
-                    ));
+                    return Err(crate::ValidationError::AgeArmoredInvalid);
                 }
             }
         }
@@ -82,10 +80,9 @@ impl KeyringDirectoryV1 {
         Ok(KeyringDirectoryVersions::V1(directory))
     }
 
-    pub fn encode(&self) -> serde_json::Result<String> {
-        self.validate_envelopes()
-            .map_err(<serde_json::Error as ser::Error>::custom)?;
-        serde_json::to_string(self)
+    pub fn encode(&self) -> Result<String, DirectoryEncodingError> {
+        self.validate_envelopes()?;
+        Ok(serde_json::to_string(self)?)
     }
 }
 
@@ -108,7 +105,7 @@ mod tests {
     #[test]
     fn directory_storage_requires_sealed_member_and_secret_keys() -> anyhow::Result<()> {
         use crate::{AppKey, KeyringCreation, KeyringVaultKeyOpening, MemberLabelState, StoreId};
-        let app_key = AppKey::generate()?;
+        let app_key = AppKey::generate();
         let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
             label: "Personal",
             app_key: &app_key,

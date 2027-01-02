@@ -4,11 +4,13 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Destructive keyring and device recovery persistence.
+use super::error::RecoveryMarker;
 use crate::KeyringDbWriteKeyringDirectory;
 use crate::LocalKeyStoreDbWrite;
 use crate::NookDatabase;
 use crate::NookError;
 use crate::storage::keyring::SimpleGenesisProgress;
+use crate::storage::keyring::{KeyringOperationError, KeyringStoreError};
 use crate::storage::{device_access, indexed_db, keyring};
 use keyring::simple_genesis;
 use keyring::{KeyringReconciliationStore, RETIRED_APP_IDS_KEY};
@@ -36,9 +38,9 @@ enum ScopedGenesis {
 struct RecoveryMarkers<'a> {
     store: &'a Store,
 }
-struct RecoveryMarkerKey<'a> {
-    key: &'a str,
-    context: &'a str,
+enum MarkerPresence {
+    Absent,
+    Present,
 }
 struct RecoveryDeletion {
     state: RecoveryState,
@@ -70,60 +72,62 @@ impl RecoveryMarkers<'_> {
         Ok(store
             .get_all_keys(None, None)
             .await
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Keyring reset key enumeration error: {error:?}"))
-            })?
+            .map_err(|error| KeyringStoreError::ResetEnumeration(error.into()))?
             .into_iter()
-            .filter_map(|value| serde_wasm_bindgen::from_value::<String>(value).ok())
+            // IndexedDB permits non-string keys. Only text keys can belong
+            // to the reconciliation marker namespace.
+            .filter_map(|value| value.as_string())
             .filter(|key| KeyringReconciliationStore::matches_key(key))
             .collect())
     }
-    async fn exists(&self, input: &RecoveryMarkerKey<'_>) -> Result<bool, NookError> {
-        let store = self.store;
-        let RecoveryMarkerKey { key, context } = *input;
-        let key = serde_wasm_bindgen::to_value(key)
-            .map_err(|error| NookError::IndexedDb(format!("{context} key error: {error:?}")))?;
+    async fn presence(&self, context: RecoveryMarker) -> Result<MarkerPresence, NookError> {
+        let key = match context {
+            RecoveryMarker::Simple => simple_genesis::PENDING_SIMPLE_GENESIS_KEY,
+            RecoveryMarker::Sentinel => indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY,
+        };
+        let key =
+            serde_wasm_bindgen::to_value(key).map_err(|error| KeyringStoreError::MarkerKey {
+                context,
+                source: error.into(),
+            })?;
         // Full reset must also clear present markers whose values cannot be decoded.
-        let range = KeyRange::only(&key)
-            .map_err(|_| NookError::IndexedDb(format!("{context} invalid key")))?;
-        Ok(store
-            .count(Some(range))
-            .await
-            .map_err(|_| NookError::IndexedDb(format!("{context} read error")))?
-            > 0)
-    }
-    async fn sentinel_pending(&self) -> Result<bool, NookError> {
-        self.exists(&RecoveryMarkerKey {
-            key: indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY,
-            context: "Pending Sentinel genesis",
-        })
-        .await
+        let range = KeyRange::only(&key).map_err(|error| KeyringStoreError::MarkerRange {
+            context,
+            source: error.into(),
+        })?;
+        match self.store.count(Some(range)).await.map_err(|error| {
+            KeyringStoreError::MarkerRead {
+                context,
+                source: error.into(),
+            }
+        })? {
+            0 => Ok(MarkerPresence::Absent),
+            1.. => Ok(MarkerPresence::Present),
+        }
     }
     async fn admit(self, state: RecoveryState) -> Result<RecoveryDeletion, NookError> {
         let markers = self.select(&state).await?;
         Ok(RecoveryDeletion { state, markers })
     }
     async fn select(self, state: &RecoveryState) -> Result<MarkerDeletion, NookError> {
-        let simple_pending = self
-            .exists(&RecoveryMarkerKey {
-                key: simple_genesis::PENDING_SIMPLE_GENESIS_KEY,
-                context: "Pending Simple genesis",
-            })
-            .await?;
+        let simple_pending = self.presence(RecoveryMarker::Simple).await?;
         if state.key_store.entries().is_empty() {
             // With no surviving owner even corrupt markers must be cleared.
-            let markers = match (simple_pending, self.sentinel_pending().await?) {
-                (false, false) => InstallationMarkers::None,
-                (true, false) => InstallationMarkers::Simple,
-                (false, true) => InstallationMarkers::Sentinel,
-                (true, true) => InstallationMarkers::Both,
+            let markers = match (
+                simple_pending,
+                self.presence(RecoveryMarker::Sentinel).await?,
+            ) {
+                (MarkerPresence::Absent, MarkerPresence::Absent) => InstallationMarkers::None,
+                (MarkerPresence::Present, MarkerPresence::Absent) => InstallationMarkers::Simple,
+                (MarkerPresence::Absent, MarkerPresence::Present) => InstallationMarkers::Sentinel,
+                (MarkerPresence::Present, MarkerPresence::Present) => InstallationMarkers::Both,
             };
             return Ok(MarkerDeletion::Installation {
                 reconciliation_keys: self.reconciliation_keys().await?,
                 markers,
             });
         }
-        let simple = if simple_pending {
+        let simple = if let MarkerPresence::Present = simple_pending {
             match NookDatabase::load_pending_genesis(self.store).await? {
                 SimpleGenesisProgress::NotPending => ScopedGenesis::Preserve,
                 SimpleGenesisProgress::Pending(pending)
@@ -149,7 +153,7 @@ impl RecoveryMarkers<'_> {
         } else {
             ScopedGenesis::Preserve
         };
-        if self.sentinel_pending().await? {
+        if let MarkerPresence::Present = self.presence(RecoveryMarker::Sentinel).await? {
             return Err(NookError::Database(
                 "Pending Sentinel genesis must finish before scoped keyring recovery".to_owned(),
             ));
@@ -200,19 +204,21 @@ impl LocalKeyringRecoveryRequest {
         let rexie = NookDatabase::open_nook_database().await?;
         let transaction = rexie
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(format!("Keyring reset error: {error:?}")))?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Keyring reset store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::ResetStart(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::ResetStore(error.into()))?;
         if let RecoveryCleanupState::Pending(recovery) =
             LocalKeyringRecovery::load_pending(&store).await?
         {
             // The keyring transaction has already committed. Resume its recorded
             // cleanup target even after reload, when the retired app ID is no
             // longer available to the UI and another surviving keyring is selected.
-            transaction.done().await.map_err(|error| {
-                NookError::IndexedDb(format!("Keyring reset resume error: {error:?}"))
-            })?;
+            transaction
+                .done()
+                .await
+                .and_then(NookDatabase::require_commit)
+                .map_err(|error| KeyringStoreError::ResetResume(error.into()))?;
             return Ok(recovery);
         }
         let state = RecoveryPlanning {
@@ -258,45 +264,35 @@ impl PreparedLocalKeyringRecovery {
                 key_store: state.key_store,
             })
             .await?;
-            let retired =
-                serde_json::to_string(state.directory.retired_app_ids()).map_err(|error| {
-                    NookError::IndexedDb(format!("Retired app IDs encode error: {error}"))
-                })?;
-            let retired = serde_wasm_bindgen::to_value(&retired).map_err(|error| {
-                NookError::IndexedDb(format!("Retired app IDs value error: {error:?}"))
-            })?;
-            let retired_key =
-                serde_wasm_bindgen::to_value(RETIRED_APP_IDS_KEY).map_err(|error| {
-                    NookError::IndexedDb(format!("Retired app IDs key error: {error:?}"))
-                })?;
+            let retired = serde_json::to_string(state.directory.retired_app_ids())
+                .map_err(KeyringOperationError::RetiredEncode)?;
+            let retired = serde_wasm_bindgen::to_value(&retired)
+                .map_err(|error| KeyringStoreError::RetiredValue(error.into()))?;
+            let retired_key = serde_wasm_bindgen::to_value(RETIRED_APP_IDS_KEY)
+                .map_err(|error| KeyringStoreError::RetiredKey(error.into()))?;
             store
                 .put(&retired, Some(&retired_key))
                 .await
-                .map_err(|error| {
-                    NookError::IndexedDb(format!("Retired app IDs write error: {error:?}"))
-                })?;
+                .map_err(|error| KeyringStoreError::RetiredWrite(error.into()))?;
             for key in keys {
-                let key = serde_wasm_bindgen::to_value(&key).map_err(|error| {
-                    NookError::IndexedDb(format!("Keyring reset delete key error: {error:?}"))
-                })?;
-                store.delete(key).await.map_err(|error| {
-                    NookError::IndexedDb(format!("Keyring reset delete error: {error:?}"))
-                })?;
+                let key = serde_wasm_bindgen::to_value(&key)
+                    .map_err(|error| KeyringStoreError::ResetDeleteKey(error.into()))?;
+                store
+                    .delete(key)
+                    .await
+                    .map_err(|error| KeyringStoreError::ResetDelete(error.into()))?;
             }
             recovery.write_pending(&store).await
         }
         .await;
         if let Err(error) = publication {
-            drop(transaction.abort().await);
-            return Err(error);
+            return Err(error.abort_transaction(transaction).await);
         }
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Keyring reset completion error: {error:?}"))
-            })?;
+            .map_err(|error| KeyringStoreError::ResetCompletion(error.into()))?;
         Ok(recovery)
     }
 }
@@ -363,7 +359,9 @@ mod browser_tests {
         LocalKeyringRecovery, LocalKeyringRecoveryRequest, PreparedLocalKeyringRecovery,
         RecoveryMarkers, RecoveryPlanning,
     };
-    use crate::storage::indexed_db::StoredStringRecord;
+    use crate::storage::StorageError;
+    use crate::storage::indexed_db::{RecordContext, StoredStringRecord};
+    use crate::storage::keyring::KeyringStoreError;
     use crate::storage::{device_access, indexed_db, keyring};
     use crate::{IdbPutStringRequest, NookDatabase, NookError};
     use nook_core::KeyringDirectory;
@@ -379,7 +377,7 @@ mod browser_tests {
         fn new() -> Result<Self, NookError> {
             Ok(Self {
                 directory: serde_json::to_string(&KeyringDirectory::empty())
-                    .map_err(|error| NookError::Serialization(error.to_string()))?,
+                    .map_err(NookError::JsonEncoding)?,
             })
         }
         async fn install(&self) -> Result<(), NookError> {
@@ -399,12 +397,10 @@ mod browser_tests {
             let connection = NookDatabase::open_nook_database().await?;
             let transaction = connection
                 .transaction(&["vault"], TransactionMode::ReadWrite)
-                .map_err(|error| {
-                    NookError::IndexedDb(format!("Fixture transaction error: {error:?}"))
-                })?;
+                .map_err(|error| KeyringStoreError::FixtureStart(error.into()))?;
             let store = transaction
                 .store("vault")
-                .map_err(|error| NookError::IndexedDb(format!("Fixture store error: {error:?}")))?;
+                .map_err(|error| KeyringStoreError::FixtureStore(error.into()))?;
             let state = RecoveryPlanning {
                 store: &store,
                 target: &RecoveryTarget::Unspecified,
@@ -447,33 +443,37 @@ mod browser_tests {
         let db = NookDatabase::open_nook_database().await?;
         let tx = db
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let store = tx
             .store("vault")
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let simple = keyring::PENDING_SIMPLE_GENESIS_KEY;
         let sentinel = indexed_db::SENTINEL_GENESIS_FINALIZATION_PENDING_KEY;
         let absent = None::<String>;
         let null = absent
             .serialize(&Serializer::json_compatible())
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         let undefined = serde_wasm_bindgen::to_value(&absent)
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         for (name, value) in [(simple, null), (sentinel, undefined)] {
             let key = serde_wasm_bindgen::to_value(name)
-                .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+                .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
             store
                 .put(&value, Some(&key))
                 .await
-                .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+                .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
         }
         // Scoped recovery must read the owner, even if the stored marker is null.
-        assert!(matches!(NookDatabase::load_pending_genesis(&store).await,
-            Err(NookError::IndexedDb(message)) if message == "Pending Simple genesis decode error"));
+        assert!(matches!(
+            NookDatabase::load_pending_genesis(&store).await,
+            Err(error @ NookError::Storage(StorageError::InvalidRecordType(
+                RecordContext::PendingSimpleGenesis,
+            ))) if error.to_string() == "IndexedDB error: Pending Simple genesis decode error"
+        ));
         tx.done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| NookError::IndexedDb(error.to_string()))?;
+            .map_err(|error| KeyringStoreError::Fixture(error.into()))?;
 
         let completed = LocalKeyringRecoveryRequest {
             target: RecoveryTarget::Unspecified,

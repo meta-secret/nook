@@ -5,7 +5,9 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::{DeviceSigningPublicKeyV1, MultiDeviceError, MultiDeviceResult};
+use crate::{
+    DeviceSigningPublicKeyV1, MultiDeviceError, MultiDeviceResult, SentinelSignatureError,
+};
 use ed25519_dalek::{Signature, SigningKey, Verifier, VerifyingKey};
 
 impl From<&SigningKey> for DeviceSigningPublicKeyV1 {
@@ -19,29 +21,29 @@ impl DeviceSigningPublicKeyV1 {
         &self,
         signature: &str,
         bytes: &[u8],
-        invalid: fn() -> MultiDeviceError,
+        invalid: fn(SentinelSignatureError) -> MultiDeviceError,
     ) -> MultiDeviceResult<()> {
-        let public: [u8; 32] = hex::decode(self.as_str())
-            .ok()
-            .and_then(|bytes| bytes.try_into().ok())
-            .ok_or_else(invalid)?;
-        let signature: [u8; 64] = hex::decode(signature)
-            .ok()
-            .and_then(|bytes| bytes.try_into().ok())
-            .ok_or_else(invalid)?;
-        let verifying_key = VerifyingKey::from_bytes(&public).map_err(|_| invalid())?;
+        // Report the affected field without echoing a rejected hex digit.
+        let mut public = [0_u8; 32];
+        hex::decode_to_slice(self.as_str(), &mut public)
+            .map_err(|error| invalid(SentinelSignatureError::PublicKeyEncoding(error.into())))?;
+        let mut signature_bytes = [0_u8; 64];
+        hex::decode_to_slice(signature, &mut signature_bytes)
+            .map_err(|error| invalid(SentinelSignatureError::SignatureEncoding(error.into())))?;
+        let verifying_key = VerifyingKey::from_bytes(&public)
+            .map_err(|error| invalid(SentinelSignatureError::PublicKey(error)))?;
         verifying_key
-            .verify(bytes, &Signature::from_bytes(&signature))
-            .map_err(|_| invalid())
+            .verify(bytes, &Signature::from_bytes(&signature_bytes))
+            .map_err(|error| invalid(SentinelSignatureError::Verification(error)))
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{MultiDeviceError, SigningKey};
+    use super::{MultiDeviceError, SentinelSignatureError, SigningKey};
     use crate::DeviceSigningPublicKey;
     use ed25519_dalek::Signer;
-    use std::mem;
+    use std::{error::Error, mem};
 
     struct SignedFixture {
         public_key: DeviceSigningPublicKey,
@@ -63,11 +65,30 @@ mod tests {
         let fixture = SignedFixture::new();
         let expected = SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes();
         assert_eq!(fixture.public_key.as_str(), hex::encode(expected));
-        fixture
-            .public_key
-            .verify_signature(&fixture.signature, b"sentinel ceremony", || {
-                MultiDeviceError::InvalidSentinelGenesisSignature
-            })?;
+        fixture.public_key.verify_signature(
+            &fixture.signature,
+            b"sentinel ceremony",
+            MultiDeviceError::InvalidSentinelGenesisSignature,
+        )?;
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_signatures_retain_the_verifier_failure() -> anyhow::Result<()> {
+        let fixture = SignedFixture::new();
+        let Err(error) = fixture.public_key.verify_signature(
+            &fixture.signature,
+            b"changed",
+            MultiDeviceError::InvalidSentinelGenesisSignature,
+        ) else {
+            anyhow::bail!("accepted a signature for different bytes");
+        };
+        assert!(
+            error
+                .source()
+                .and_then(Error::source)
+                .is_some_and(<dyn Error>::is::<ed25519_dalek::SignatureError>)
+        );
         Ok(())
     }
 
@@ -133,15 +154,15 @@ mod tests {
                 b"sentinel ceremony".as_slice(),
             ),
         ];
-        let errors: [fn() -> MultiDeviceError; 2] = [
-            || MultiDeviceError::InvalidSentinelGenesisSignature,
-            || MultiDeviceError::InvalidSentinelUnlockSignature,
+        let errors: [fn(SentinelSignatureError) -> MultiDeviceError; 2] = [
+            MultiDeviceError::InvalidSentinelGenesisSignature,
+            MultiDeviceError::InvalidSentinelUnlockSignature,
         ];
         for invalid in errors {
             for (key, signature, bytes) in cases {
                 match key.verify_signature(signature, bytes, invalid) {
                     Err(error) => {
-                        let expected = invalid();
+                        let expected = invalid(SentinelSignatureError::Issuer);
                         assert_eq!(mem::discriminant(&error), mem::discriminant(&expected));
                         assert_eq!(error.to_string(), expected.to_string());
                     }

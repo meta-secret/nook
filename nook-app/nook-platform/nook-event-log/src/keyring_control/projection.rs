@@ -17,7 +17,7 @@ use super::wire::{
     KeyringControlOperation, KeyringMemberKeys, KeyringProviderMount, KeyringVaultDekGrant,
     MemberDevice, MemberSealedName, MemberVaultDek, ProviderMountId,
 };
-use crate::{EventError, EventId, EventResult};
+use crate::{EventId, EventResult, KeyringControlError};
 
 /// A recovery passphrase on the keyring: its private keys sealed under its
 /// words, and how many words it has.
@@ -446,11 +446,7 @@ impl ProjectionAccumulator {
             .signers
             .get(actor)
             .and_then(|app_id| self.member_keys.get(app_id))
-            .ok_or_else(|| {
-                EventError::KeyringControlInvalid(format!(
-                    "member approver {actor} is not a member of the keyring"
-                ))
-            })?;
+            .ok_or_else(|| KeyringControlError::UnknownApprover(actor.clone()))?;
         Ok(match &approver.kind {
             KeyringMemberKind::App { .. } => KeyringMemberApprover::App {
                 app_id: approver.keys.app_id.clone(),
@@ -514,9 +510,7 @@ impl KeyringControlState {
             }
         }
         if !accumulator.created {
-            return Err(EventError::KeyringControlInvalid(
-                "keyring log has no applicable genesis".to_owned(),
-            ));
+            return Err(KeyringControlError::NoApplicableGenesis.into());
         }
         let active = log.effective_members(&applicable)?;
         let members = accumulator
@@ -705,7 +699,7 @@ mod tests {
         let mut fixture = Fixture::new()?;
         let store_id = StoreId::generate()?;
         fixture.register_vault(&VaultKeys::generate()?, &store_id)?;
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         fixture.request_join(&joiner)?;
         let founder = fixture.founder();
         let mount = KeyringProviderMount {
@@ -849,7 +843,7 @@ mod tests {
     #[test]
     fn denied_and_rerequested_joins_follow_causal_resolution() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         fixture.request_join(&joiner)?;
         let deny = fixture.state()?.denial_operation(joiner.app.app_id())?;
         let founder = fixture.founder();

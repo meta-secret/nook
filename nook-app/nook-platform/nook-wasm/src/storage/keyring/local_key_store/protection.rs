@@ -19,7 +19,8 @@ use crate::LocalKeyStoreDbValidateDirectoryBinding;
 use crate::LocalKeyStoreDbWrite;
 use crate::storage::indexed_db;
 use crate::storage::keyring::{
-    LocalKeyringBootstrap, NewKeyringScope, PENDING_SIMPLE_GENESIS_KEY, recovery,
+    KeyringOperationError, LocalKeyringBootstrap, NewKeyringScope, PENDING_SIMPLE_GENESIS_KEY,
+    recovery,
 };
 use crate::{NookDatabase, NookError};
 use nook_core::MemberLabelState;
@@ -246,7 +247,8 @@ impl<'a> SelectedProtection<'a> {
                 (key_store.insert(entry), public_key)
             }
         };
-        let key_store = updated.map_err(|error| NookError::Database(error.to_string()))?;
+        let key_store =
+            updated.map_err(|rejected| KeyringOperationError::Membership(rejected.cause))?;
         let directory = directory
             .set_member_signing_public_key(DirectoryMemberSigningUpdate {
                 keyring_id: &keyring_id,
@@ -283,6 +285,7 @@ impl<'a> SelectedProtection<'a> {
 mod publication;
 #[cfg(test)]
 mod tests {
+    use crate::storage::keyring::KeyringStoreError;
 
     use super::*;
     use crate::storage::keyring::{self, LocalKeyringSigner};
@@ -341,7 +344,7 @@ mod tests {
             ),
             NookError,
         > {
-            let app_key = AppKey::generate()?;
+            let app_key = AppKey::generate();
             let wrapped = NookDatabase::passkey_fixture(&app_key)?;
             let saved = NookDatabase::save_new_protected_local_keyring(
                 KeyringDbSaveNewProtectedLocalKeyring {
@@ -375,12 +378,10 @@ mod tests {
         let db = NookDatabase::open_nook_database().await?;
         let transaction = db
             .transaction(&["vault"], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!("Prepared test transaction error: {error:?}"))
-            })?;
-        let store = transaction.store("vault").map_err(|error| {
-            NookError::IndexedDb(format!("Prepared test store error: {error:?}"))
-        })?;
+            .map_err(|error| KeyringStoreError::PreparedTestStart(error.into()))?;
+        let store = transaction
+            .store("vault")
+            .map_err(|error| KeyringStoreError::PreparedTestStore(error.into()))?;
         let directory = NookDatabase::load_directory_for_write(&store).await?;
         {
             let prepared = ProtectedKeyringPublication {
@@ -400,7 +401,7 @@ mod tests {
             NookDatabase::read_string_record(indexed_db::ReadStringRecordRequest {
                 store: &store,
                 key: LOCAL_KEY_STORE_KEY,
-                context: "Test keyring"
+                context: indexed_db::RecordContext::TestKeyring,
             })
             .await?,
             original_key_store
@@ -409,14 +410,16 @@ mod tests {
             NookDatabase::read_string_record(indexed_db::ReadStringRecordRequest {
                 store: &store,
                 key: keyring::KEYRING_DIRECTORY_KEY,
-                context: "Test directory"
+                context: indexed_db::RecordContext::TestDirectory,
             })
             .await?,
             original_directory
         );
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!("Prepared test completion error: {error:?}"))
-        })?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|error| KeyringStoreError::PreparedTestCompletion(error.into()))?;
         NookDatabase::clear_local_key_store_for_test().await?;
         NookDatabase::clear_keyring_directory_for_test().await
     }
@@ -433,8 +436,7 @@ mod tests {
     {
         NookDatabase::clear_local_key_store_for_test().await?;
         NookDatabase::clear_keyring_directory_for_test().await?;
-        let first_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let first_key = AppKey::generate();
         let first_wrapped = NookDatabase::passkey_fixture(&first_key)?;
         NookDatabase::save_new_protected_local_keyring(KeyringDbSaveNewProtectedLocalKeyring {
             app_key: &first_key,
@@ -447,8 +449,7 @@ mod tests {
             value: "pending",
         })
         .await?;
-        let second_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let second_key = AppKey::generate();
         let second_wrapped = NookDatabase::passkey_fixture(&second_key)?;
 
         let result =
@@ -486,8 +487,7 @@ mod tests {
         NookDatabase::clear_keyring_directory_for_test().await?;
         let (_first_key, _, first) = PasskeyKeyringFixture { label: "Personal" }.create().await?;
         let (_second_key, _, _) = PasskeyKeyringFixture { label: "Work" }.create().await?;
-        let replacement_key =
-            AppKey::generate().map_err(|error| NookError::Database(error.to_string()))?;
+        let replacement_key = AppKey::generate();
         let replacement_wrapped = NookDatabase::passkey_fixture(&replacement_key)?;
         NookDatabase::idb_put_string(IdbPutStringRequest {
             key: recovery::PENDING_LOCAL_KEYRING_RECOVERY_CLEANUP_KEY,

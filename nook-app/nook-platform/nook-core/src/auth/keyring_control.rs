@@ -333,7 +333,7 @@ mod tests {
     impl Member {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                app: AppKey::generate()?,
+                app: AppKey::generate(),
                 signer: SigningIdentity::generate()?.0,
             })
         }
@@ -647,7 +647,7 @@ mod tests {
         assert!(vault.granted_to_current_installation);
         assert!(vault.members_missing_dek.is_empty());
 
-        let outsider = AppKey::generate()?;
+        let outsider = AppKey::generate();
         let outsider_view = KeyringControlSnapshot::project(&KeyringControlSnapshotRequest {
             log: &scenario.log,
             keyring_label: "Personal",

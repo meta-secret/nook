@@ -1,5 +1,6 @@
 use super::inputs::ModuleSource;
 use super::{ExportResolutionFailure, ForwardedExport, HashSet, PathBuf, WasmModuleSources};
+use crate::scan_error::SyntaxSearch;
 
 /// Each recursive branch returns its visited set before the next sibling starts.
 #[derive(Default)]
@@ -55,6 +56,7 @@ impl ModuleTraversal {
             Ok(exports) => exports,
             Err(error) => return (self, Err(error)),
         };
+        let mut failure = ExportResolutionFailure::NoMatchingExport;
         for export in exports {
             let module = match export {
                 ForwardedExport::All { module }
@@ -66,11 +68,12 @@ impl ModuleTraversal {
                 module: &module,
                 source_path: &next,
             });
-            if found.is_ok() {
-                return (self, Ok(resolved));
+            match found {
+                Ok(_) => return (self, Ok(resolved)),
+                Err(error) => failure = failure.retain_cause(error),
             }
         }
-        (self, Err(ExportResolutionFailure::NoMatchingExport))
+        (self, Err(failure))
     }
 }
 
@@ -109,6 +112,7 @@ impl SymbolTraversal {
             Err(error) => return (self, Err(error)),
         };
         let explicit = exports.iter().any(|export| matches!(export, ForwardedExport::Named { exported, .. } if exported == exported_name));
+        let mut failure = ExportResolutionFailure::NoMatchingExport;
         for export in &exports {
             let (module, imported): (&str, &str) = match export {
                 ForwardedExport::Named {
@@ -127,11 +131,12 @@ impl SymbolTraversal {
                 exported_name: imported,
                 source_path: &next,
             });
-            if found.is_ok() {
-                return (self, found);
+            match found {
+                Ok(found) => return (self, Ok(found)),
+                Err(error) => failure = failure.retain_cause(error),
             }
         }
-        (self, Err(ExportResolutionFailure::NoMatchingExport))
+        (self, Err(failure))
     }
 
     pub(super) fn callable(
@@ -172,6 +177,7 @@ impl SymbolTraversal {
             Err(failure) => return (self, Err(failure)),
         };
         let explicit = exports.iter().any(|export| matches!(export, ForwardedExport::Named { exported, .. } if exported == exported_name));
+        let mut failure = ExportResolutionFailure::NoMatchingExport;
         for export in &exports {
             let (module, imported): (&str, &str) = match export {
                 ForwardedExport::Named {
@@ -193,11 +199,12 @@ impl SymbolTraversal {
                 },
                 callable_names,
             });
-            if found.is_ok() {
-                return (self, found);
+            match found {
+                Ok(found) => return (self, Ok(found)),
+                Err(error) => failure = failure.retain_cause(error),
             }
         }
-        (self, Err(ExportResolutionFailure::NoMatchingExport))
+        (self, Err(failure))
     }
 
     pub(super) fn namespace(
@@ -224,6 +231,7 @@ impl SymbolTraversal {
             Ok(exports) => exports,
             Err(failure) => return (self, Err(failure)),
         };
+        let mut failure = ExportResolutionFailure::NoMatchingExport;
         for export in exports {
             let found;
             match export {
@@ -253,11 +261,12 @@ impl SymbolTraversal {
                 }
                 ForwardedExport::Named { .. } | ForwardedExport::Namespace { .. } => continue,
             }
-            if found.is_ok() {
-                return (self, found);
+            match found {
+                Ok(found) => return (self, Ok(found)),
+                Err(error) => failure = failure.retain_cause(error),
             }
         }
-        (self, Err(ExportResolutionFailure::NoMatchingExport))
+        (self, Err(failure))
     }
 
     pub(super) fn factory(
@@ -284,11 +293,14 @@ impl SymbolTraversal {
             return (self, Err(ExportResolutionFailure::RepeatedExport));
         }
         let next = source_path.inputs.source(&resolved);
-        if let Ok(found) =
-            WasmModuleSources::local_factory_return_type(&next, exported_name, wasm_type_names)
-        {
-            return (self, Ok(found));
-        }
+        let mut failure = match WasmModuleSources::local_factory_return_type(
+            &next,
+            exported_name,
+            wasm_type_names,
+        ) {
+            Ok(found) => return (self, Ok(found)),
+            Err(error) => ExportResolutionFailure::NoMatchingExport.retain_cause(error),
+        };
         let exports = match WasmModuleSources::local_forwarded_exports(&next) {
             Ok(exports) => exports,
             Err(failure) => return (self, Err(failure)),
@@ -322,10 +334,11 @@ impl SymbolTraversal {
                 }
                 ForwardedExport::Named { .. } | ForwardedExport::Namespace { .. } => continue,
             }
-            if found.is_ok() {
-                return (self, found);
+            match found {
+                Ok(found) => return (self, Ok(found)),
+                Err(error) => failure = failure.retain_cause(error),
             }
         }
-        (self, Err(ExportResolutionFailure::NoMatchingExport))
+        (self, Err(failure))
     }
 }

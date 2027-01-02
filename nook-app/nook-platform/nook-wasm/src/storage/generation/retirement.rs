@@ -5,6 +5,7 @@ use super::{
     VaultGenerationStore, state::GenerationControlRow,
 };
 use crate::NookError;
+use crate::storage::{StorageError, error::StoreOperation};
 use idb::{Event, Factory, Query, Request};
 use js_sys::JsString;
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
@@ -12,8 +13,16 @@ use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 pub(super) struct GenerationRetirement;
 
 impl GenerationRetirement {
-    pub(super) fn error(_: idb::Error) -> NookError {
-        NookError::IndexedDb("Could not retire the vault generation".into())
+    pub(super) fn error(source: idb::Error) -> NookError {
+        StoreOperation::GenerationRetire.failed(source)
+    }
+
+    fn abort(tx: idb::Transaction, status: Result<(), NookError>) -> Result<(), NookError> {
+        match (status, tx.abort()) {
+            (result, Ok(_)) => result,
+            (Ok(()), Err(source)) => Err(Self::error(source)),
+            (Err(primary), Err(abort)) => Err(primary.rollback_failed(abort.into())),
+        }
     }
 
     pub(super) async fn exclusive(name: &str) -> Result<(), NookError> {
@@ -31,25 +40,37 @@ impl GenerationRetirement {
                 "Close the other vault release before cleaning up this generation".into(),
             )));
         });
+        let upgrade = Rc::new(Cell::new(Ok(())));
+        let status = Rc::clone(&upgrade);
         request.on_upgrade_needed(move |event| {
             // Both the target and versionchange transaction are guaranteed by
             // IndexedDB for an upgradeneeded event. The native request cannot
             // be cancelled when blocked, so explicitly abort its eventual upgrade.
-            let Some(tx) = event
-                .target()
-                .ok()
-                .and_then(|request| request.transaction())
-            else {
-                // IndexedDB aborts an upgrade if its event handler throws.
+            let request = match event.target() {
+                Ok(request) => request,
+                Err(source) => {
+                    status.set(Err(Self::error(source)));
+                    wasm_bindgen::throw_str("Missing IndexedDB versionchange transaction");
+                }
+            };
+            let Some(tx) = request.transaction() else {
                 wasm_bindgen::throw_str("Missing IndexedDB versionchange transaction");
             };
-            if cancelled.get() || event.old_version().ok() != Some(1) {
-                drop(tx.abort());
+            if cancelled.get() {
+                status.set(Self::abort(tx, Ok(())));
                 return;
             }
+            match event.old_version() {
+                Ok(1) => {}
+                other => {
+                    status.set(Self::abort(tx, other.map(|_| ()).map_err(Self::error)));
+                    return;
+                }
+            }
+            let status = Rc::clone(&status);
             wasm_bindgen_futures::spawn_local(async move {
-                if Self::clear_retained(&tx).await.is_err() {
-                    drop(tx.abort());
+                if let Err(primary) = Self::clear_retained(&tx).await {
+                    status.set(Self::abort(tx, Err(primary)));
                 }
             });
         });
@@ -64,12 +85,20 @@ impl GenerationRetirement {
                 }
                 Err(error) => Err(Self::error(error)),
             };
+            let result = match (upgrade.replace(Ok(())), result) {
+                (Ok(()), result) | (result, Ok(())) => result,
+                (Err(primary), Err(completion)) => Err(StorageError::Completion {
+                    primary: Box::new(primary),
+                    completion: Box::new(completion),
+                }
+                .into()),
+            };
             let _sent = finished.try_send(result);
         });
         completion
             .recv_async()
             .await
-            .map_err(|_| SimpleGeneration::failure())?
+            .map_err(StorageError::RetirementResult)?
     }
 
     async fn verify_retired(db: &idb::Database) -> Result<(), NookError> {
@@ -112,7 +141,7 @@ impl GenerationRetirement {
         for name in PRODUCT_STORES {
             let kind = name
                 .parse::<VaultGenerationStore>()
-                .map_err(|_| SimpleGeneration::failure())?;
+                .map_err(StorageError::GenerationStore)?;
             let store = tx.object_store(name).map_err(Self::error)?;
             let keys = store
                 .get_all_keys(None, None)
@@ -128,8 +157,7 @@ impl GenerationRetirement {
             let rows = SimpleGeneration::decode_rows(keys, &values.into_iter().collect())?;
             stores.insert(kind, rows);
         }
-        let image =
-            VaultGenerationImage::try_from(stores).map_err(|_| SimpleGeneration::failure())?;
+        let image = VaultGenerationImage::try_from(stores).map_err(StorageError::Migration)?;
         SimpleGeneration::validate_image(&image)?;
         if image.fingerprint() != seal {
             // A pinned release changed the retained copy after cutover. Keep

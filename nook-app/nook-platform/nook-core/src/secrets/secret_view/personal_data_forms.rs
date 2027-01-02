@@ -374,7 +374,7 @@ mod tests {
         let old_bank_shape = "accountHolder: Ada\nbankName: Bank\naccountNumber: GB82WEST12345698765432\nroutingCode: ''\n";
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::InternationalAccount, old_bank_shape),
-            Err(SecretPayloadError::InvalidInternationalAccount)
+            Err(SecretPayloadError::InvalidInternationalAccount(_))
         ));
         let invalid_routing = "accountHolder: Ada\nbankName: Bank\naccountNumber: '123456789'\nroutingNumber: '021000022'\n";
         assert!(matches!(
@@ -385,21 +385,21 @@ mod tests {
         ));
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::DomesticAccount, "accountHolder: Ada\n"),
-            Err(SecretPayloadError::InvalidDomesticAccount)
+            Err(SecretPayloadError::InvalidDomesticAccount(_))
         ));
         let unknown_field = "givenName: Ada\nmiddleName: ''\nfamilyName: ''\nbirthDate: ''\nemail: ''\nmobilePhone: ''\nhomePhone: ''\nworkPhone: ''\nnickname: Countess\n";
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::Person, unknown_field),
-            Err(SecretPayloadError::InvalidPerson)
+            Err(SecretPayloadError::InvalidPerson(_))
         ));
         let unknown_kind = "kind: visa\nnumber: X1\nissuingCountry: ''\nissueDate: ''\nexpiryDate: ''\nnameAsPrinted: ''\n";
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::IdentityDocument, unknown_kind),
-            Err(SecretPayloadError::InvalidIdentityDocument)
+            Err(SecretPayloadError::InvalidIdentityDocument(_))
         ));
         assert!(matches!(
             SecretValue::from_yaml_str(SecretType::Address, "label: Home\n"),
-            Err(SecretPayloadError::InvalidAddress)
+            Err(SecretPayloadError::InvalidAddress(_))
         ));
     }
 

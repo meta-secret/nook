@@ -14,6 +14,10 @@ use super::{
     URL_SAFE_NO_PAD, WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
     Zeroize, Zeroizing,
 };
+use crate::{
+    DeviceKeyDerivationError, DeviceKeyProtectionField, DeviceKeyRandomError,
+    EncodedDeviceKeyProtectionField,
+};
 use nook_app_common::{
     Current, ObjectId, ObjectVersion, VersionFamily, Versioned, VersionedObject,
 };
@@ -207,13 +211,15 @@ impl TryFrom<&WrappedDeviceIdentityV3> for WebAuthnCredentialId {
     fn try_from(identity: &WrappedDeviceIdentityV3) -> DeviceKeyProtectionResult<Self> {
         let encoded = match identity {
             WrappedDeviceIdentityV3::WordPin(_) => {
-                return Err(DeviceKeyProtectionError::InvalidField("protection"));
+                return Err(DeviceKeyProtectionError::InvalidField(
+                    DeviceKeyProtectionField::Protection,
+                ));
             }
             WrappedDeviceIdentityV3::PasskeyDerived(record) => &record.credential_id,
             WrappedDeviceIdentityV3::PasskeyWrappedLocal(record) => &record.credential_id,
         };
         ProtectionField {
-            name: "credentialId",
+            name: EncodedDeviceKeyProtectionField::CredentialId,
             encoded,
         }
         .decode()?
@@ -227,13 +233,15 @@ impl TryFrom<&WrappedDeviceIdentityV3> for WebAuthnUserHandle {
     fn try_from(identity: &WrappedDeviceIdentityV3) -> DeviceKeyProtectionResult<Self> {
         let encoded = match identity {
             WrappedDeviceIdentityV3::WordPin(_) => {
-                return Err(DeviceKeyProtectionError::InvalidField("protection"));
+                return Err(DeviceKeyProtectionError::InvalidField(
+                    DeviceKeyProtectionField::Protection,
+                ));
             }
             WrappedDeviceIdentityV3::PasskeyDerived(record) => &record.user_handle,
             WrappedDeviceIdentityV3::PasskeyWrappedLocal(record) => &record.user_handle,
         };
         ProtectionField {
-            name: "userHandle",
+            name: EncodedDeviceKeyProtectionField::UserHandle,
             encoded,
         }
         .decode()?
@@ -247,13 +255,15 @@ impl TryFrom<&WrappedDeviceIdentityV3> for WebAuthnPrfInput {
     fn try_from(identity: &WrappedDeviceIdentityV3) -> DeviceKeyProtectionResult<Self> {
         let encoded = match identity {
             WrappedDeviceIdentityV3::WordPin(_) => {
-                return Err(DeviceKeyProtectionError::InvalidField("protection"));
+                return Err(DeviceKeyProtectionError::InvalidField(
+                    DeviceKeyProtectionField::Protection,
+                ));
             }
             WrappedDeviceIdentityV3::PasskeyDerived(record) => &record.prf_input,
             WrappedDeviceIdentityV3::PasskeyWrappedLocal(record) => &record.prf_input,
         };
         ProtectionField {
-            name: "prfInput",
+            name: EncodedDeviceKeyProtectionField::PrfInput,
             encoded,
         }
         .decode()?
@@ -347,10 +357,8 @@ impl<'a> DeviceIdentityProtection<'a> {
 
         let mut salt = [0u8; PASSKEY_WRAPPING_SALT_LEN];
         let mut nonce = [0u8; AES_GCM_NONCE_LEN];
-        getrandom::fill(&mut salt)
-            .map_err(|error| DeviceKeyProtectionError::RandomBytes(error.to_string()))?;
-        getrandom::fill(&mut nonce)
-            .map_err(|error| DeviceKeyProtectionError::RandomBytes(error.to_string()))?;
+        getrandom::fill(&mut salt).map_err(DeviceKeyRandomError::Bytes)?;
+        getrandom::fill(&mut nonce).map_err(DeviceKeyRandomError::Bytes)?;
 
         let mut record = PasskeyWrappedLocalDeviceIdentity {
             version: PASSKEY_WRAPPED_LOCAL_DEVICE_KEY_PROTECTION_VERSION,
@@ -369,8 +377,7 @@ impl<'a> DeviceIdentityProtection<'a> {
             salt: &salt,
         })
         .derive()?;
-        let cipher = Aes256Gcm::new_from_slice(key.as_ref())
-            .map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
+        let cipher = Aes256Gcm::new((&*key).into());
         let aad = DeviceIdentityAssociatedData::passkey(&record);
         let ciphertext = cipher
             .encrypt(
@@ -380,7 +387,7 @@ impl<'a> DeviceIdentityProtection<'a> {
                     aad: &aad,
                 },
             )
-            .map_err(|_| DeviceKeyProtectionError::Encrypt)?;
+            .map_err(DeviceKeyProtectionError::Encrypt)?;
         record.ciphertext = Engine::encode(&URL_SAFE_NO_PAD, &ciphertext);
         Ok(WrappedDeviceIdentity::PasskeyWrappedLocal(record))
     }
@@ -403,13 +410,12 @@ impl From<PasskeyRecordMetadata<'_>> for WrappedDeviceIdentityV3 {
     }
 }
 impl PasskeyKeyInput<'_> {
-    fn derive(&self) -> DeviceKeyProtectionResult<Zeroizing<[u8; AES_KEY_LEN]>> {
+    fn derive(&self) -> Result<Zeroizing<[u8; AES_KEY_LEN]>, DeviceKeyDerivationError> {
         let PasskeyKeyInput { prf_output, salt } = *self;
 
         let hkdf = Hkdf::<Sha256>::new(Some(salt), prf_output.as_ref());
         let mut key = Zeroizing::new([0u8; AES_KEY_LEN]);
-        hkdf.expand(PASSKEY_WRAPPING_HKDF_INFO, key.as_mut())
-            .map_err(|_| DeviceKeyProtectionError::KeyDerivation)?;
+        hkdf.expand(PASSKEY_WRAPPING_HKDF_INFO, key.as_mut())?;
         Ok(key)
     }
 }
@@ -437,9 +443,9 @@ mod tests {
     #[test]
     fn storage_checks_the_first_invalid_passkey_field_in_wire_order() {
         for (credential, handle, expected) in [
-            ("!", "!", "credentialId"),
-            ("AQ", "!", "userHandle"),
-            ("AQ", "AQ", "prfInput"),
+            ("!", "!", EncodedDeviceKeyProtectionField::CredentialId),
+            ("AQ", "!", EncodedDeviceKeyProtectionField::UserHandle),
+            ("AQ", "AQ", EncodedDeviceKeyProtectionField::PrfInput),
         ] {
             let record = WrappedDeviceIdentity::PasskeyDerived(PasskeyDerivedDeviceIdentity {
                 version: PASSKEY_DERIVED_DEVICE_KEY_PROTECTION_VERSION,
@@ -448,9 +454,10 @@ mod tests {
                 prf_input: "!".to_owned(),
                 kdf: PasskeyKdf::HkdfSha256,
             });
-            assert!(
-                matches!(record.validate_for_storage(), Err(DeviceKeyProtectionError::InvalidField(name)) if name == expected)
-            );
+            assert!(matches!(
+                record.validate_for_storage(),
+                Err(DeviceKeyProtectionError::InvalidField(DeviceKeyProtectionField::Encoded(field, _))) if field == expected
+            ));
         }
     }
 

@@ -6,7 +6,9 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use syn::{Arm, Expr, Fields, Item, Pat, Stmt, Token, parse_quote, punctuated::Punctuated};
 
-use super::{Codec, CodecError, Method, Result, literal, single_expression, variant_names};
+use super::{
+    Codec, CodecError, Method, Result, StaticNameError, literal, single_expression, variant_names,
+};
 
 #[derive(strum::EnumString)]
 enum Casing {
@@ -21,26 +23,29 @@ enum Casing {
 #[serde(transparent)]
 pub(super) struct StaticNames(BTreeMap<String, String>);
 
-pub(super) enum StaticCodec {
+/// The declaration name used for both compiler lookup and codec diagnostics.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, strum::EnumString, strum::Display)]
+pub enum StaticCodec {
     VaultGenerationStoreV1,
     Marker,
 }
 
 impl StaticCodec {
     pub(super) fn read(self, file: &syn::File) -> Result<StaticNames> {
-        let owner = match self {
-            Self::VaultGenerationStoreV1 => "VaultGenerationStoreV1",
-            Self::Marker => "Marker",
+        let unsupported = |source| CodecError::UnsupportedStaticNames {
+            owner: self,
+            source,
         };
-        let unsupported = || CodecError::UnsupportedStaticNames { owner };
         let model = file
             .items
             .iter()
             .find_map(|item| match item {
-                Item::Enum(model) if model.ident == owner => Some(model),
+                Item::Enum(model) if model.ident.to_string().parse::<Self>() == Ok(self) => {
+                    Some(model)
+                }
                 _ => None,
             })
-            .ok_or_else(unsupported)?;
+            .ok_or_else(|| unsupported(StaticNameError::MissingEnum))?;
         let derives = model
             .attrs
             .iter()
@@ -59,19 +64,19 @@ impl StaticCodec {
             (Some(rule), None) if paths.contains(&parse_quote!(strum::EnumString)) => {
                 rule.parse_args::<syn::MetaNameValue>()?
             }
-            _ => return Err(unsupported()),
+            _ => return Err(unsupported(StaticNameError::InvalidRule)),
         };
         let casing = match literal(&rule.value) {
-            Some(value) if rule.path.is_ident("serialize_all") => {
-                value.parse::<Casing>().map_err(|_| unsupported())?
-            }
-            _ => return Err(unsupported()),
+            Some(value) if rule.path.is_ident("serialize_all") => value
+                .parse::<Casing>()
+                .map_err(|source| unsupported(source.into()))?,
+            _ => return Err(unsupported(StaticNameError::InvalidRule)),
         };
         let mut names = BTreeMap::new();
         for variant in &model.variants {
             match &variant.fields {
                 Fields::Unit if variant.attrs.iter().all(|attr| attr.path().is_ident("doc")) => {}
-                _ => return Err(unsupported()),
+                _ => return Err(unsupported(StaticNameError::InvalidVariant)),
             }
             let name = variant.ident.to_string();
             // Use the same case transformation as strum_macros.
@@ -89,22 +94,23 @@ impl StaticNames {
     /// The strings actually opened by IndexedDB must correspond one-to-one
     /// with the unit variants accepted by the store parser.
     pub(super) fn verify_stores(&self, storage: &syn::File) -> Result<()> {
-        let unsupported = || CodecError::UnsupportedStaticNames {
-            owner: "VaultGenerationStoreV1",
+        let unsupported = |source| CodecError::UnsupportedStaticNames {
+            owner: StaticCodec::VaultGenerationStoreV1,
+            source,
         };
         let mut declarations = storage.items.iter().filter_map(|item| match item {
             Item::Const(item) if item.ident == "PRODUCT_STORES" => Some(item.expr.as_ref()),
             _ => None,
         });
         let (Some(Expr::Array(stores)), None) = (declarations.next(), declarations.next()) else {
-            return Err(unsupported());
+            return Err(unsupported(StaticNameError::StoreList));
         };
         let opened = stores
             .elems
             .iter()
             .map(literal)
             .collect::<Option<BTreeSet<_>>>()
-            .ok_or_else(unsupported)?;
+            .ok_or_else(|| unsupported(StaticNameError::StoreList))?;
         let Self(names) = self;
         match stores.elems.len() {
             count
@@ -114,7 +120,7 @@ impl StaticNames {
             {
                 Ok(())
             }
-            _ => Err(unsupported()),
+            _ => Err(unsupported(StaticNameError::StoreMismatch)),
         }
     }
 }
@@ -241,5 +247,27 @@ impl StaticNames {
             }
             Some(_) | None => Err(CodecError::UnsupportedStateConstructor),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::error::Error;
+
+    #[test]
+    fn unknown_naming_rule_keeps_its_parse_error() {
+        let file = parse_quote! {
+            enum marker { Unrelated }
+            #[derive(strum::EnumString)]
+            #[strum(serialize_all = "camelCase")]
+            enum Marker { Retained }
+        };
+        assert!(matches!(
+            StaticCodec::Marker.read(&file),
+            Err(error @ CodecError::UnsupportedStaticNames { owner: StaticCodec::Marker, .. })
+                if error.to_string() == "unsupported static string codec for Marker"
+                    && error.source().and_then(Error::source).is_some_and(|cause| cause.is::<strum::ParseError>())
+        ));
     }
 }

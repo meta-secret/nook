@@ -13,12 +13,14 @@
 //! - Anything else keeps only its provider failure category and status. An
 //!   error body is never read: its message can name keys.
 
-use std::str;
+use std::{io::ErrorKind, str};
 
 use bytes::Bytes;
 use http::StatusCode;
 
-use quick_xml::de;
+use nook_auth2::JsonInputError;
+use nook_event_log::EventError;
+use quick_xml::{DeError, Error as XmlError, de};
 use serde::Deserialize;
 
 use crate::errors::RejectedS3Status;
@@ -72,8 +74,48 @@ pub struct S3ObjectListing {
     pub continuation: S3ListingContinuation,
 }
 
+/// Listing diagnostics must not repeat provider-controlled names or data.
+#[derive(Debug, thiserror::Error)]
+pub enum ListingFailure {
+    #[error("S3 listing parser rejected the document")]
+    Parser(#[source] DeError),
+    #[error("Invalid S3 listing field")]
+    Field,
+    #[error("Unexpected S3 listing element")]
+    MixedContent,
+    #[error("Invalid S3 listing structure")]
+    Structure,
+    #[error("Invalid S3 listing attribute")]
+    Attribute,
+    #[error("Invalid S3 listing escape")]
+    Escape,
+    #[error("Invalid S3 listing namespace")]
+    Namespace,
+    #[error("S3 listing could not be read")]
+    Read(ErrorKind),
+}
+
+impl From<DeError> for S3RequestFailure {
+    fn from(error: DeError) -> Self {
+        Self::Listing(match error {
+            DeError::Custom(_) => ListingFailure::Field,
+            DeError::MixedContent(_) => ListingFailure::MixedContent,
+            DeError::InvalidXml(XmlError::Io(cause)) => ListingFailure::Read(cause.kind()),
+            DeError::InvalidXml(XmlError::IllFormed(_)) => ListingFailure::Structure,
+            DeError::InvalidXml(XmlError::InvalidAttr(_)) => ListingFailure::Attribute,
+            DeError::InvalidXml(XmlError::Escape(_)) => ListingFailure::Escape,
+            DeError::InvalidXml(XmlError::Namespace(_)) => ListingFailure::Namespace,
+            DeError::InvalidXml(XmlError::Syntax(_) | XmlError::Encoding(_))
+            | DeError::KeyNotRead
+            | DeError::UnexpectedEof
+            | DeError::TooManyEvents(_)
+            | DeError::TooDeeplyNested(_) => ListingFailure::Parser(error),
+        })
+    }
+}
+
 /// Why a request failed.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum S3RequestFailure {
     #[error("S3 manifest operation timed out")]
     HeadTimeout,
@@ -89,9 +131,17 @@ pub enum S3RequestFailure {
     /// A successful answer whose body is not what the request returns.
     #[error("S3 response could not be read")]
     MalformedResponse,
+    #[error("S3 response could not be read")]
+    Listing(#[source] ListingFailure),
+    #[error("S3 response could not be read")]
+    Manifest(#[from] EventError),
+    #[error("S3 response could not be read")]
+    Decode(#[source] JsonInputError),
+    #[error("S3 response could not be read")]
+    Encode(#[source] serde_json::Error),
     /// A successful answer whose body is not UTF-8 text.
     #[error("S3 response is not UTF-8 text")]
-    NotUtf8Response,
+    NotUtf8Response(#[from] str::Utf8Error),
     /// Different bytes sit at the event's content address: corruption.
     #[error("S3 event {event_id} already exists with different content")]
     EventContentDiverged { event_id: EventId },
@@ -115,10 +165,16 @@ impl S3RequestFailure {
             Self::ManifestConflict => {
                 ProviderFailureCause::Protocol(ProtocolViolation::ManifestConflict)
             }
-            Self::MalformedResponse => {
+            Self::MalformedResponse
+            | Self::Listing(_)
+            | Self::Manifest(_)
+            | Self::Decode(_)
+            | Self::Encode(_) => {
                 ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape)
             }
-            Self::NotUtf8Response => ProviderFailureCause::MalformedAnswer(AnswerDefect::NotUtf8),
+            Self::NotUtf8Response(_) => {
+                ProviderFailureCause::MalformedAnswer(AnswerDefect::NotUtf8)
+            }
             Self::EventContentDiverged { .. } => {
                 ProviderFailureCause::Protocol(ProtocolViolation::EventContentDiverged)
             }
@@ -303,9 +359,8 @@ impl TryFrom<S3Response> for S3ObjectListing {
     /// Classify the answer to `ListObjectsV2` and read its page.
     fn try_from(response: S3Response) -> Result<Self, Self::Error> {
         response.require_success()?;
-        let text = str::from_utf8(&response.body).map_err(|_| S3RequestFailure::NotUtf8Response)?;
-        let page: ListBucketResultXml =
-            de::from_str(text).map_err(|_| S3RequestFailure::MalformedResponse)?;
+        let text = str::from_utf8(&response.body)?;
+        let page: ListBucketResultXml = de::from_str(text)?;
         page.elements
             .into_iter()
             .try_fold(S3ListingPage::EMPTY, S3ListingPage::with)?
@@ -351,6 +406,7 @@ mod tests {
     use bytes::Bytes;
     use http::StatusCode;
     use nook_i18n::keys;
+    use std::{error::Error, str::Utf8Error};
 
     use super::{
         S3ExistingEvent, S3ListingContinuation, S3ObjectDeletion, S3ObjectListing, S3ObjectRead,
@@ -401,8 +457,8 @@ mod tests {
         })
     }
 
-    fn answered(status: u16) -> anyhow::Result<S3RequestFailure> {
-        Ok(S3RequestFailure::Answered(ProviderAnswer::from(
+    fn answered(status: u16) -> anyhow::Result<ProviderFailureCause> {
+        Ok(ProviderFailureCause::Answered(ProviderAnswer::from(
             StatusCode::from_u16(status)?,
         )))
     }
@@ -440,37 +496,39 @@ mod tests {
                 Ok(S3ObjectWrite::AlreadyExists),
                 Err(other(412)?),
             ),
-            (
-                403,
-                Err(denied.clone()),
-                Err(denied.clone()),
-                Err(denied.clone()),
-            ),
+            (403, Err(denied), Err(denied), Err(denied)),
         ] {
             assert_eq!(
-                S3ObjectRead::try_from(answer(status, EVENT)?),
+                S3ObjectRead::try_from(answer(status, EVENT)?)
+                    .map_err(|failure| failure.provider_failure(S3Request::ObjectRead).cause),
                 read,
                 "{status}"
             );
             assert_eq!(
-                S3ObjectWrite::try_from(answer(status, EVENT)?),
+                S3ObjectWrite::try_from(answer(status, EVENT)?)
+                    .map_err(|failure| failure.provider_failure(S3Request::ObjectWrite).cause),
                 write,
                 "{status}"
             );
             assert_eq!(
-                S3ObjectDeletion::try_from(answer(status, EVENT)?),
+                S3ObjectDeletion::try_from(answer(status, EVENT)?)
+                    .map_err(|failure| failure.provider_failure(S3Request::ObjectDelete).cause),
                 deletion,
                 "{status}"
             );
         }
         for (status, listing) in [
-            (200, S3RequestFailure::MalformedResponse),
+            (
+                200,
+                ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
+            ),
             (404, answered(404)?),
             (412, other(412)?),
-            (403, denied.clone()),
+            (403, denied),
         ] {
             assert_eq!(
-                S3ObjectListing::try_from(answer(status, EVENT)?),
+                S3ObjectListing::try_from(answer(status, EVENT)?)
+                    .map_err(|failure| failure.provider_failure(S3Request::ObjectList).cause),
                 Err(listing),
                 "{status}"
             );
@@ -495,15 +553,20 @@ mod tests {
             (301, StatusMeaning::Redirection, operation.clone()),
             (400, StatusMeaning::ClientError, operation.clone()),
         ] {
-            let failure = answered(status)?;
             let body = b"<Error><Message>No key team/meta-secret-nook/x</Message></Error>";
+            let Err(failure) = S3ObjectListing::try_from(answer(status, body)?) else {
+                anyhow::bail!("listing accepted an error status");
+            };
+            let Err(read) = S3ObjectRead::try_from(answer(status, body)?) else {
+                anyhow::bail!("read accepted an error status");
+            };
             assert_eq!(
-                S3ObjectListing::try_from(answer(status, body)?),
-                Err(failure.clone())
+                read.provider_failure(S3Request::ObjectRead).cause,
+                answered(status)?
             );
             assert_eq!(
-                S3ObjectRead::try_from(answer(status, body)?),
-                Err(failure.clone())
+                failure.provider_failure(S3Request::ObjectList).cause,
+                answered(status)?
             );
             assert_eq!(
                 failure.to_string(),
@@ -543,10 +606,6 @@ mod tests {
             (
                 S3RequestFailure::MalformedResponse,
                 ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape),
-            ),
-            (
-                S3RequestFailure::NotUtf8Response,
-                ProviderFailureCause::MalformedAnswer(AnswerDefect::NotUtf8),
             ),
             (
                 S3RequestFailure::EventContentDiverged {
@@ -632,24 +691,38 @@ mod tests {
             empty_token.as_bytes(),
             b"",
             b"not xml",
+            b"<ListBucketResult><IsTruncated>private-token</IsTruncated></ListBucketResult>",
             b"<ListBucketResult/>",
             b"<ListBucketResult><Name>bucket</Name></ListBucketResult>",
             b"<ListBucketResult><IsTruncated>true</IsTruncated><IsTruncated>false</IsTruncated></ListBucketResult>",
             b"<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>a</NextContinuationToken><NextContinuationToken>b</NextContinuationToken></ListBucketResult>",
         ] {
-            assert_eq!(
-                S3ObjectListing::try_from(answer(200, body)?),
-                Err(S3RequestFailure::MalformedResponse),
-                "{body:?}"
-            );
+            let Err(failure) = S3ObjectListing::try_from(answer(200, body)?) else {
+                anyhow::bail!("malformed listing was accepted");
+            };
+            assert!(!format!("{failure:?}").contains("private-token"));
+            assert_eq!(failure.provider_failure(S3Request::ObjectList).cause,
+                ProviderFailureCause::MalformedAnswer(AnswerDefect::UnexpectedShape));
+            assert!(matches!(failure, S3RequestFailure::MalformedResponse | S3RequestFailure::Listing(_)));
         }
         // A body that is not text says so, whatever it would have parsed as.
         for body in [
             &[0xff, 0xfe, 0x00][..],
             b"<ListBucketResult><IsTruncated>false</IsTruncated>\xff</ListBucketResult>",
         ] {
-            let failure = S3ObjectListing::try_from(answer(200, body)?);
-            assert_eq!(failure, Err(S3RequestFailure::NotUtf8Response), "{body:?}");
+            let Err(failure @ S3RequestFailure::NotUtf8Response(_)) =
+                S3ObjectListing::try_from(answer(200, body)?)
+            else {
+                anyhow::bail!("invalid listing bytes did not produce a UTF-8 failure");
+            };
+            let Some(source) = failure.source() else {
+                anyhow::bail!("missing listing text error");
+            };
+            assert!(source.is::<Utf8Error>());
+            assert_eq!(
+                failure.provider_failure(S3Request::ObjectList).cause,
+                ProviderFailureCause::MalformedAnswer(AnswerDefect::NotUtf8)
+            );
         }
         Ok(())
     }
@@ -663,18 +736,16 @@ mod tests {
             requested: &requested,
         };
         existing.settle(S3ObjectRead::Found(requested.clone()))?;
-        assert_eq!(
+        assert!(matches!(
             existing.settle(S3ObjectRead::Found(EventStorageBytes::from(
                 b"event: other\n".to_vec()
             ))),
-            Err(S3RequestFailure::EventContentDiverged {
-                event_id: event_id.clone()
-            })
-        );
-        assert_eq!(
+            Err(S3RequestFailure::EventContentDiverged { event_id: id }) if id == event_id
+        ));
+        assert!(matches!(
             existing.settle(S3ObjectRead::Absent),
-            Err(S3RequestFailure::EventConflictUnresolved { event_id })
-        );
+            Err(S3RequestFailure::EventConflictUnresolved { event_id: id }) if id == event_id
+        ));
         Ok(())
     }
 }

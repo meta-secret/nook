@@ -30,7 +30,9 @@ impl<'a> MasterSecretCipher<'a> {
 
     pub(super) fn decrypt(&self, encrypted: &[u8]) -> MultiDeviceResult<Zeroizing<Vec<u8>>> {
         if encrypted.len() != SECRET_BYTES || !encrypted.len().is_multiple_of(2) {
-            return Err(MultiDeviceError::InvalidSentinelShareEncoding);
+            return Err(MultiDeviceError::InvalidSentinelShareEncoding(
+                crate::SentinelShareError::Invalid,
+            ));
         }
         Ok(self.feistel(encrypted, (0..ROUND_COUNT).rev()))
     }

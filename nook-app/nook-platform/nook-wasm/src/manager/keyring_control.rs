@@ -23,6 +23,7 @@ mod vault_access;
 mod vault_names;
 mod vault_removal;
 
+use crate::manager::ManagerError;
 use crate::{NookDatabase, NookError, TypedInput, TypedOutput};
 use creation_site::{CreationSite, SiteObservation};
 use membership::MemberKeyPublication;
@@ -130,9 +131,20 @@ impl NookVaultManager {
             Ok::<_, NookError>(outcome)
         }
         .await;
-        if restore_local {
-            self.prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
-                .await?;
+        if restore_local
+            && let Err(restore) = self
+                .prepare_storage_preserving_vault_metadata(&StorageConnection::Local)
+                .await
+        {
+            return Err(match result {
+                Ok(_) => restore,
+                Err(operation) => ManagerError::ProviderRestore {
+                    restore: Box::new(restore),
+                    operation: Box::new(operation),
+                }
+                .into(),
+            }
+            .into());
         }
         Ok(result?.encode()?)
     }
@@ -212,7 +224,7 @@ mod browser_tests {
     impl Joiner {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                app: AppKey::generate()?,
+                app: AppKey::generate(),
                 signer: SigningIdentity::generate()?.0,
             })
         }
@@ -261,8 +273,7 @@ mod browser_tests {
                     label: MemberLabel::from(String::new()),
                 },
             }
-            .operation()
-            .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+            .operation()?;
             let event = log.build_append(
                 vec![operation],
                 &KeyringEventSigning {

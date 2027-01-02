@@ -16,8 +16,8 @@ impl From<&AuthenticatorEnrollmentError> for NookFailure {
             | AuthenticatorEnrollmentError::QrPayloadTooLong
             | AuthenticatorEnrollmentError::SetupKeyTextCountExceeded
             | AuthenticatorEnrollmentError::SetupKeyTextTooLong
-            | AuthenticatorEnrollmentError::PageOriginInvalid
-            | AuthenticatorEnrollmentError::OtpauthUriSerialization
+            | AuthenticatorEnrollmentError::PageOriginInvalid(_)
+            | AuthenticatorEnrollmentError::OtpauthUriSerialization(_)
             | AuthenticatorEnrollmentError::ReviewedLabelsInvalid => {
                 Self::Vault(VaultFailure::AuthenticatorEnrollment(
                     AuthenticatorEnrollmentErrorKind::from(error),
@@ -30,7 +30,7 @@ impl From<&AuthenticatorEnrollmentError> for NookFailure {
 impl From<&AuthenticatorIssuerHostsError> for NookFailure {
     fn from(error: &AuthenticatorIssuerHostsError) -> Self {
         match error {
-            AuthenticatorIssuerHostsError::InvalidBundledCatalog => {
+            AuthenticatorIssuerHostsError::InvalidBundledCatalog(_) => {
                 Self::Vault(VaultFailure::AuthenticatorIssuerCatalog)
             }
         }
@@ -38,7 +38,7 @@ impl From<&AuthenticatorIssuerHostsError> for NookFailure {
 }
 
 impl From<&WebsiteHostError> for NookFailure {
-    fn from(WebsiteHostError: &WebsiteHostError) -> Self {
+    fn from(_: &WebsiteHostError) -> Self {
         Self::Vault(VaultFailure::WebsiteHostInvalid)
     }
 }
@@ -50,6 +50,7 @@ mod tests {
         AuthenticatorEnrollmentError, AuthenticatorEnrollmentErrorKind, ValidationError,
         ValidationKind, WebsiteHostError,
     };
+    use nook_auth2::AuthenticatorSecretError;
 
     #[test]
     fn enrollment_refusals_keep_their_kind_and_inner_validation() {
@@ -61,12 +62,12 @@ mod tests {
         );
         assert_eq!(
             NookFailure::from(&AuthenticatorEnrollmentError::Validation(
-                ValidationError::AuthenticatorSecretInvalid
+                ValidationError::from(AuthenticatorSecretError::Invalid)
             )),
             NookFailure::Validation(ValidationKind::AuthenticatorSecretInvalid)
         );
         assert_eq!(
-            NookFailure::from(&WebsiteHostError),
+            NookFailure::from(&WebsiteHostError::Invalid),
             NookFailure::Vault(VaultFailure::WebsiteHostInvalid)
         );
     }

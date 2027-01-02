@@ -8,6 +8,7 @@
 )]
 
 use crate::NookError;
+use crate::storage::StorageError;
 #[cfg(test)]
 use nook_core::GenesisImportRequest;
 use nook_core::{
@@ -49,12 +50,11 @@ impl ParsedLogEvent {
         }
     }
 
-    pub(super) fn id(&self) -> Result<EventId, NookError> {
+    pub(super) fn id(&self) -> nook_core::EventResult<EventId> {
         match self {
             Self::Vault(event) => event.id(),
             Self::Keyring(event) => event.id(),
         }
-        .map_err(NookError::from)
     }
 }
 
@@ -72,7 +72,7 @@ impl LogDocument<'_> {
         Ok(event)
     }
 
-    fn decode_current(self) -> Result<ParsedLogEvent, NookError> {
+    fn decode_current(self) -> nook_core::EventResult<ParsedLogEvent> {
         match self.location {
             EventLogLocation::Keyring(_) => {
                 KeyringEvent::parse_storage_bytes(self.bytes).map(ParsedLogEvent::Keyring)
@@ -81,7 +81,6 @@ impl LogDocument<'_> {
                 VaultEvent::parse_remote_event_storage_bytes(self.bytes).map(ParsedLogEvent::Vault)
             }
         }
-        .map_err(NookError::from)
     }
 
     /// Older keyring copies must keep their provenance for comparison. They
@@ -98,8 +97,8 @@ impl LogDocument<'_> {
     }
 }
 
-#[derive(Clone, Copy, strum::Display)]
-pub(crate) enum EventWriteProvider {
+#[derive(Clone, Copy, Debug, strum::Display)]
+pub enum EventWriteProvider {
     Drive,
     GitHub,
     CloudKit,
@@ -114,8 +113,8 @@ impl crate::NookDatabase {
     pub(super) fn checked_vault_event(
         bytes: &nook_core::EventStorageBytes,
     ) -> Result<VaultEvent, NookError> {
-        let event = VaultEvent::parse_event_storage_bytes(bytes)
-            .map_err(|_| NookError::Serialization("Invalid stored vault event".to_owned()))?;
+        let event =
+            VaultEvent::parse_event_storage_bytes(bytes).map_err(StorageError::StoredEvent)?;
         event.validate_encrypted_payloads()?;
         Ok(event)
     }
@@ -151,7 +150,7 @@ impl<'a> TryFrom<CheckedEventWriteRequest<'a>> for CheckedEventWrite<'a> {
             location,
         }
         .decode_current()
-        .map_err(|e| NookError::Serialization(format!("{provider} event parse: {e}")))?;
+        .map_err(|source| StorageError::ProviderEvent { provider, source })?;
         match &event {
             ParsedLogEvent::Vault(value) => value.validate_encrypted_payloads()?,
             ParsedLogEvent::Keyring(value) => value.validate_encrypted_payloads()?,
@@ -195,18 +194,19 @@ impl CheckedEventWrite<'_> {
 
     /// An already present event can satisfy a write only when its full
     /// contents match, including any signature and keyring provenance.
-    pub(super) fn compare(&self, bytes: &EventStorageBytes) -> EventCopyComparison {
-        match bytes {
-            identical if identical == self.storage() => EventCopyComparison::KeepExisting,
-            _ => LogDocument {
-                bytes,
-                location: self.location,
-            }
-            .provider()
-            .map_or(EventCopyComparison::Diverged, |event| {
-                event.compare_copy(&self.event)
-            }),
+    pub(super) fn compare(
+        &self,
+        bytes: &EventStorageBytes,
+    ) -> nook_core::EventResult<EventCopyComparison> {
+        if bytes == self.storage() {
+            return Ok(EventCopyComparison::KeepExisting);
         }
+        let existing = LogDocument {
+            bytes,
+            location: self.location,
+        }
+        .provider()?;
+        Ok(existing.compare_copy(&self.event))
     }
 }
 
@@ -250,13 +250,13 @@ pub(super) mod tests {
         pub(crate) fn checked<'a>(
             &'a self,
             location: &'a EventLogLocation,
-        ) -> anyhow::Result<CheckedEventWrite<'a>> {
-            Ok(CheckedEventWrite::try_from(CheckedEventWriteRequest {
+        ) -> Result<CheckedEventWrite<'a>, NookError> {
+            CheckedEventWrite::try_from(CheckedEventWriteRequest {
                 bytes: Cow::Owned(self.bytes.clone().into()),
                 event_id: &self.event_id,
                 location,
                 provider: EventWriteProvider::Test,
-            })?)
+            })
         }
     }
 
@@ -277,20 +277,24 @@ pub(super) mod tests {
             checked.storage(),
             &EventStorageBytes::from(fixture.bytes.clone())
         );
+        assert_eq!(
+            checked.compare(checked.storage())?,
+            EventCopyComparison::KeepExisting
+        );
         let mut equivalent = fixture.bytes.clone();
         equivalent.extend_from_slice(b"\n");
         assert_eq!(
-            checked.compare(&equivalent.into()),
+            checked.compare(&equivalent.into())?,
             EventCopyComparison::KeepExisting
         );
-        assert_eq!(
+        assert!(matches!(
             checked.compare(&b"invalid event".to_vec().into()),
-            EventCopyComparison::Diverged
-        );
+            Err(nook_core::EventError::ParseRemoteEvent(_))
+        ));
         let mut changed = fixture.event.clone();
         changed.signature = Ed25519Signature::try_from(format!("ed25519:{}", "11".repeat(64)))?;
         assert_eq!(
-            checked.compare(&VaultEvent::serialize_event_storage_yaml(&changed)?),
+            checked.compare(&VaultEvent::serialize_event_storage_yaml(&changed)?)?,
             EventCopyComparison::Diverged
         );
         Ok(())
@@ -317,8 +321,26 @@ pub(super) mod tests {
             location: &location,
             provider: EventWriteProvider::GitHub,
         });
+        let Err(
+            error @ NookError::Storage(StorageError::ProviderEvent {
+                provider: EventWriteProvider::GitHub,
+                ..
+            }),
+        ) = refused
+        else {
+            anyhow::bail!("expected a provider event parse error");
+        };
         assert!(
-            matches!(refused, Err(NookError::Serialization(message)) if message.starts_with("GitHub event parse:"))
+            error
+                .to_string()
+                .starts_with("Serialization error: GitHub event parse:")
+        );
+        use std::error::Error;
+        assert!(
+            error
+                .source()
+                .and_then(Error::source)
+                .is_some_and(|source| source.is::<nook_core::EventError>())
         );
 
         let fixture = EventFixture::new()?;

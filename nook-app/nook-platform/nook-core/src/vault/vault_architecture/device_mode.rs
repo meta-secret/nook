@@ -60,9 +60,7 @@ impl TryFrom<&str> for DeviceModeV2 {
         match value {
             "standard" => Ok(Self::Standard),
             "anti-hacker" => Ok(Self::AntiHacker),
-            other => Err(ValidationError::UnknownDeviceMode {
-                mode: other.to_owned(),
-            }),
+            _ => Err(ValidationError::UnknownDeviceMode),
         }
     }
 }

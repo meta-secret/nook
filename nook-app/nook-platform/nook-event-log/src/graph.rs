@@ -11,7 +11,7 @@ use nook_replication::{
 };
 pub use roster::{VaultAuthorizedRoster, VaultRosterMember};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::Display;
+use std::fmt::{self, Display};
 
 /// Why an event is not yet applicable to projection.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +26,7 @@ pub enum VaultRejection {
     #[error("Event actor {0} was not authorized in causal history")]
     UnauthorizedActor(nook_auth2::AuthKeyId),
     #[error("Invalid security epoch checkpoint: {0}")]
-    InvalidCheckpoint(crate::EpochCheckpointIssue),
+    InvalidCheckpoint(#[source] crate::EpochCheckpointIssue),
     #[error("Same event id with different canonical bytes")]
     ConflictingBytes,
     #[error("hash mismatch at event path")]
@@ -51,12 +51,20 @@ pub struct EventGraphInsertion {
     pub graph: EventGraph,
     pub status: EventInsertStatus,
 }
-#[derive(Debug, thiserror::Error)]
+#[derive(thiserror::Error)]
 #[error("{cause}")]
 pub struct EventGraphRejection {
     pub graph: EventGraph,
     #[source]
     pub cause: EventError,
+}
+impl fmt::Debug for EventGraphRejection {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("EventGraphRejection")
+            .field("cause", &self.cause)
+            .finish_non_exhaustive()
+    }
 }
 impl From<EventGraphRejection> for EventError {
     fn from(rejected: EventGraphRejection) -> Self {
@@ -128,8 +136,10 @@ impl<'a> AuthorizedHistory<'a> {
         self.applicable
             .topological_order()
             .map_err(|error| match error {
-                CausalGraphError::Cycle => EventError::GraphCycle,
-                CausalGraphError::TopologicalSortStalled => EventError::TopologicalSortStalled,
+                CausalGraphError::Cycle => EventError::GraphCycle(error),
+                CausalGraphError::TopologicalSortStalled => {
+                    EventError::TopologicalSortStalled(error)
+                }
             })
     }
 

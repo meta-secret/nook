@@ -66,7 +66,7 @@ impl TryFrom<&PairingActivationCandidate> for EncodedCandidate {
                 Ok(ActivationWrite {
                     key: ActivationKey(format!("{prefix}:event:{}", event.event_id)),
                     value: ActivationPayload(
-                        serde_json::to_string(&row).map_err(|_| Self::Error::Integrity)?,
+                        serde_json::to_string(&row).map_err(Self::Error::Encode)?,
                     ),
                 })
             })
@@ -75,7 +75,7 @@ impl TryFrom<&PairingActivationCandidate> for EncodedCandidate {
         let provider = ActivationWrite {
             key: ActivationKey(format!("{prefix}:providers")),
             value: ActivationPayload(
-                serde_json::to_string(&candidate.providers).map_err(|_| Self::Error::Integrity)?,
+                serde_json::to_string(&candidate.providers).map_err(Self::Error::Encode)?,
             ),
         };
         let gate = ActivationGate {
@@ -84,10 +84,9 @@ impl TryFrom<&PairingActivationCandidate> for EncodedCandidate {
             vault_store_id: &candidate.vault_store_id,
             application: candidate.application,
             stored_at: candidate.stored_at,
-            event_count: u32::try_from(events.len()).map_err(|_| Self::Error::Integrity)?,
+            event_count: u32::try_from(events.len()).map_err(Self::Error::Count)?,
             event_heads: &candidate.event_heads,
-            provider_count: u32::try_from(rows.providers.len())
-                .map_err(|_| Self::Error::Integrity)?,
+            provider_count: u32::try_from(rows.providers.len()).map_err(Self::Error::Count)?,
             event_payload_keys: events.iter().map(|write| &write.key).collect(),
             provider_payload_key: &provider.key,
             event_digests: events
@@ -104,7 +103,7 @@ impl TryFrom<&PairingActivationCandidate> for EncodedCandidate {
                     candidate.vault_store_id
                 )),
                 value: ActivationPayload(
-                    serde_json::to_string(&gate).map_err(|_| Self::Error::Integrity)?,
+                    serde_json::to_string(&gate).map_err(Self::Error::Encode)?,
                 ),
             },
             events,
@@ -241,8 +240,7 @@ mod tests {
             admission.candidate.approval.provider_manifest_digest,
             snapshot.companion_pairing_manifest_digest()?
         );
-        let envelopes = RecipientEnvelopes::try_from(snapshot)
-            .map_err(|_| anyhow::anyhow!("pairing wrote an unsealed credential"))?;
+        let envelopes = RecipientEnvelopes::try_from(snapshot)?;
         envelopes.authenticate_for(&fixture.manager.device_identity()?)?;
         Ok(())
     }

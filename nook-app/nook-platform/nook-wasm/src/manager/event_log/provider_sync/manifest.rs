@@ -5,6 +5,7 @@ use super::{
     BTreeSet, EventId, EventStorageBytes, NookDatabase, NookError, NookVaultManager,
     PreparedProvider, PullPurpose,
 };
+use crate::manager::ManagerError;
 use crate::manager::ProviderCacheRef;
 use crate::manager::prepared_provider::{CloudPublication, NativeAdmission};
 use crate::storage::checked_event_write::{CheckedEventWrite, CheckedEventWriteRequest};
@@ -30,7 +31,14 @@ impl NookVaultManager {
             Err(error) if error.is_publication_conflict() => {
                 // A competing publisher advanced beyond the admitted set.
                 // Re-read every security boundary once, then leave durable retry to sync.
-                self.publish_vault_manifest(&location).await
+                self.publish_vault_manifest(&location)
+                    .await
+                    .map_err(|retry| {
+                        NookError::from(ManagerError::PublicationRetry {
+                            retry: Box::new(retry),
+                            conflict: Box::new(error),
+                        })
+                    })
             }
             result => result,
         };
@@ -253,7 +261,9 @@ impl NookVaultManager {
 mod tests {
     use super::super::VaultPull;
     use super::*;
+    use crate::test_fixtures::FixtureFailure;
     use crate::test_fixtures::WasmFixture;
+    use anyhow::Context as _;
     use nook_core::StoreId;
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -271,11 +281,13 @@ mod tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|_| anyhow::anyhow!("clean fixture"))?;
+            .map_err(FixtureFailure::from)
+            .context("clean fixture")?;
         manager
             .protect_passkey_fixture()
             .await
-            .map_err(|_| anyhow::anyhow!("protect fixture"))?;
+            .map_err(FixtureFailure::from)
+            .context("protect fixture")?;
         manager.initialize_genesis_vault(&manager.device_identity()?)?;
         manager.vault.store_id = StoreId::generate()?.to_string();
         manager.bootstrap_event_log_genesis().await?;
@@ -326,7 +338,8 @@ mod tests {
         manager
             .set_vault_name("Durable edit")
             .await
-            .map_err(|_| anyhow::anyhow!("rename fixture"))?;
+            .map_err(FixtureFailure::from)
+            .context("rename fixture")?;
         manager.storage.provider = PreparedProvider::from(WasmFixture::s3_connection()?);
         assert!(
             ProviderCacheRef::from(&manager.storage.provider)
@@ -350,7 +363,8 @@ mod tests {
         manager
             .delete_local_browser_data()
             .await
-            .map_err(|_| anyhow::anyhow!("clear fixture"))?;
+            .map_err(FixtureFailure::from)
+            .context("clear fixture")?;
         Ok(())
     }
 }

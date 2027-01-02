@@ -1,5 +1,6 @@
 //! Public vault export requests contain no page-selected grant authority.
 
+use crate::WasmValueError;
 use nook_companion_core::ExtensionVaultEventLogRequestMessage;
 use serde::Deserialize;
 use tsify::{Ts, Tsify};
@@ -19,9 +20,9 @@ pub fn decode_extension_vault_event_log_request_message(
 ) -> Result<Ts<ExtensionVaultEventLogRequestMessage>, JsError> {
     let request = request
         .to_rust()
-        .map_err(|_| JsError::new("Invalid extension event-log request."))?;
+        .map_err(|_: tsify::Error| WasmValueError::EventLogRequest)?;
     let ExtensionVaultEventLogRequestMessageAdmission(result) = request;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM output could not be encoded."))
+    Tsify::into_ts(&result).map_err(WasmValueError::output)
 }
 
 #[cfg(all(test, target_arch = "wasm32"))]
@@ -39,14 +40,20 @@ mod tests {
                 vault_store_id: StoreId::before_genesis_placeholder(),
             },
         );
-        let admission = Ts::new_unchecked(message.serialize(&Serializer::json_compatible())?);
+        let admission = Ts::new_unchecked(
+            message
+                .serialize(&Serializer::json_compatible())
+                .map_err(WasmValueError::serialize)?,
+        );
         assert_eq!(
-            decode_extension_vault_event_log_request_message(&admission)?.to_rust()?,
+            decode_extension_vault_event_log_request_message(&admission)?
+                .to_rust()
+                .map_err(WasmValueError::decode)?,
             message
         );
         assert!(
             decode_extension_vault_event_log_request_message(&Ts::new_unchecked(
-                serde_wasm_bindgen::to_value(&())?
+                serde_wasm_bindgen::to_value(&()).map_err(WasmValueError::serialize)?
             ))
             .is_err()
         );

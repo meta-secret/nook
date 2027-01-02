@@ -8,7 +8,9 @@ mod batch;
 mod parameters;
 use crate::SecretValue;
 use batch::ParsedMigrationBatch;
-use std::fmt;
+use nook_auth2::Base64Failure;
+use parameters::OtpParameterError;
+use std::{fmt, num::TryFromIntError, str};
 use thiserror::Error;
 /// Number of QR codes expected in a Google Authenticator migration batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, derive_more::From)]
@@ -32,12 +34,22 @@ pub enum GoogleAuthenticatorImportError {
     InvalidUri,
     #[error("The Google Authenticator QR payload is invalid.")]
     InvalidPayload,
+    #[error("The Google Authenticator QR payload is invalid.")]
+    InvalidText(#[from] str::Utf8Error),
+    #[error("The Google Authenticator QR payload is invalid.")]
+    InvalidEncoding(#[from] Base64Failure),
+    #[error("The Google Authenticator QR payload is invalid.")]
+    MalformedProtobuf,
+    #[error("The Google Authenticator QR payload is invalid.")]
+    InvalidBatchSize(#[source] TryFromIntError),
+    #[error("The Google Authenticator QR payload is invalid.")]
+    InvalidBatchIndex(#[source] TryFromIntError),
     #[error("The Google Authenticator QR payload is too large to import safely.")]
     PayloadTooLarge,
     #[error("The Google Authenticator export contains too many accounts.")]
     TooManyItems,
     #[error("The bundled authenticator issuer catalog is invalid: {0}")]
-    InvalidIssuerCatalog(#[from] crate::AuthenticatorIssuerHostsError),
+    InvalidIssuerCatalog(#[source] OtpParameterError),
     #[error("These QR codes belong to different Google Authenticator exports.")]
     MixedBatches,
     #[error("A Google Authenticator QR code was scanned more than once.")]
@@ -346,12 +358,12 @@ pub(super) mod tests {
             .plan(),
             Err(GoogleAuthenticatorImportError::InvalidUri)
         );
-        assert_eq!(
+        assert!(matches!(
             GoogleAuthenticatorMigrationInput::from(
                 ["otpauth-migration://offline?data=not-base64".to_owned()].as_slice()
             )
             .plan(),
-            Err(GoogleAuthenticatorImportError::InvalidPayload)
-        );
+            Err(GoogleAuthenticatorImportError::InvalidEncoding(_))
+        ));
     }
 }

@@ -166,7 +166,9 @@ impl TryFrom<&str> for SentinelGenesisParticipantResponse {
             }
             SentinelPayloadClassification::ParticipantResponseCandidate => {
                 serde_json::from_str(payload)
-                    .map_err(|_| MultiDeviceError::InvalidSentinelGenesisPayload)
+                    .map_err(crate::JsonInputError::from)
+                    .map_err(crate::SentinelPayloadError::Json)
+                    .map_err(MultiDeviceError::InvalidSentinelGenesisPayload)
             }
         }
     }
@@ -260,7 +262,7 @@ mod tests {
     struct Fixture;
     impl Fixture {
         fn start(signer: &SigningKey) -> anyhow::Result<SentinelGenesisSession> {
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             Ok(SentinelGenesisSession::start(
                 &identity,
                 signer,
@@ -272,7 +274,7 @@ mod tests {
         fn response(
             session: &SentinelGenesisSession,
         ) -> anyhow::Result<SentinelGenesisParticipantResponse> {
-            let identity = AppKey::generate()?;
+            let identity = AppKey::generate();
             Ok(session
                 .request()
                 .prepare_response(genesis::SentinelGenesisResponder {
@@ -308,7 +310,7 @@ mod tests {
         let (session, error) = <(_, _)>::from(rejected);
         assert!(matches!(
             error,
-            MultiDeviceError::InvalidSentinelGenesisSignature
+            MultiDeviceError::InvalidSentinelGenesisSignature(_)
         ));
         assert_eq!(session.participants().len(), 2);
         let ready = session.prepare(&signer)?;
@@ -332,7 +334,7 @@ mod tests {
             if label.is_empty() {
                 assert!(matches!(
                     error,
-                    MultiDeviceError::InvalidSentinelGenesisPayload
+                    MultiDeviceError::InvalidSentinelGenesisPayload(_)
                 ));
             } else {
                 assert!(matches!(error, MultiDeviceError::DeviceNameTooLong));
@@ -351,7 +353,7 @@ mod tests {
             "Peer"
         );
         // Distinct signing key too: capacity rejection must follow uniqueness checks.
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let extra = session
             .request()
             .prepare_response(genesis::SentinelGenesisResponder {

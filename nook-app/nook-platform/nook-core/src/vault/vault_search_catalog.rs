@@ -11,7 +11,9 @@
     forbid(invalid_unowned_function_suppression)
 )]
 
-use crate::errors::{SessionError, VaultResult};
+use crate::errors::{
+    SearchCatalogError, SearchCatalogSerializationError, SessionError, VaultResult,
+};
 use crate::{
     AgeArmoredCiphertext, MAX_SECRET_PAGE_SIZE, SecretId, SecretListItem, SecretPage, SecretType,
     SecretTypeFilter, SecretValue, StoredRecordPayload, SymmetricKey, VaultCrypto,
@@ -147,11 +149,13 @@ impl SecretSearchCatalogEntry {
     ) -> VaultResult<SecretSearchCatalogIntegrityTag> {
         let item_json = serde_json::to_vec(request.item)
             .map(Zeroizing::new)
-            .map_err(|error| SessionError::SearchCatalogSerialize(error.to_string()))?;
+            .map_err(SearchCatalogSerializationError::Json)
+            .map_err(SessionError::from)?;
         let mut mac = request
             .integrity_key
             .hmac_sha256()
-            .map_err(|error| SessionError::SearchCatalogInvalid(error.to_string()))?;
+            .map_err(SearchCatalogError::IntegrityKey)
+            .map_err(SessionError::from)?;
         mac.update(SEARCH_CATALOG_INTEGRITY_DOMAIN);
         mac.update(&request.payload_digest.as_bytes());
         mac.update(&item_json);
@@ -331,45 +335,35 @@ impl SecretSearchCatalog {
         json: &str,
     ) -> VaultResult<()> {
         if u8::from(expected_bucket) >= SECRET_SEARCH_CATALOG_BUCKET_COUNT {
-            return Err(SessionError::SearchCatalogInvalid(format!(
-                "bucket {} is out of range",
-                u8::from(expected_bucket)
-            ))
-            .into());
+            return Err(
+                SessionError::from(SearchCatalogError::BucketOutOfRange(expected_bucket)).into(),
+            );
         }
         let stored: SecretSearchCatalogBucketV1 = serde_json::from_str(json)
-            .map_err(|_| SessionError::SearchCatalogInvalid("invalid bucket data".to_owned()))?;
+            .map_err(|error| SearchCatalogError::BucketData(error.into()))
+            .map_err(SessionError::from)?;
         // The original encrypted bucket uses a single byte as its discriminator.
         let source = match ObjectVersion::try_from(u32::from(stored.version)) {
             Ok(SecretSearchCatalogBucketV1::VERSION) => {
                 SecretSearchCatalogBucketVersions::V1(stored)
             }
-            Ok(_) | Err(_) => {
-                return Err(SessionError::SearchCatalogInvalid(
-                    "unsupported search catalog bucket version".to_owned(),
-                )
-                .into());
+            Err(error) => {
+                return Err(SessionError::from(SearchCatalogError::ZeroVersion(error)).into());
+            }
+            Ok(_) => {
+                return Err(SessionError::from(SearchCatalogError::UnsupportedVersion).into());
             }
         };
         let mut bucket = source.curr();
         if bucket.bucket != u8::from(expected_bucket) {
-            return Err(SessionError::SearchCatalogInvalid(
-                "catalog bucket header does not match its storage key".to_owned(),
-            )
-            .into());
+            return Err(SessionError::from(SearchCatalogError::BucketHeaderMismatch).into());
         }
         for (id, entry) in &mut bucket.entries {
             if &entry.item.id != id || Self::bucket_for(id) != expected_bucket {
-                return Err(SessionError::SearchCatalogInvalid(
-                    "catalog entry does not belong to its encrypted bucket".to_owned(),
-                )
-                .into());
+                return Err(SessionError::from(SearchCatalogError::EntryBucketMismatch).into());
             }
             if self.entries.contains_key(id) {
-                return Err(SessionError::SearchCatalogInvalid(
-                    "catalog contains a duplicate secret id".to_owned(),
-                )
-                .into());
+                return Err(SessionError::from(SearchCatalogError::DuplicateId).into());
             }
             entry.restore_search_text();
         }
@@ -383,11 +377,7 @@ impl SecretSearchCatalog {
         bucket: crate::SecretSearchCatalogBucket,
     ) -> VaultResult<SearchCatalogBucketPayload> {
         if u8::from(bucket) >= SECRET_SEARCH_CATALOG_BUCKET_COUNT {
-            return Err(SessionError::SearchCatalogInvalid(format!(
-                "bucket {} is out of range",
-                u8::from(bucket)
-            ))
-            .into());
+            return Err(SessionError::from(SearchCatalogError::BucketOutOfRange(bucket)).into());
         }
         let entries = self
             .entries
@@ -400,13 +390,16 @@ impl SecretSearchCatalog {
         }
         serde_json::to_string(&SecretSearchCatalogBucket {
             version: u8::try_from(SecretSearchCatalogBucket::VERSION.get())
-                .map_err(|error| SessionError::SearchCatalogSerialize(error.to_string()))?,
+                .map_err(SearchCatalogSerializationError::BucketVersion)
+                .map_err(SessionError::from)?,
             bucket: u8::from(bucket),
             entries,
         })
         .map(SecretString::from)
         .map(SearchCatalogBucketPayload::Json)
-        .map_err(|error| SessionError::SearchCatalogSerialize(error.to_string()).into())
+        .map_err(SearchCatalogSerializationError::Json)
+        .map_err(SessionError::from)
+        .map_err(Into::into)
     }
 
     /// Reuse unchanged public rows and decrypt only new or changed ciphertexts.
@@ -556,6 +549,27 @@ mod tests {
         assert_eq!(
             page.records.first().map(|record| &record.id),
             Some(&SecretId::from_vault_record("secret_catalo09876"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn out_of_range_catalog_bucket_preserves_its_diagnostic() -> anyhow::Result<()> {
+        use crate::VaultError;
+        let mut catalog = SecretSearchCatalog::default();
+        let bucket = SECRET_SEARCH_CATALOG_BUCKET_COUNT.into();
+        let Err(error) = catalog.restore_bucket_json(bucket, "{}") else {
+            anyhow::bail!("out-of-range bucket was admitted");
+        };
+        assert!(matches!(
+            &error,
+            VaultError::Session(SessionError::SearchCatalogInvalid(
+                SearchCatalogError::BucketOutOfRange(rejected)
+            )) if *rejected == bucket
+        ));
+        assert_eq!(
+            error.to_string(),
+            "Secret search catalog is invalid: bucket 64 is out of range"
         );
         Ok(())
     }

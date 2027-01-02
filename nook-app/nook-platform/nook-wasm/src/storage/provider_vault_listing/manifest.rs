@@ -104,7 +104,7 @@ mod tests {
     -> anyhow::Result<()> {
         let id = KeyringId::generate()?;
         let namespace = PlacedNamespace::from(id.clone());
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let (signer, _) = SigningIdentity::generate()?;
         let at = IsoTimestamp::from_trusted("2026-06-28T00:00:00Z".to_owned());
         let signing = || KeyringEventSigning {

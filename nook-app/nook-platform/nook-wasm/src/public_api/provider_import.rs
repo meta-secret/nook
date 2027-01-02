@@ -1,6 +1,5 @@
-use crate::NookError;
 use crate::{TypedInput, TypedOutput};
-use nook_core::{AdmittedProviderRow, EnginePrecondition, StorageProvider};
+use nook_core::{AdmittedProviderRow, ProviderCredentialAdmissionError, StorageProvider};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -19,7 +18,7 @@ pub struct ExtensionPairingStorageProviderPayload(
 );
 
 impl TryFrom<ExtensionPairingStorageProviderAdmission> for ExtensionPairingStorageProviderPayload {
-    type Error = EnginePrecondition;
+    type Error = ProviderCredentialAdmissionError;
 
     fn try_from(admission: ExtensionPairingStorageProviderAdmission) -> Result<Self, Self::Error> {
         let ExtensionPairingStorageProviderAdmission(row) = admission;
@@ -36,11 +35,7 @@ impl TryFrom<ExtensionPairingStorageProviderAdmission> for ExtensionPairingStora
 pub fn decode_extension_pairing_storage_provider(
     admission: &tsify::Ts<ExtensionPairingStorageProviderAdmission>,
 ) -> Result<tsify::Ts<ExtensionPairingStorageProviderPayload>, crate::NookRejection> {
-    Ok(
-        ExtensionPairingStorageProviderPayload::try_from(admission.decode()?)
-            .map_err(NookError::Precondition)?
-            .encode()?,
-    )
+    Ok(ExtensionPairingStorageProviderPayload::try_from(admission.decode()?)?.encode()?)
 }
 
 /// Decode external provider snapshots through the Rust-owned serde contract.
@@ -137,11 +132,15 @@ mod wasm_tests {
 #[cfg(test)]
 mod extension_pairing_provider_tests {
     use super::*;
+    use crate::NookError;
+    use anyhow::Context;
     use nook_core::{
         AppKey, GithubProvider, ProviderSecretText, ProviderVaultScope, StoredGithubRepository,
         StoredProvider,
     };
+    use nook_core::{EngineFailure, EnginePrecondition, NookFailure};
     use serde_json::Value;
+    use std::error::Error;
 
     const MARKER_ONLY: &str = "-----BEGIN AGE ENCRYPTED FILE-----\nfixture";
 
@@ -160,7 +159,7 @@ mod extension_pairing_provider_tests {
     fn pairing_provider_admission_is_unknown_and_returns_generated_payload() -> anyhow::Result<()> {
         assert!(ExtensionPairingStorageProviderAdmission::DECL.ends_with(" = unknown;"));
         assert!(ExtensionPairingStorageProviderPayload::DECL.ends_with(" = StorageProvider;"));
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let sealed = identity.seal_utf8("fixture")?;
         let row = StorageProvider::never_synced(
             "github".to_owned(),
@@ -174,8 +173,7 @@ mod extension_pairing_provider_tests {
         let admission = serde_json::from_value::<ExtensionPairingStorageProviderAdmission>(
             serde_json::to_value(&row)?,
         )?;
-        let payload = ExtensionPairingStorageProviderPayload::try_from(admission)
-            .map_err(|_| anyhow::anyhow!("armored provider must be admitted"))?;
+        let payload = ExtensionPairingStorageProviderPayload::try_from(admission)?;
         let admitted: StorageProvider = serde_json::from_value(serde_json::to_value(payload)?)?;
         assert_eq!(admitted, row);
         Ok(())
@@ -201,10 +199,23 @@ mod extension_pairing_provider_tests {
             let admission = serde_json::from_str::<ExtensionPairingStorageProviderAdmission>(
                 &ProviderFixture::json(token),
             )?;
+            let Err(failure) = ExtensionPairingStorageProviderPayload::try_from(admission) else {
+                anyhow::bail!("an unencrypted credential was admitted");
+            };
+            let error = NookError::from(failure);
+            let source = error.source().context("missing admission failure")?;
             assert!(matches!(
-                ExtensionPairingStorageProviderPayload::try_from(admission),
-                Err(EnginePrecondition::ProviderCredentialUnencrypted)
+                source.downcast_ref::<ProviderCredentialAdmissionError>(),
+                Some(ProviderCredentialAdmissionError::Unencrypted(_))
             ));
+            assert!(source.source().is_some());
+            assert!(!format!("{error:?} {error}").contains(token));
+            assert_eq!(
+                NookFailure::from(&error),
+                NookFailure::Engine(EngineFailure::Precondition(
+                    EnginePrecondition::ProviderCredentialUnencrypted
+                ))
+            );
         }
         Ok(())
     }

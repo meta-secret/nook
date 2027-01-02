@@ -3,10 +3,6 @@ use super::{RepositoryFixture, RepositoryPathRead};
 struct MigrationContractFixture;
 
 impl MigrationContractFixture {
-    fn read(path: &str) -> String {
-        RepositoryFixture::repository_root().read(path)
-    }
-
     fn ordered(source: &str, earlier: &str, later: &str) {
         let earlier_index = source
             .find(earlier)
@@ -20,30 +16,30 @@ impl MigrationContractFixture {
         );
     }
 
-    fn k0s_install() -> String {
-        let tasks = Self::read("infra/tasks/k0s.yml");
-        tasks
+    fn k0s_install() -> anyhow::Result<String> {
+        let tasks = RepositoryFixture::repository_root().read("infra/tasks/k0s.yml")?;
+        Ok(tasks
             .split("\n  k0s:install:\n")
             .nth(1)
             .and_then(|tail| tail.split("\n  k0s:").next())
             .unwrap_or_else(|| panic!("infra must define the k0s install task"))
-            .to_owned()
+            .to_owned())
     }
 
-    fn registry_deploy() -> String {
-        let tasks = Self::read("infra/tasks/registry.yml");
-        tasks
+    fn registry_deploy() -> anyhow::Result<String> {
+        let tasks = RepositoryFixture::repository_root().read("infra/tasks/registry.yml")?;
+        Ok(tasks
             .split("\n  registry:deploy:\n")
             .nth(1)
             .and_then(|tail| tail.split("\n  registry:check:\n").next())
             .unwrap_or_else(|| panic!("infra must define the Zot deploy task"))
-            .to_owned()
+            .to_owned())
     }
 }
 
 #[test]
-fn k0s_encryption_migration_reuses_one_consistent_legacy_key() {
-    let install = MigrationContractFixture::k0s_install();
+fn k0s_encryption_migration_reuses_one_consistent_legacy_key() -> anyhow::Result<()> {
+    let install = MigrationContractFixture::k0s_install()?;
 
     for legacy_path in [
         "/var/lib/k0s/pki/hive-encryption-provider.yaml",
@@ -58,22 +54,25 @@ fn k0s_encryption_migration_reuses_one_consistent_legacy_key() {
     assert!(
         install.contains("\"$legacy_provider_source\" \\\n            \"$encryption_provider\"")
     );
+    Ok(())
 }
 
 #[test]
-fn k0s_encryption_migration_generates_a_key_only_without_current_or_legacy_state() {
-    let install = MigrationContractFixture::k0s_install();
+fn k0s_encryption_migration_generates_a_key_only_without_current_or_legacy_state()
+-> anyhow::Result<()> {
+    let install = MigrationContractFixture::k0s_install()?;
     let reuse = "if ! sudo -n test -s \"$encryption_provider\" &&\n          test -n \"$legacy_provider_source\"; then";
     let generation = "if ! sudo -n test -s \"$encryption_provider\"; then\n          encryption_key=\"$(openssl rand -base64 32)\"";
 
     assert!(install.contains(reuse));
     assert!(install.contains(generation));
     MigrationContractFixture::ordered(&install, reuse, generation);
+    Ok(())
 }
 
 #[test]
-fn zot_data_migration_stops_the_legacy_workload_before_moving_storage() {
-    let deploy = MigrationContractFixture::registry_deploy();
+fn zot_data_migration_stops_the_legacy_workload_before_moving_storage() -> anyhow::Result<()> {
+    let deploy = MigrationContractFixture::registry_deploy()?;
 
     MigrationContractFixture::ordered(
         &deploy,
@@ -85,11 +84,12 @@ fn zot_data_migration_stops_the_legacy_workload_before_moving_storage() {
         "kubectl rollout status deployment/nook-zot --namespace hive-data --timeout=10m",
         "sudo -n mv \"$legacy_zot_dir\" \"$zot_dir\"",
     );
+    Ok(())
 }
 
 #[test]
-fn zot_data_migration_refuses_dual_populated_directories() {
-    let deploy = MigrationContractFixture::registry_deploy();
+fn zot_data_migration_refuses_dual_populated_directories() -> anyhow::Result<()> {
+    let deploy = MigrationContractFixture::registry_deploy()?;
 
     assert!(deploy.contains(
         "legacy_has_data=\"$(sudo -n find \"$legacy_zot_dir\" -mindepth 1 -print -quit)\""
@@ -100,11 +100,12 @@ fn zot_data_migration_refuses_dual_populated_directories() {
     );
     assert!(deploy.contains("test -n \"$legacy_has_data\" && test -n \"$current_has_data\""));
     assert!(deploy.contains("Refusing to merge populated legacy and current Zot stores"));
+    Ok(())
 }
 
 #[test]
-fn zot_volume_migration_validates_legacy_identity_before_deletion() {
-    let deploy = MigrationContractFixture::registry_deploy();
+fn zot_volume_migration_validates_legacy_identity_before_deletion() -> anyhow::Result<()> {
+    let deploy = MigrationContractFixture::registry_deploy()?;
     let dual_refusal = "Refusing ambiguous Zot PVCs in both legacy and current namespaces";
     let volume_validation = "test \"$legacy_volume\" = nook-zot-data";
     let path_validation = "test \"$legacy_path\" = /var/lib/hive/zot";
@@ -115,11 +116,12 @@ fn zot_volume_migration_validates_legacy_identity_before_deletion() {
     MigrationContractFixture::ordered(&deploy, volume_validation, path_validation);
     MigrationContractFixture::ordered(&deploy, path_validation, delete_claim_command);
     MigrationContractFixture::ordered(&deploy, delete_claim_command, delete_volume_command);
+    Ok(())
 }
 
 #[test]
-fn zot_migration_applies_the_new_namespace_and_storage_path() {
-    let deploy = MigrationContractFixture::registry_deploy();
+fn zot_migration_applies_the_new_namespace_and_storage_path() -> anyhow::Result<()> {
+    let deploy = MigrationContractFixture::registry_deploy()?;
 
     assert!(
         deploy.contains("kubectl apply -f \"$remote_dir/infra/k0s/manifests/namespaces.yaml\"")
@@ -130,4 +132,5 @@ fn zot_migration_applies_the_new_namespace_and_storage_path() {
         "kubectl rollout status deployment/nook-zot \\\n          --namespace nook-infra"
     ));
     assert!(deploy.contains("kubectl get pvc nook-zot-data --namespace nook-infra"));
+    Ok(())
 }

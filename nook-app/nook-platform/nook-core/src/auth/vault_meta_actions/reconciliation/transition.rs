@@ -1,5 +1,6 @@
 //! Apply a verified snapshot to the local keyring that already owns this vault or app.
 use super::VerifiedVaultReconciliation;
+use nook_auth2::DeviceIdentityFailure;
 use nook_auth2::{
     AppKeyMembership, DeviceSigningPublicKey, Keyring, KeyringDirectory, KeyringDirectoryRejection,
     KeyringDirectoryResolution, KeyringMember, KeyringVaultDek, KeyringVaultDekEpoch,
@@ -41,9 +42,7 @@ impl VerifiedVaultReconciliation<'_> {
             .keyrings()
             .iter()
             .find(|record| record.keyring_id == keyring_id)
-            .ok_or_else(|| MultiDeviceError::KeyringNotFound {
-                keyring_id: keyring_id.clone(),
-            })?;
+            .ok_or(MultiDeviceError::KeyringNotFound)?;
         let record = self.reconcile_vault_member(record.clone())?;
         let directory = directory
             .clone()
@@ -115,7 +114,7 @@ impl VerifiedVaultReconciliation<'_> {
                 }
                 Some(_) => {
                     return Err(MultiDeviceError::InvalidDeviceIdentity(
-                        "keyring member differs from the verified vault".to_owned(),
+                        DeviceIdentityFailure::MemberMismatch,
                     ));
                 }
                 // An unapproved app ID cannot claim an active member's auth ID.
@@ -273,7 +272,7 @@ mod tests {
             })?;
         let work = opened.directory.create_keyring(KeyringCreation {
             label: "Work",
-            app_key: &AppKey::generate()?,
+            app_key: &AppKey::generate(),
             member_label: MemberLabelState::Unnamed,
         })?;
         let proof = vault.verified()?;
@@ -316,7 +315,7 @@ mod tests {
             MultiDeviceError::RetiredAppKey
         ));
 
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         let owner = vault
             .enrolled_directory()?
             .create_keyring(KeyringCreation {
@@ -340,11 +339,11 @@ mod tests {
     #[test]
     fn forged_peer_material_cannot_receive_or_reuse_a_grant() -> anyhow::Result<()> {
         let mut vault = SignedVault::new()?;
-        let peer = AppKey::generate()?;
+        let peer = AppKey::generate();
         vault.approve(&peer)?;
         let directory = vault.directory_with_peer(&peer)?;
         let imported = vault.verified()?.import_into_directory(directory)?;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         let original = imported.directory.selected()?;
         let member = original
             .members
@@ -393,7 +392,7 @@ mod tests {
     #[test]
     fn reconciliation_rewraps_pending_keys_then_excludes_a_revoked_member() -> anyhow::Result<()> {
         let mut vault = SignedVault::new()?;
-        let peer = AppKey::generate()?;
+        let peer = AppKey::generate();
         vault.approve(&peer)?;
         let pending = vault
             .directory_with_peer(&peer)?

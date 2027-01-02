@@ -1,5 +1,6 @@
 //! WASM-owned objects for portable credential-fill planning.
 
+use crate::WasmValueError;
 use crate::page_form_policy::NookPageInputFieldObservation;
 use nook_companion_core::credential_fill::{self, field};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -26,7 +27,7 @@ impl FocusedCredentialRecognition {
         use tsify::Tsify;
         FocusedCredentialSelection::try_from(self.opportunity)?
             .into_ts()
-            .map_err(Into::into)
+            .map_err(WasmValueError::encode)
     }
 }
 
@@ -200,7 +201,7 @@ impl CredentialFillFieldIndex {
         use tsify::Tsify;
         field::CredentialFieldPosition::from(self.inner)
             .into_ts()
-            .map_err(Into::into)
+            .map_err(WasmValueError::encode)
     }
 }
 
@@ -217,7 +218,7 @@ impl CredentialFillObservationCount {
         use tsify::Tsify;
         field::CredentialFieldCount::from(self.inner)
             .into_ts()
-            .map_err(Into::into)
+            .map_err(WasmValueError::encode)
     }
 }
 
@@ -514,7 +515,10 @@ mod tests {
         let recognition = FocusedCredentialRecognition {
             opportunity: FocusedCredentialOpportunity::CurrentPassword,
         };
-        let selection = recognition.credential_selection()?.to_rust()?;
+        let selection = recognition
+            .credential_selection()?
+            .to_rust()
+            .map_err(WasmValueError::decode)?;
         assert_eq!(
             selection.credential,
             credential_fill::CredentialKind::CurrentPassword
@@ -588,7 +592,10 @@ mod tests {
         assert_eq!(field_index.inner, field::Index::TWO);
         #[cfg(target_arch = "wasm32")]
         assert_eq!(
-            field_index.value()?.to_rust()?,
+            field_index
+                .value()?
+                .to_rust()
+                .map_err(WasmValueError::decode)?,
             field::CredentialFieldPosition::from(field::Index::TWO)
         );
         assert_eq!(
@@ -633,7 +640,10 @@ mod tests {
     fn wasm_owned_objects_delegate_to_core_policy() -> Result<(), wasm_bindgen::JsError> {
         #[cfg(target_arch = "wasm32")]
         assert_eq!(
-            CredentialFillObservations::max_count().value()?.to_rust()?,
+            CredentialFillObservations::max_count()
+                .value()?
+                .to_rust()
+                .map_err(WasmValueError::decode)?,
             field::CredentialFieldCount::from(field::Count::MAXIMUM)
         );
         let fields = CredentialFillObservations::new()

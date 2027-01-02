@@ -5,6 +5,7 @@ use super::drive_events::{DriveEventStore, DrivePublication};
 use super::github_events::{GitHubEventStore, GitHubPublication};
 use super::icloud::{ICloudEventStore, ICloudLocation, ICloudPublication};
 use crate::NookError;
+use crate::storage::provider_request::InventoryError;
 use nook_core::{
     CloudInventory, CloudInventoryUpdate, EventId, EventStorageBytes, PlacedNamespace, Sha256Hex,
 };
@@ -123,7 +124,8 @@ impl ConfirmedHistory {
             placement: &self.target.placed,
             ids: &self.ids,
         })
-        .map_err(|_| NookError::CloudInventoryConflict)
+        .map_err(InventoryError::Confirmation)
+        .map_err(NookError::from)
     }
 
     pub(super) async fn publish(self, floor: &CloudFloor) -> Result<(), NookError> {

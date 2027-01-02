@@ -109,7 +109,7 @@ mod tests {
 
     #[wasm_bindgen_test]
     async fn requested_flows_record_only_after_the_final_fallible_step() -> Result<(), NookError> {
-        let identity = AppKey::generate()?;
+        let identity = AppKey::generate();
         let request = || OpenKeyringPage {
             identity: &identity,
             limit: 10,

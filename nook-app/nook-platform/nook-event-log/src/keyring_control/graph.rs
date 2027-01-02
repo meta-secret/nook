@@ -7,16 +7,39 @@
 
 mod invite;
 
+use crate::KeyringControlError;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::sync::Arc;
 
 use nook_auth2::{AppId, AuthKeyId, KeyringId, KeyringInviteId};
 use nook_replication::{CausalEventInsertion, CausalGraph, CausalInsertStatus, CausalQuarantine};
 
 use super::wire::{KeyringControlOperation, KeyringEvent, MemberDevice};
 use crate::graph::ManifestClosure;
-use crate::{EventCopyComparison, EventError, EventId, EventResult, EventStorageBytes};
+use crate::{
+    EventCopyComparison, EventError, EventErrorKind, EventId, EventResult, EventStorageBytes,
+};
 
 pub type KeyringQuarantineReason = nook_replication::CausalQuarantineReason<KeyringEventRejection>;
+
+/// Graph snapshots share the original rejection of an immutable signed history.
+#[derive(Debug, thiserror::Error)]
+#[error("{cause}")]
+pub struct KeyringEvidenceFailure {
+    event: EventId,
+    #[source]
+    cause: EventError,
+}
+
+impl PartialEq for KeyringEvidenceFailure {
+    fn eq(&self, other: &Self) -> bool {
+        self.event == other.event
+            && EventErrorKind::from(&self.cause) == EventErrorKind::from(&other.cause)
+    }
+}
+
+impl Eq for KeyringEvidenceFailure {}
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum KeyringEventRejection {
@@ -26,8 +49,12 @@ pub enum KeyringEventRejection {
     NonMember(AuthKeyId),
     #[error("Invite {0} was already used")]
     InviteUsed(KeyringInviteId),
-    #[error("Invite {0} was not issued in causal history or its proof does not verify")]
-    InvalidInvite(KeyringInviteId),
+    #[error("Invite {invite_id} was not issued in causal history or its proof does not verify")]
+    InvalidInvite {
+        invite_id: KeyringInviteId,
+        #[source]
+        proof: Option<Arc<KeyringEvidenceFailure>>,
+    },
     #[error(
         "Recovery passphrase {0} may only approve a new app key on its own device or remove itself"
     )]
@@ -40,7 +67,7 @@ pub enum KeyringEventRejection {
         revocation: EventId,
     },
     #[error("{0}")]
-    InvalidHistory(String),
+    InvalidHistory(#[source] Arc<KeyringEvidenceFailure>),
 }
 
 /// Outcome of inserting one keyring control event.
@@ -61,12 +88,21 @@ pub struct KeyringControlLog {
 }
 
 /// A rejected insertion returns the unchanged log with its cause.
-#[derive(Debug, thiserror::Error)]
+#[derive(thiserror::Error)]
 #[error("{cause}")]
 pub struct KeyringControlRejection {
     pub log: Box<KeyringControlLog>,
     #[source]
     pub cause: EventError,
+}
+
+impl fmt::Debug for KeyringControlRejection {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("KeyringControlRejection")
+            .field("cause", &self.cause)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Result of inserting one event: the updated log and its status.
@@ -185,9 +221,7 @@ impl KeyringControlLog {
                 EventCopyComparison::Diverged => {
                     return Err(KeyringControlRejection {
                         log: Box::new(self),
-                        cause: EventError::KeyringControlInvalid(
-                            "divergent signed copies of a keyring event".to_owned(),
-                        ),
+                        cause: KeyringControlError::DivergentCopies.into(),
                     });
                 }
             }
@@ -277,7 +311,7 @@ impl KeyringControlLog {
             .causal
             .applicable_history()
             .topological_order()
-            .map_err(|_| EventError::GraphCycle)?;
+            .map_err(EventError::GraphCycle)?;
         order
             .iter()
             .map(|id| {
@@ -487,7 +521,12 @@ impl KeyringControlLog {
         }
         let members = self
             .effective_members(&self.ancestry(&event.body.parents))
-            .map_err(|error| KeyringEventRejection::InvalidHistory(error.to_string()))?;
+            .map_err(|cause| {
+                KeyringEventRejection::InvalidHistory(Arc::new(KeyringEvidenceFailure {
+                    event: id.clone(),
+                    cause,
+                }))
+            })?;
         Self::validate_member_action(event, &members)?;
         self.validate_recovery_authority(id, event, &members)
     }
@@ -525,7 +564,12 @@ impl KeyringControlLog {
             // Only a revocation its signer was entitled to make counts.
             let signer_was_member = self
                 .effective_members(&self.ancestry(&revocation.body.parents))
-                .map_err(|error| KeyringEventRejection::InvalidHistory(error.to_string()))?
+                .map_err(|cause| {
+                    KeyringEventRejection::InvalidHistory(Arc::new(KeyringEvidenceFailure {
+                        event: revocation_id.clone(),
+                        cause,
+                    }))
+                })?
                 .values()
                 .any(|member| member.actors.contains(&revocation.body.actor_id));
             if signer_was_member {
@@ -583,7 +627,7 @@ mod tests {
     fn keyring_manifest_requires_admitted_ancestry_even_on_a_warm_device() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
         let mut incomplete = fixture.log.event_ids().into_iter().collect::<BTreeSet<_>>();
-        let joiner = Installation::new()?;
+        let joiner = Installation::new();
         fixture.request_join(&joiner)?;
         let founder = fixture.founder();
         let (renamed, _) = fixture.append(
@@ -594,7 +638,7 @@ mod tests {
         assert!(fixture.log.validate_manifest(&incomplete).is_err());
         let complete = fixture.log.event_ids().into_iter().collect();
         fixture.log.validate_manifest(&complete)?;
-        let outsider = Installation::new()?;
+        let outsider = Installation::new();
         fixture.append(
             &outsider,
             vec![rename(fixture.founder.app.app_id(), "Taken over")],
@@ -612,7 +656,7 @@ mod tests {
     #[test]
     fn outsiders_can_only_request_to_join() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
-        let outsider = Installation::new()?;
+        let outsider = Installation::new();
         let (_, status) = fixture.append(
             &outsider,
             vec![rename(fixture.founder.app.app_id(), "Taken over")],
@@ -631,7 +675,7 @@ mod tests {
         // A join request must be signed by the member it names.
         let impersonated = fixture.log.build_append(
             vec![KeyringControlOperation::MemberJoinRequested {
-                member: Installation::new()?.keys("Someone else"),
+                member: Installation::new().keys("Someone else"),
             }],
             &outsider.signing(&fixture.at),
         )?;
@@ -662,7 +706,7 @@ mod tests {
     fn a_public_name_requires_a_causally_active_app_member() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
         let founder = fixture.founder();
-        let phone = Installation::new()?;
+        let phone = Installation::new();
         let name = PublicKeyringLabel::parse("Team")?;
         let operation = KeyringControlOperation::KeyringPublicNameSet { name: name.clone() };
         let (_, outsider) = fixture.append(&phone, vec![operation.clone()])?;
@@ -760,7 +804,7 @@ mod tests {
     #[test]
     fn concurrent_revocation_wins_over_concurrent_reapproval() -> anyhow::Result<()> {
         let mut fixture = Fixture::new()?;
-        let second = Installation::new()?;
+        let second = Installation::new();
         fixture.request_join(&second)?;
         let approval = fixture
             .state()?

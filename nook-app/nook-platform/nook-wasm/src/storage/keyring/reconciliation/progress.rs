@@ -4,6 +4,7 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Serialized marker progression, separate from runtime continuations.
+use super::super::KeyringOperationError;
 use super::super::marker::PendingMarker;
 use super::{AtomicStringWrite, NookError};
 use nook_app_common::{
@@ -70,11 +71,7 @@ impl TryFrom<&str> for PendingKeyringReconciliationV2 {
         let stored = PendingMarker::Reconciliation
             .check_objects(raw)
             .and_then(|()| serde_json::from_str::<Self>(raw))
-            .map_err(|_| {
-                NookError::IndexedDb(
-                    "Keyring reconciliation marker decode error: invalid record.".to_owned(),
-                )
-            })?;
+            .map_err(|error| KeyringOperationError::ReconciliationDecode(error.into()))?;
         Ok(PendingKeyringReconciliationVersions::V2(stored).curr())
     }
 }
@@ -99,9 +96,10 @@ impl TryFrom<&PendingKeyringReconciliationV2> for AtomicStringWrite {
 
     fn try_from(marker: &PendingKeyringReconciliationV2) -> Result<Self, Self::Error> {
         marker.validate_for_storage()?;
-        serde_json::to_string(marker).map(Self::from).map_err(|_| {
-            NookError::IndexedDb("Keyring reconciliation marker encode error.".to_owned())
-        })
+        serde_json::to_string(marker)
+            .map(Self::from)
+            .map_err(KeyringOperationError::ReconciliationEncode)
+            .map_err(NookError::from)
     }
 }
 pub(super) enum ReconciliationUpdate {
@@ -240,18 +238,17 @@ mod tests {
     impl ProgressFixture {
         fn event_id(fill: char) -> Result<KeyringVaultEventId, NookError> {
             KeyringVaultEventId::parse(&format!("sha256u:{}", fill.to_string().repeat(43)))
-                .map_err(|error| NookError::Database(error.to_string()))
+                .map_err(NookError::from)
         }
 
         fn new() -> Result<Self, NookError> {
             Ok(Self {
                 prepared: PendingKeyringReconciliation {
-                    store_id: StoreId::parse("store_abcdefghijk")
-                        .map_err(|error| NookError::Database(error.to_string()))?,
+                    store_id: StoreId::parse("store_abcdefghijk")?,
                     previous_key_epoch: Self::event_id('a')?,
                     previous_checkpoint: Self::event_id('b')?,
                     progress: PendingKeyringReconciliationProgress::Prepared {
-                        plan_envelope: AppKey::generate()?.seal_utf8("rotation-plan")?,
+                        plan_envelope: AppKey::generate().seal_utf8("rotation-plan")?,
                     },
                 },
                 epoch: Self::event_id('c')?,
@@ -349,7 +346,9 @@ mod tests {
         )
     )]
     fn malformed_marker_keeps_decode_error_context() {
-        assert!(matches!(PendingKeyringReconciliation::try_from("{broken"),
-            Err(NookError::IndexedDb(message)) if message.starts_with("Keyring reconciliation marker decode error:")));
+        assert!(matches!(
+            PendingKeyringReconciliation::try_from("{broken"),
+            Err(error @ NookError::KeyringOperation(super::KeyringOperationError::ReconciliationDecode(_))) if error.to_string() == "IndexedDB error: Keyring reconciliation marker decode error: invalid record."
+        ));
     }
 }

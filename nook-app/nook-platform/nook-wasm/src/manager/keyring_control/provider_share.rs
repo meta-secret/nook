@@ -7,6 +7,7 @@
 //! (`take_keyring_provider_shares`), locked or not: those providers replace
 //! its remote ones, so an added provider arrives and a removed one goes.
 
+use crate::manager::ManagerError;
 use crate::{TypedInput, TypedOutput};
 use std::mem;
 
@@ -122,7 +123,7 @@ impl NookVaultManager {
             .await?;
             taken += provider_count;
         }
-        Ok(u32::try_from(taken).map_err(|_| crate::TypedBoundaryError::Output)?)
+        Ok(u32::try_from(taken).map_err(ManagerError::ProviderShareCount)?)
     }
 
     /// Save sync providers for a keyring added beside the one in use,
@@ -246,7 +247,7 @@ mod browser_tests {
         assert!(shares(&manager).await?.apps.is_empty());
 
         WasmFixture::js(manager.ensure_keyring_control_log().await)?;
-        let extension = AppKey::generate()?;
+        let extension = AppKey::generate();
         let (signer, _) = SigningIdentity::generate()?;
         WasmFixture::js(
             manager
@@ -288,7 +289,7 @@ mod browser_tests {
             vec![local_row(), github("old", "github_pat_old")?],
         )
         .await?;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         let sealed_to = |key: &AppKey, providers: Vec<StorageProvider>| {
             AuthProvidersSnapshot {
                 providers,

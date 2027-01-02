@@ -42,11 +42,19 @@ const NOOK_VAULT_APP_EXCLUDE_MATCH_PATTERNS: &[&str] = &[
 #[strum_discriminants(doc = "Why a vault URL was refused, without the URL.")]
 pub enum VaultHostPolicyError {
     #[error("The Simple Vault URL must use HTTPS, except for localhost development.")]
-    InsecureNonLocalhost,
+    InsecureNonLocalhost(#[from] VaultSchemeError),
     #[error("invalid vault URL: {0}")]
     InvalidUrl(#[from] url::ParseError),
     #[error("The Simple Vault URL must not contain a username or password.")]
     EmbeddedCredentials,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum VaultSchemeError {
+    #[error("HTTP is limited to localhost")]
+    RemoteHttp,
+    #[error("unsupported vault URL scheme")]
+    Unsupported(#[from] strum::ParseError),
 }
 
 /// A parsed Simple URL admitted once for matching, URL composition and
@@ -75,13 +83,7 @@ impl TryFrom<Url> for SimpleVaultBaseUrl {
     type Error = VaultHostPolicyError;
 
     fn try_from(mut url: Url) -> Result<Self, Self::Error> {
-        match url.scheme().parse::<WebScheme>() {
-            Ok(WebScheme::Https) => {}
-            Ok(WebScheme::Http)
-                if url.host_str() == Some(KnownSimpleVault::Localhost.hostname())
-                    || url.host() == Some(url::Host::Ipv4(Ipv4Addr::LOCALHOST)) => {}
-            Ok(WebScheme::Http) | Err(_) => return Err(VaultHostPolicyError::InsecureNonLocalhost),
-        }
+        Self::require_secure_scheme(&url)?;
         match (url.username(), url.password()) {
             ("", None) => {}
             _ => return Err(VaultHostPolicyError::EmbeddedCredentials),
@@ -101,6 +103,19 @@ enum VaultUrlMatch {
 }
 
 impl SimpleVaultBaseUrl {
+    fn require_secure_scheme(url: &Url) -> Result<(), VaultSchemeError> {
+        match url.scheme().parse::<WebScheme>()? {
+            WebScheme::Https => Ok(()),
+            WebScheme::Http
+                if url.host_str() == Some(KnownSimpleVault::Localhost.hostname())
+                    || url.host() == Some(url::Host::Ipv4(Ipv4Addr::LOCALHOST)) =>
+            {
+                Ok(())
+            }
+            WebScheme::Http => Err(VaultSchemeError::RemoteHttp),
+        }
+    }
+
     pub(crate) fn known_deployment(&self) -> Option<KnownSimpleVault> {
         KnownSimpleVault::ALL
             .into_iter()
@@ -378,8 +393,29 @@ mod tests {
         );
         assert!(matches!(
             SimpleVaultBaseUrl::try_from("http://example.com/"),
-            Err(VaultHostPolicyError::InsecureNonLocalhost)
+            Err(VaultHostPolicyError::InsecureNonLocalhost(
+                VaultSchemeError::RemoteHttp
+            ))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn unsupported_vault_scheme_keeps_the_parser_reason_and_policy_kind() -> anyhow::Result<()> {
+        use std::error::Error;
+        let Err(error) = SimpleVaultBaseUrl::try_from("ftp://example.com/") else {
+            anyhow::bail!("unsupported scheme accepted");
+        };
+        assert_eq!(
+            VaultHostPolicyErrorKind::from(&error),
+            VaultHostPolicyErrorKind::InsecureNonLocalhost
+        );
+        assert!(
+            error
+                .source()
+                .and_then(|source| source.source())
+                .is_some_and(<dyn Error + 'static>::is::<strum::ParseError>)
+        );
         Ok(())
     }
 
@@ -387,7 +423,9 @@ mod tests {
     fn simple_vault_base_urls_with_userinfo_are_rejected() {
         assert_eq!(
             SimpleVaultBaseUrl::try_from("http://private:marker@example.test/"),
-            Err(VaultHostPolicyError::InsecureNonLocalhost)
+            Err(VaultHostPolicyError::InsecureNonLocalhost(
+                VaultSchemeError::RemoteHttp
+            ))
         );
         for base in [
             "https://u:p@simple.meta-secret.io/",

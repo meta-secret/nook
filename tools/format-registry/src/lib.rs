@@ -7,14 +7,24 @@ mod model;
 
 pub use history::{ArchiveRequest, HistoryError, HistoryPlan, SourceBase};
 
-pub use custom::CodecError;
-pub use discovery::DiscoveryError;
+pub use custom::{CodecError, StaticCodec, StaticNameError};
+pub use custom_events::CheckpointField;
+pub use discovery::{
+    DiscoveryError, KeyringNameError, KeyringRename, ObjectIdError, ProtectionParameter,
+    VersionMember,
+};
 pub use model::{
     ChangeOperation, DiscoveredType, HistoricalPayload, TypeChange, TypeKind, TypeRecord,
     VariantChange,
 };
-use nook_app_common::{HistoryKey, HistoryKeyError, VersionedObject};
-use serde::{Deserialize, de::DeserializeOwned};
+use nook_app_common::{ObjectId, VersionedObject};
+use serde::{
+    Deserialize,
+    de::{
+        DeserializeOwned,
+        value::{Error as NameError, StrDeserializer},
+    },
+};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -36,11 +46,13 @@ pub enum RegistryError {
     },
     #[error("invalid history filename {}", .0.display())]
     InvalidFilename(PathBuf),
-    #[error(transparent)]
-    Identity(#[from] HistoryKeyError),
-    #[error("{id}: history must match archived and compiled revisions through {version}")]
+    #[error("duplicate registration {id:?} ({path})")]
+    DuplicateRegistration { id: ObjectId, path: String },
+    #[error("{id:?}: linked type needs an active history")]
+    MissingActiveHistory { id: ObjectId },
+    #[error("{id:?}: history must match archived and compiled revisions through {version}")]
     RevisionMismatch {
-        id: String,
+        id: ObjectId,
         version: semver::Version,
     },
     #[error("{0}: expected terminal retirement")]
@@ -97,25 +109,34 @@ impl RegisteredTypes {
 
     fn read_histories(self, directory: &Path) -> Result<Registry, RegistryError> {
         let Self(declared) = self;
-        let mut records = BTreeMap::new();
+        let mut registered = BTreeMap::new();
+        let mut retired = BTreeMap::new();
         for entry in fs::read_dir(directory)? {
             let path = entry?.path();
-            let id = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or_default();
-            if path.extension().is_none_or(|ext| ext != "json") || !Self::valid_id(id) {
-                return Err(RegistryError::InvalidFilename(path));
+            let stem = match (
+                path.extension(),
+                path.file_stem().and_then(std::ffi::OsStr::to_str),
+            ) {
+                (Some(ext), Some(stem)) if ext == "json" && Self::valid_id(stem) => stem,
+                _ => return Err(RegistryError::InvalidFilename(path)),
+            };
+            // Keep the authored spelling for the archive. A retired family can
+            // outlive its Rust variant, but must still provide a tombstone.
+            match ObjectId::deserialize(StrDeserializer::<NameError>::new(stem)) {
+                Ok(id) => {
+                    registered.insert(id, (stem.to_owned(), path));
+                }
+                Err(_) => {
+                    retired.insert(stem.to_owned(), path);
+                }
             }
-            records.insert(id.to_owned(), path);
         }
         let mut types = Vec::new();
         for object in declared {
-            let key = HistoryKey::from(object.id);
+            let id = object.id;
             let version = TypeRecord::archive_version(object.version);
-            let stem = records.keys().find(|stem| key.matches_stem(stem)).cloned();
-            let Some((id, path)) = stem.and_then(|stem| records.remove_entry(&stem)) else {
-                return Err(HistoryKeyError::MissingActiveHistory { key }.into());
+            let Some((stem, path)) = registered.remove(&id) else {
+                return Err(RegistryError::MissingActiveHistory { id });
             };
             let changes: Vec<TypeChange> = Self::read_history(&path)?;
             match changes.last() {
@@ -130,7 +151,7 @@ impl RegisteredTypes {
                 }
             }
             types.push(TypeRecord {
-                id,
+                id: stem,
                 rust_type: object.archive_path,
                 type_kind: object.type_kind,
                 formats: object.formats,
@@ -140,9 +161,10 @@ impl RegisteredTypes {
                 changes,
             });
         }
-        for (id, path) in records {
-            let retired: Retired = Self::read_history(&path)?;
-            let version = retired
+        retired.extend(registered.into_values());
+        for (id, path) in retired {
+            let history: Retired = Self::read_history(&path)?;
+            let version = history
                 .changes
                 .last()
                 .filter(|head| head.operation == ChangeOperation::Retired)
@@ -151,13 +173,13 @@ impl RegisteredTypes {
                 .clone();
             types.push(TypeRecord {
                 id,
-                rust_type: retired.rust_type,
-                type_kind: retired.type_kind,
+                rust_type: history.rust_type,
+                type_kind: history.type_kind,
                 formats: Vec::new(),
                 version,
                 wire: Value::Null,
                 historical: Vec::new(),
-                changes: retired.changes,
+                changes: history.changes,
             });
         }
         types.sort_by(|a, b| a.id.cmp(&b.id));
@@ -180,11 +202,10 @@ impl CompiledTypes {
                 None if ids.insert(descriptor.id())
                     && types.insert(descriptor.rust_type().id()) => {}
                 Some(_) | None => {
-                    return Err(HistoryKeyError::DuplicateRegistration {
-                        key: descriptor.id().into(),
+                    return Err(RegistryError::DuplicateRegistration {
+                        id: descriptor.id(),
                         path: path.to_owned(),
-                    }
-                    .into());
+                    });
                 }
             }
         }
@@ -220,8 +241,36 @@ impl RegisteredTypes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use nook_app_common::{Current, ObjectId, ObjectVersion, VersionFamily, Versioned};
+    use nook_app_common::{Current, ObjectVersion, VersionFamily, Versioned};
     use serde_json::json;
+
+    #[derive(Debug, thiserror::Error)]
+    pub(super) enum RegistryTestError {
+        #[error("{0}")]
+        Registry(#[from] RegistryError),
+        #[error("{0}")]
+        History(#[from] HistoryError),
+        #[error("{0}")]
+        Io(#[from] std::io::Error),
+        #[error("{0}")]
+        Json(#[from] serde_json::Error),
+        #[error("missing reconciliation payload")]
+        ReconciliationPayload,
+        #[error("missing V1")]
+        FirstRevision,
+        #[error("missing member fields")]
+        MemberFields,
+        #[error("missing member key")]
+        MemberKey,
+        #[error("missing active revision")]
+        ActiveRevision,
+        #[error("missing released revision")]
+        ReleasedRevision,
+        #[error("missing previous history")]
+        PreviousHistory,
+        #[error("missing previous declaration")]
+        PreviousDeclaration,
+    }
 
     struct UnusedV1;
     enum UnusedVersions {
@@ -266,12 +315,13 @@ mod tests {
     }
 
     #[test]
-    fn linked_unused_type_is_included_and_registry_drift_fails_both_directions() {
+    fn linked_unused_type_is_included_and_registry_drift_fails_both_directions()
+    -> Result<(), RegistryError> {
         let descriptor = Unused::descriptor();
         let compiled = || CompiledTypes(vec![Unused::discovered()]);
         assert_eq!(UnusedVersions::V1(UnusedV1).version(), descriptor.version());
         let UnusedV1 = UnusedVersions::V1(UnusedV1).curr();
-        assert!(compiled().check_membership(vec![descriptor]).is_ok());
+        compiled().check_membership(vec![descriptor])?;
         assert!(compiled().check_membership(vec![]).is_err());
         assert!(
             CompiledTypes(vec![])
@@ -290,6 +340,7 @@ mod tests {
                 .check_membership(vec![descriptor])
                 .is_err()
         );
+        Ok(())
     }
 
     #[test]
@@ -298,7 +349,10 @@ mod tests {
         let linked = vec![Unused::descriptor(), nook_core::VaultName::descriptor()];
         assert!(matches!(
             compiled.check_membership(linked),
-            Err(RegistryError::Identity(HistoryKeyError::DuplicateRegistration { key, .. })) if key==HistoryKey::from(ObjectId::VaultName)
+            Err(RegistryError::DuplicateRegistration {
+                id: ObjectId::VaultName,
+                ..
+            })
         ));
     }
 
@@ -340,7 +394,7 @@ mod tests {
 
     #[test]
     fn history_files_must_belong_to_a_live_type_or_record_its_retirement()
-    -> Result<(), Box<dyn std::error::Error>> {
+    -> Result<(), RegistryTestError> {
         let active_types = || {
             CompiledTypes(vec![Unused::discovered()]).check_membership(vec![Unused::descriptor()])
         };
@@ -348,13 +402,24 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let active = dir.path().join("vault-name.json");
         let note = json!({"version":"1.0.0","operation":"baseline","summary":"First observed shape.","details":[]});
-        assert!(active_types()?.read_histories(dir.path()).is_err());
+        assert!(matches!(
+            active_types()?.read_histories(dir.path()),
+            Err(RegistryError::MissingActiveHistory {
+                id: ObjectId::VaultName
+            })
+        ));
         fs::write(&active, serde_json::to_vec(&json!([note]))?)?;
         assert!(retired_types()?.read_histories(dir.path()).is_err());
         let mut changed: TypeChange = serde_json::from_value(note.clone())?;
         changed.version = semver::Version::new(1, 1, 0);
         fs::write(&active, serde_json::to_vec(&[changed])?)?;
-        assert!(active_types()?.read_histories(dir.path()).is_err());
+        assert!(matches!(
+            active_types()?.read_histories(dir.path()),
+            Err(RegistryError::RevisionMismatch {
+                id: ObjectId::VaultName,
+                ..
+            })
+        ));
         fs::write(&active, serde_json::to_vec(&[&note])?)?;
         assert_eq!(
             active_types()?.read_histories(dir.path())?.types[0].id,
@@ -377,6 +442,17 @@ mod tests {
             ChangeOperation::Retired
         );
         assert_eq!(snapshot.types[0].changes.len(), 2);
+
+        let archived = dir.path().join("former-object.json");
+        fs::rename(&active, &archived)?;
+        fs::write(
+            &active,
+            serde_json::to_vec(&[&snapshot.types[0].changes[0]])?,
+        )?;
+        let mixed = active_types()?.read_histories(dir.path())?;
+        assert_eq!(mixed.types[0].id, "former-object");
+        assert_eq!(mixed.types[0].changes, snapshot.types[0].changes);
+        assert_eq!(mixed.types[1].id, "vault-name");
 
         fs::write(&active, "invalid JSON")?;
         assert!(matches!(

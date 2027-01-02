@@ -8,10 +8,9 @@ use super::protected_identity::{
     DeviceIdentityProtection, PasskeyProtectionInput, PasskeyRecordMetadata, WrappedDeviceIdentity,
 };
 use super::{
-    AppKey, DeviceKeyProtectionError, DeviceKeyProtectionResult, PasskeyAssertionRequest,
-    PasskeyDeviceIdentityMaterial, PasskeyDeviceProtectionMode, PasskeyMemberSigner,
-    PasskeyRegistrationPrfOutput, WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput,
-    WebAuthnUserHandle,
+    AppKey, DeviceKeyProtectionResult, PasskeyAssertionRequest, PasskeyDeviceIdentityMaterial,
+    PasskeyDeviceProtectionMode, PasskeyMemberSigner, PasskeyRegistrationPrfOutput,
+    WebAuthnCredentialId, WebAuthnPrfInput, WebAuthnPrfOutput, WebAuthnUserHandle,
 };
 
 /// Borrowed setup supplied by the existing browser or direct completion boundary.
@@ -173,21 +172,18 @@ impl PasskeyCompletion<'_> {
     fn finish(self) -> DeviceKeyProtectionResult<PasskeyDeviceIdentityMaterial> {
         match self {
             Self::Derive { metadata, output } => {
-                let identity_secret = metadata.user_handle.derive_identity(output)?;
+                let identity = metadata.user_handle.derive_device_identity(output)?;
                 let signer =
                     PasskeyMemberSigner::Derived(metadata.user_handle.derive_signing_seed(output)?);
-                let identity = AppKey::try_from(&identity_secret)
-                    .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
                 Ok(PasskeyDeviceIdentityMaterial {
-                    device_id: identity.app_id().clone(),
-                    identity_secret,
+                    device_id: <&crate::AppId>::from(&identity).clone(),
+                    identity_secret: identity.into(),
                     record: WrappedDeviceIdentity::from(metadata),
                     signer,
                 })
             }
             Self::ProtectInstallation(input) => {
-                let identity = AppKey::generate()
-                    .map_err(|_| DeviceKeyProtectionError::InvalidDeviceIdentity)?;
+                let identity = AppKey::generate();
                 let identity_secret = identity.secret_string();
                 let record =
                     DeviceIdentityProtection::from(&identity_secret).with_passkey(&input)?;
@@ -225,8 +221,8 @@ impl AwaitingPasskeyAssertion<'_> {
 #[cfg(test)]
 mod tests {
     use super::super::{
-        DeviceKeyProtectionSetup, DeviceProtectionMode, PasskeyIdentityUnlock,
-        PasskeyRecoveryInput, PasskeyRecoveryRequest, WrappedDeviceIdentity,
+        DeviceKeyProtectionError, DeviceKeyProtectionSetup, DeviceProtectionMode,
+        PasskeyIdentityUnlock, PasskeyRecoveryInput, PasskeyRecoveryRequest, WrappedDeviceIdentity,
     };
     use super::*;
     use crate::auth::mock_passkey::{

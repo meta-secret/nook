@@ -1,3 +1,4 @@
+use crate::ScanError;
 use crate::rust_wasm_names::IndexedExports;
 use crate::wasm_dynamic_aliases::{ScriptLanguage, WasmScript};
 use crate::wasm_module_sources::inputs::ModuleSource;
@@ -19,7 +20,7 @@ impl WasmSvelteSources<'_> {
         let mut parser = tree_sitter::Parser::new();
         parser
             .set_language(&tree_sitter_svelte_next::LANGUAGE.into())
-            .map_err(io::Error::other)?;
+            .map_err(ScanError::Language)?;
         let tree = parser
             .parse(source, None)
             .ok_or(io::ErrorKind::InvalidData)?;

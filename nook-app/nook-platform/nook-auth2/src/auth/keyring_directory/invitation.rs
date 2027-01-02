@@ -131,9 +131,7 @@ impl<'a> ProvisionalKeyring<'a> {
     fn for_naming(self) -> MultiDeviceResult<&'a KeyringId> {
         match self.record.reservations() {
             JoinReservations::Clear => Ok(&self.record.keyring_id),
-            JoinReservations::Pending(keyring_id) => Err(MultiDeviceError::KeyringAlreadyInUse {
-                keyring_id: keyring_id.clone(),
-            }),
+            JoinReservations::Pending(_) => Err(MultiDeviceError::KeyringAlreadyInUse),
         }
     }
 }
@@ -173,7 +171,7 @@ impl KeyringDirectoryV1 {
         self.keyrings
             .iter()
             .find(|record| record.keyring_id == keyring_id)
-            .ok_or(MultiDeviceError::KeyringNotFound { keyring_id })
+            .ok_or(MultiDeviceError::KeyringNotFound)
     }
 
     /// Decide how an app key joins the keyring an invite names. The app key
@@ -193,18 +191,14 @@ impl KeyringDirectoryV1 {
             .iter()
             .any(|record| &record.keyring_id == request.invited)
         {
-            return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal {
-                keyring_id: request.invited.clone(),
-            });
+            return Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal);
         }
         match local.local_state(request.local_log) {
             LocalKeyringState::Provisional(provisional) => Ok(KeyringInvitationBinding::Adopt {
                 local_keyring_id: provisional.record.keyring_id.clone(),
             }),
-            LocalKeyringState::Established(keyring_id) => {
-                Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring {
-                    keyring_id: keyring_id.clone(),
-                })
+            LocalKeyringState::Established(_) => {
+                Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring)
             }
         }
     }
@@ -238,11 +232,7 @@ impl KeyringDirectoryV1 {
         let local = self.local_keyring_for_app_key(request.app_key)?;
         match local.local_state(request.local_log) {
             LocalKeyringState::Provisional(provisional) => provisional.for_naming(),
-            LocalKeyringState::Established(keyring_id) => {
-                Err(MultiDeviceError::KeyringAlreadyInUse {
-                    keyring_id: keyring_id.clone(),
-                })
-            }
+            LocalKeyringState::Established(_) => Err(MultiDeviceError::KeyringAlreadyInUse),
         }
     }
 
@@ -298,7 +288,7 @@ mod tests {
             app_key: &AppKey,
             keyring_id: &KeyringId,
         ) -> anyhow::Result<Self> {
-            let other = AppKey::generate()?;
+            let other = AppKey::generate();
             let keys = VaultKeys::generate()?;
             let grant = ReplicatedVaultGrant {
                 store_id: StoreId::generate()?,
@@ -353,7 +343,7 @@ mod tests {
 
     #[test]
     fn a_member_key_joining_its_own_keyring_again_is_already_bound() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, local) = Installation::new().protect(&key)?;
         let installation = installation.join_with_vault(&key, &local)?;
 
@@ -371,7 +361,7 @@ mod tests {
 
     #[test]
     fn a_key_with_vaults_paired_one_by_one_keeps_pairing_them() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, local) = Installation::new().protect(&key)?;
         let installation = installation.join_with_vault(&key, &local)?;
 
@@ -388,14 +378,14 @@ mod tests {
                 &KeyringId::generate()?,
                 LocalKeyringLog::Empty
             ),
-            Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. })
+            Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring)
         ));
         Ok(())
     }
 
     #[test]
     fn a_replicated_log_alone_ties_a_key_to_its_keyring() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, local) = Installation::new().protect(&key)?;
 
         assert_eq!(
@@ -409,17 +399,21 @@ mod tests {
                 &KeyringId::generate()?,
                 LocalKeyringLog::Replicated
             ),
-            Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring { keyring_id }) if keyring_id == local
+            Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring)
         ));
+        assert_eq!(
+            installation.directory.keyring_for_app_key(&key)?,
+            AppKeyMembership::Enrolled(local)
+        );
         Ok(())
     }
 
     #[test]
     fn a_second_key_joins_a_second_keyring_beside_the_first() -> anyhow::Result<()> {
-        let first_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
         let (installation, first) = Installation::new().protect(&first_key)?;
         let installation = installation.join_with_vault(&first_key, &first)?;
-        let second_key = AppKey::generate()?;
+        let second_key = AppKey::generate();
         let (installation, second_local) = installation.protect(&second_key)?;
         let second = KeyringId::generate()?;
         let LocalKeyringState::Provisional(slot) = installation
@@ -454,10 +448,10 @@ mod tests {
 
     #[test]
     fn a_keyring_another_local_key_holds_is_not_joined_twice() -> anyhow::Result<()> {
-        let first_key = AppKey::generate()?;
+        let first_key = AppKey::generate();
         let (installation, first) = Installation::new().protect(&first_key)?;
         let installation = installation.join_with_vault(&first_key, &first)?;
-        let second_key = AppKey::generate()?;
+        let second_key = AppKey::generate();
         let (installation, _) = installation.protect(&second_key)?;
 
         let refused = binding(
@@ -468,14 +462,18 @@ mod tests {
         );
         assert!(matches!(
             refused,
-            Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal { keyring_id }) if keyring_id == first
+            Err(MultiDeviceError::ReplicatedKeyringAlreadyLocal)
         ));
+        assert_eq!(
+            installation.directory.keyring_for_app_key(&first_key)?,
+            AppKeyMembership::Enrolled(first)
+        );
         Ok(())
     }
 
     #[test]
     fn a_key_without_a_local_keyring_cannot_bind_an_invite() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let directory = KeyringDirectory::empty();
 
         assert_eq!(
@@ -522,7 +520,7 @@ mod tests {
 
     #[test]
     fn pending_keys_remain_adoptable_but_cannot_found_a_keyring() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, local) = Installation::new().protect(&key)?;
         let target = KeyringId::generate()?;
         let first = KeyringVaultEventId::parse(&format!("sha256u:{}", "a".repeat(43)))?;
@@ -577,7 +575,7 @@ mod tests {
 
     #[test]
     fn a_fresh_keyring_takes_the_name_setup_gives_it() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, local) = Installation::new().protect(&key)?;
 
         let directory = named(
@@ -593,7 +591,7 @@ mod tests {
 
     #[test]
     fn a_keyring_with_a_log_or_a_vault_keeps_its_name() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, local) = Installation::new().protect(&key)?;
 
         let with_log = named(
@@ -604,9 +602,14 @@ mod tests {
         );
         assert!(matches!(
             with_log,
-            Err(MultiDeviceError::KeyringAlreadyInUse { keyring_id }) if keyring_id == local
+            Err(MultiDeviceError::KeyringAlreadyInUse)
         ));
 
+        assert_eq!(
+            installation.directory.keyring_for_app_key(&key)?,
+            AppKeyMembership::Enrolled(local.clone())
+        );
+        assert_eq!(label_of(&installation.directory, &local)?, "Extension");
         let installation = installation.join_with_vault(&key, &local)?;
         let with_vault = named(
             installation.directory,
@@ -616,14 +619,44 @@ mod tests {
         );
         assert!(matches!(
             with_vault,
-            Err(MultiDeviceError::KeyringAlreadyInUse { .. })
+            Err(MultiDeviceError::KeyringAlreadyInUse)
         ));
         Ok(())
     }
 
     #[test]
+    fn naming_an_established_keyring_does_not_report_its_persisted_identifier() -> anyhow::Result<()>
+    {
+        let key = AppKey::generate();
+        let id = "idn_abcdefghijk";
+        let mut record = Keyring::create_with_app_key("Personal", &key, MemberLabelState::Unnamed)?;
+        record.keyring_id = KeyringId::parse(id)?;
+        let selection = crate::KeyringSelection::Selected(record.keyring_id.clone());
+        let directory = KeyringDirectory::from_records(vec![record], selection)?;
+        let marker = "untrusted-persisted-keyring-id";
+        let wire = directory.encode()?.replace(id, marker);
+        assert!(wire.contains(marker));
+        let loaded = KeyringDirectory::try_from(KeyringDirectoryV1::decode(&wire)?)?;
+        let Err(error) = loaded.fresh_keyring_for_naming(&FreshKeyringNaming {
+            app_key: &key,
+            label: "Family",
+            local_log: LocalKeyringLog::Replicated,
+        }) else {
+            anyhow::bail!("an established keyring was available for naming");
+        };
+        assert!(matches!(error, MultiDeviceError::KeyringAlreadyInUse));
+        assert_eq!(
+            serde_json::to_string(&crate::MultiDeviceErrorKind::from(&error))?,
+            r#""identityAlreadyInUse""#
+        );
+        assert!(!format!("{error:?}").contains(marker));
+        assert!(!error.to_string().contains(marker));
+        Ok(())
+    }
+
+    #[test]
     fn a_blank_name_is_refused() -> anyhow::Result<()> {
-        let key = AppKey::generate()?;
+        let key = AppKey::generate();
         let (installation, _) = Installation::new().protect(&key)?;
 
         assert!(matches!(

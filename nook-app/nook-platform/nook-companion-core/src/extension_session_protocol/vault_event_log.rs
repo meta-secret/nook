@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn export_request_requires_current_typed_grant_and_preserves_queue() -> anyhow::Result<()> {
-        let app = AppKey::generate()?;
+        let app = AppKey::generate();
         let signer = SigningIdentity::try_from("24".repeat(32).as_str())?;
         let request = ExtensionSessionRequest::ExportVaultEventLog(ExportVaultEventLogPayload {
             vault_store_id: StoreId::parse("store_abcdefghijk")?,

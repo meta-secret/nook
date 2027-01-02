@@ -5,6 +5,7 @@
 //! intentionally not part of the vault persistence boundary.
 
 use crate::NookDatabase;
+use crate::storage::{StorageError, error::StoreOperation};
 use nook_companion_core::{ExtensionPairingRecord, ExtensionPairingState};
 use rexie::{ObjectStore, Rexie, TransactionMode};
 
@@ -38,9 +39,7 @@ impl ExtensionPairingDatabase {
             .build()
             .await
             .map(|connection| ExtensionPairingDatabase { connection })
-            .map_err(|error| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_extension build error", error))
-            })
+            .map_err(|source| StoreOperation::ExtensionBuild.failed(source))
     }
 }
 
@@ -49,49 +48,34 @@ impl ExtensionPairingDatabase {
         let rexie = ExtensionPairingDatabase::open_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadOnly)
-            .map_err(|error| {
-                NookError::IndexedDb(format!(
-                    "{}: {:?}",
-                    "nook_extension transaction error", error
-                ))
-            })?;
-        let store = transaction.store(STORE).map_err(|error| {
-            NookError::IndexedDb(format!("{}: {:?}", "nook_extension store error", error))
-        })?;
-        let keys = store.get_all_keys(None, None).await.map_err(|error| {
-            NookError::IndexedDb(format!("{}: {:?}", "nook_extension get keys error", error))
-        })?;
-        let values = store.get_all(None, None).await.map_err(|error| {
-            NookError::IndexedDb(format!(
-                "{}: {:?}",
-                "nook_extension get values error", error
-            ))
-        })?;
-        transaction.done().await.map_err(|error| {
-            NookError::IndexedDb(format!(
-                "{}: {:?}",
-                "nook_extension transaction done error", error
-            ))
-        })?;
+            .map_err(|source| StoreOperation::ExtensionTransaction.failed(source))?;
+        let store = transaction
+            .store(STORE)
+            .map_err(|source| StoreOperation::ExtensionStore.failed(source))?;
+        let keys = store
+            .get_all_keys(None, None)
+            .await
+            .map_err(|source| StoreOperation::ExtensionGetKeys.failed(source))?;
+        let values = store
+            .get_all(None, None)
+            .await
+            .map_err(|source| StoreOperation::ExtensionGetValues.failed(source))?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(|source| StoreOperation::ExtensionTransactionDone.failed(source))?;
 
         let mut entries = HashMap::with_capacity(keys.len());
         for (key, value) in keys.into_iter().zip(values) {
-            let key: String = serde_wasm_bindgen::from_value(key).map_err(|error| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_extension key parse error", error))
-            })?;
-            let value: ExtensionPairingRecord =
-                serde_wasm_bindgen::from_value(value).map_err(|error| {
-                    NookError::IndexedDb(format!(
-                        "{}: {:?}",
-                        "nook_extension value parse error", error
-                    ))
-                })?;
+            let key: String = serde_wasm_bindgen::from_value(key)
+                .map_err(|source| StoreOperation::ExtensionKeyParse.failed(source))?;
+            let value: ExtensionPairingRecord = serde_wasm_bindgen::from_value(value)
+                .map_err(|source| StoreOperation::ExtensionValueParse.failed(source))?;
             entries.insert(key, value);
         }
         let state = ExtensionPairingState::from(entries);
-        state
-            .validate()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        state.validate().map_err(StorageError::PairingState)?;
         Ok(state)
     }
 }
@@ -114,50 +98,37 @@ impl ExtensionPairingDatabase {
             state,
             removed_keys,
         } = request;
-        state
-            .validate()
-            .map_err(|error| NookError::Database(error.to_string()))?;
+        state.validate().map_err(StorageError::PairingState)?;
         let rexie = ExtensionPairingDatabase::open_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!(
-                    "{}: {:?}",
-                    "nook_extension transaction error", error
-                ))
-            })?;
-        let store = transaction.store(STORE).map_err(|error| {
-            NookError::IndexedDb(format!("{}: {:?}", "nook_extension store error", error))
-        })?;
+            .map_err(|source| StoreOperation::ExtensionTransaction.failed(source))?;
+        let store = transaction
+            .store(STORE)
+            .map_err(|source| StoreOperation::ExtensionStore.failed(source))?;
         for key in removed_keys {
-            let key = serde_wasm_bindgen::to_value(key).map_err(|error| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_extension key error", error))
-            })?;
-            store.delete(key).await.map_err(|error| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_extension delete error", error))
-            })?;
+            let key = serde_wasm_bindgen::to_value(key)
+                .map_err(|source| StoreOperation::ExtensionKey.failed(source))?;
+            store
+                .delete(key)
+                .await
+                .map_err(|source| StoreOperation::ExtensionDelete.failed(source))?;
         }
         for entry in &state.entries {
-            let key = serde_wasm_bindgen::to_value(&entry.key).map_err(|error| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_extension key error", error))
-            })?;
-            let value = serde_wasm_bindgen::to_value(&entry.record).map_err(|error| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_extension serialize error", error))
-            })?;
-            store.put(&value, Some(&key)).await.map_err(|error| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_extension put error", error))
-            })?;
+            let key = serde_wasm_bindgen::to_value(&entry.key)
+                .map_err(|source| StoreOperation::ExtensionKey.failed(source))?;
+            let value = serde_wasm_bindgen::to_value(&entry.record)
+                .map_err(|source| StoreOperation::ExtensionSerialize.failed(source))?;
+            store
+                .put(&value, Some(&key))
+                .await
+                .map_err(|source| StoreOperation::ExtensionPut.failed(source))?;
         }
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!(
-                    "{}: {:?}",
-                    "nook_extension transaction done error", error
-                ))
-            })
+            .map_err(|source| StoreOperation::ExtensionTransactionDone.failed(source))
     }
 }
 
@@ -166,33 +137,23 @@ impl ExtensionPairingDatabase {
         let rexie = ExtensionPairingDatabase::open_db().await?;
         let transaction = rexie
             .transaction(&[STORE], TransactionMode::ReadWrite)
-            .map_err(|error| {
-                NookError::IndexedDb(format!(
-                    "{}: {:?}",
-                    "nook_extension transaction error", error
-                ))
-            })?;
-        let store = transaction.store(STORE).map_err(|error| {
-            NookError::IndexedDb(format!("{}: {:?}", "nook_extension store error", error))
-        })?;
+            .map_err(|source| StoreOperation::ExtensionTransaction.failed(source))?;
+        let store = transaction
+            .store(STORE)
+            .map_err(|source| StoreOperation::ExtensionStore.failed(source))?;
         for key in keys {
-            let key = serde_wasm_bindgen::to_value(key).map_err(|error| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_extension key error", error))
-            })?;
-            store.delete(key).await.map_err(|error| {
-                NookError::IndexedDb(format!("{}: {:?}", "nook_extension delete error", error))
-            })?;
+            let key = serde_wasm_bindgen::to_value(key)
+                .map_err(|source| StoreOperation::ExtensionKey.failed(source))?;
+            store
+                .delete(key)
+                .await
+                .map_err(|source| StoreOperation::ExtensionDelete.failed(source))?;
         }
         transaction
             .done()
             .await
             .and_then(NookDatabase::require_commit)
-            .map_err(|error| {
-                NookError::IndexedDb(format!(
-                    "{}: {:?}",
-                    "nook_extension transaction done error", error
-                ))
-            })
+            .map_err(|source| StoreOperation::ExtensionTransactionDone.failed(source))
     }
 }
 
@@ -255,7 +216,7 @@ mod wasm_idb_tests {
         state.entries.extend(stored.entries);
         assert!(matches!(
             ExtensionPairingDatabase::write_all(&state).await,
-            Err(NookError::Database(_))
+            Err(NookError::Storage(StorageError::PairingState(_)))
         ));
         assert!(
             ExtensionPairingDatabase::read_all()
@@ -274,8 +235,8 @@ mod tests {
     use nook_auth2::StoreId;
     use nook_companion_core::{
         EXTENSION_GRANT_KEY_PREFIX as GRANT_KEY_PREFIX, ExtensionConnectScope,
-        ExtensionPairingApprovalEpochMilliseconds, ExtensionPairingStateError,
-        ExtensionPairingVaultType, StoredExtensionPairingGrant,
+        ExtensionPairingApprovalEpochMilliseconds, ExtensionPairingVaultType,
+        StoredExtensionPairingGrant,
     };
     use wasm_bindgen_test::wasm_bindgen_test;
 
@@ -303,15 +264,15 @@ mod tests {
         );
 
         let state = ExtensionPairingState::from(entries);
-        assert_eq!(
-            state.validate(),
-            Err(ExtensionPairingStateError::InvalidGrant)
+        use std::error::Error;
+        assert!(
+            matches!(state.validate(), Err(error) if error.source().is_some_and(|cause| cause.is::<nook_auth2::ValidationError>()))
         );
     }
 
     #[wasm_bindgen_test]
     fn accepts_an_empty_pairing_state() {
         let state = ExtensionPairingState::from(HashMap::new());
-        assert_eq!(state.validate(), Ok(()));
+        assert!(state.validate().is_ok());
     }
 }

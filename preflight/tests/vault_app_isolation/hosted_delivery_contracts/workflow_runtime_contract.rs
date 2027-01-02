@@ -7,13 +7,13 @@ pub(super) struct WorkflowRuntimeContract<'a> {
 }
 
 impl WorkflowRuntimeContract<'_> {
-    pub(super) fn assert_contract(&self) {
+    pub(super) fn assert_contract(&self) -> anyhow::Result<()> {
         let root = self.root;
         for workflow in [
             ".github/workflows/main.yml",
             ".github/workflows/release.yml",
         ] {
-            let content = root.read(workflow);
+            let content = root.read(workflow)?;
             for run_scoped_image in [
                 "DOCKER_IMAGE: nook-web:run-${{ github.run_id }}-${{ github.run_attempt }}",
                 "DOCKER_E2E_IMAGE: nook-web-e2e:run-${{ github.run_id }}-${{ github.run_attempt }}",
@@ -24,11 +24,11 @@ impl WorkflowRuntimeContract<'_> {
                 );
             }
         }
-        let pr = root.read(".github/workflows/pr.yml");
-        let main = root.read(".github/workflows/main.yml");
-        let release = root.read(".github/workflows/release.yml");
-        let ecosystem = root.read(".github/workflows/rust-ecosystem-checks.yml");
-        let ecosystem_entry = root.read(".github/workflows/ci.yml");
+        let pr = root.read(".github/workflows/pr.yml")?;
+        let main = root.read(".github/workflows/main.yml")?;
+        let release = root.read(".github/workflows/release.yml")?;
+        let ecosystem = root.read(".github/workflows/rust-ecosystem-checks.yml")?;
+        let ecosystem_entry = root.read(".github/workflows/ci.yml")?;
         assert!(
             pr.matches("(vars.NOOK_CONTAINER_RUNS_ON || 'nook-k0s-container') || 'ubuntu-latest'")
                 .count()
@@ -101,20 +101,22 @@ impl WorkflowRuntimeContract<'_> {
                 "Main browser jobs must seed the runner workspace action tree before entering the prepared image source inside the script"
             );
         }
-        self.assert_native_build_envelope();
-        self.assert_wasm_build_envelope();
-        self.assert_untrusted_boundaries();
+        self.assert_native_build_envelope()?;
+        self.assert_wasm_build_envelope()?;
+        self.assert_untrusted_boundaries()?;
+        Ok(())
     }
 
-    fn assert_native_build_envelope(&self) {
+    fn assert_native_build_envelope(&self) -> anyhow::Result<()> {
         let root = self.root;
-        let pr = root.read(".github/workflows/pr.yml");
+        let pr = root.read(".github/workflows/pr.yml")?;
         assert_eq!(pr.matches("    runs-on:").count(), 5);
         assert_eq!(pr.matches("Connect trusted persistent BuildKit").count(), 2);
         assert!(pr.contains("timeout-minutes: 240"));
+        Ok(())
     }
 
-    fn assert_wasm_build_envelope(&self) {
+    fn assert_wasm_build_envelope(&self) -> anyhow::Result<()> {
         let root = self.root;
         for (workflow, end_marker, required_steps) in [(
             ".github/workflows/main.yml",
@@ -129,7 +131,7 @@ impl WorkflowRuntimeContract<'_> {
                 "uses: ./.github/actions/nook-cache-telemetry",
             ],
         )] {
-            let workflow_source = root.read(workflow);
+            let workflow_source = root.read(workflow)?;
             let wasm_job = workflow_source
                 .split_once("  web:\n")
                 .and_then(|(_, remainder)| remainder.split_once(end_marker).map(|(job, _)| job))
@@ -146,7 +148,7 @@ impl WorkflowRuntimeContract<'_> {
             }
         }
 
-        let ecosystem_source = root.read(".github/workflows/rust-ecosystem-checks.yml");
+        let ecosystem_source = root.read(".github/workflows/rust-ecosystem-checks.yml")?;
         let Some((_, ecosystem_job)) = ecosystem_source.split_once("  checks:\n") else {
             panic!("rust ecosystem workflow must define its aggregated job");
         };
@@ -155,15 +157,16 @@ impl WorkflowRuntimeContract<'_> {
                 && ecosystem_job.contains("task docker:ecosystem:check"),
             "concurrent ecosystem checks must retain their bounded fifteen-minute envelope"
         );
+        Ok(())
     }
 
-    fn assert_untrusted_boundaries(&self) {
+    fn assert_untrusted_boundaries(&self) -> anyhow::Result<()> {
         let root = self.root;
         for workflow in [
             ".github/workflows/repository-policy.yml",
             ".github/workflows/web-research.yml",
         ] {
-            let source = root.read(workflow);
+            let source = root.read(workflow)?;
             assert!(
                 source.contains(
                     "isolated-cache-write: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}",
@@ -171,8 +174,8 @@ impl WorkflowRuntimeContract<'_> {
                 "{workflow} must not request PR-isolated cache writes for push or input-free manual events"
             );
         }
-        let research = root.read(".github/workflows/web-research.yml");
-        let repository_policy = root.read(".github/workflows/repository-policy.yml");
+        let research = root.read(".github/workflows/web-research.yml")?;
+        let repository_policy = root.read(".github/workflows/repository-policy.yml")?;
         for (workflow, source) in [
             ("web research", &research),
             ("repository policy", &repository_policy),
@@ -191,5 +194,6 @@ impl WorkflowRuntimeContract<'_> {
                 && research.contains("without deployment credentials"),
             "untrusted research PRs must retain secret-free hosted validation"
         );
+        Ok(())
     }
 }

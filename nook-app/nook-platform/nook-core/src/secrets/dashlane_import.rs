@@ -6,30 +6,143 @@
 //! Dashlane CSV / CSV-ZIP conversion into Nook's typed plaintext secret model.
 mod archive;
 mod rows;
+use super::import_support::csv_reader::CsvIssuerError;
 use crate::SecretValue;
 use archive::DashlaneArchive;
 
-use super::import_support::archive::{ArchiveError, CsvExport, CsvExportError};
+use super::import_support::archive::{ArchiveError, CsvExport, CsvExportError, EntryError};
+use super::import_support::csv_reader::RequiredPasswordHeader;
+use super::import_support::{CsvExportColumn, CsvHeaders};
 use thiserror::Error;
+
+/// Required headers across the supported Dashlane CSV categories.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::Display, strum::EnumString)]
+#[strum(serialize_all = "lowercase")]
+pub enum DashlaneColumn {
+    Username,
+    Password,
+    Title,
+    Note,
+    Type,
+}
+
+impl DashlaneColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Username | Self::Title | Self::Note | Self::Type => headers.find_variant(self),
+            Self::Password => RequiredPasswordHeader::Standard(headers).find(),
+        }
+    }
+
+    fn require(self, headers: &CsvHeaders) -> Result<usize, DashlaneImportError> {
+        self.find(headers)
+            .required(DashlaneImportError::MissingColumn(self))
+    }
+}
+
+// Credential title and note aliases do not apply to the required secure-note headers.
+enum DashlaneOptionalColumn {
+    Username2,
+    Username3,
+    CredentialTitle,
+    CredentialNote,
+    Url,
+    Category,
+    OtpSecret,
+    OtpUrl,
+    AccountName,
+    AccountHolder,
+    CardNumber,
+    Code,
+    ExpirationMonth,
+    ExpirationYear,
+    DocumentNumber,
+    DocumentName,
+    IssueDate,
+    ExpirationDate,
+    PlaceOfIssue,
+    FirstName,
+    MiddleName,
+    LastName,
+    DateOfBirth,
+    ItemName,
+    Address,
+    AddressApartment,
+    City,
+    State,
+    Zip,
+    Country,
+    AccountNumber,
+    RoutingNumber,
+    IssuingBank,
+}
+
+impl DashlaneOptionalColumn {
+    fn find(self, headers: &CsvHeaders) -> CsvExportColumn {
+        match self {
+            Self::Username2 => headers.find(&["username2"]),
+            Self::Username3 => headers.find(&["username3"]),
+            Self::CredentialTitle => headers.find(&["title", "name"]),
+            Self::CredentialNote => headers.find(&["note", "notes"]),
+            Self::Url => headers.find(&["url", "website"]),
+            Self::Category => headers.find(&["category", "folder"]),
+            Self::OtpSecret => headers.find(&["otpSecret", "otp_secret"]),
+            Self::OtpUrl => headers.find(&["otpUrl", "otp_url"]),
+            Self::AccountName => headers.find(&["account_name", "account name"]),
+            Self::AccountHolder => headers.find(&["account_holder", "account holder"]),
+            Self::CardNumber => headers.find(&["cc_number", "cc number"]),
+            Self::Code => headers.find(&["code", "cvv"]),
+            Self::ExpirationMonth => headers.find(&["expiration_month", "expiration month"]),
+            Self::ExpirationYear => headers.find(&["expiration_year", "expiration year"]),
+            Self::DocumentNumber => headers.find(&["number"]),
+            Self::DocumentName => headers.find(&["name"]),
+            Self::IssueDate => headers.find(&["issue_date"]),
+            Self::ExpirationDate => headers.find(&["expiration_date"]),
+            Self::PlaceOfIssue => headers.find(&["place_of_issue"]),
+            Self::FirstName => headers.find(&["first_name"]),
+            Self::MiddleName => headers.find(&["middle_name"]),
+            Self::LastName => headers.find(&["last_name"]),
+            Self::DateOfBirth => headers.find(&["date_of_birth"]),
+            Self::ItemName => headers.find(&["item_name"]),
+            Self::Address => headers.find(&["address"]),
+            Self::AddressApartment => headers.find(&["address_apartment"]),
+            Self::City => headers.find(&["city"]),
+            Self::State => headers.find(&["state"]),
+            Self::Zip => headers.find(&["zip"]),
+            Self::Country => headers.find(&["country"]),
+            Self::AccountNumber => headers.find(&["account_number", "account number"]),
+            Self::RoutingNumber => headers.find(&["routing_number", "routing number"]),
+            Self::IssuingBank => headers.find(&["issuing_bank", "bank_name"]),
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum DashlaneArchiveError {
+    #[error("expected UTF-8 CSV or a Dashlane CSV ZIP archive")]
+    InvalidText(#[source] CsvExportError),
+    #[error("invalid export contents")]
+    InvalidContents(#[source] CsvExportError),
+}
 
 #[derive(Debug, Error)]
 pub enum DashlaneImportError {
     #[error("The Dashlane export is too large to import safely.")]
-    ExportTooLarge,
+    ExportTooLarge(#[source] CsvExportError),
     #[error("The Dashlane CSV export is too large to import safely.")]
-    CsvTooLarge,
+    CsvTooLarge(#[source] CsvExportError),
     #[error("The Dashlane CSV contains too many rows to import safely.")]
     TooManyRecords,
     #[error("This Dashlane archive does not contain a supported CSV export.")]
     MissingSupportedCsv,
     #[error("This is not a valid Dashlane ZIP archive: {0}")]
-    InvalidArchive(String),
+    InvalidArchive(#[from] DashlaneArchiveError),
     #[error("This is not a Dashlane CSV export. The {0} column is missing.")]
-    MissingColumn(&'static str),
+    MissingColumn(DashlaneColumn),
     #[error("The Dashlane CSV is invalid: {0}")]
     InvalidCsv(#[from] csv::Error),
     #[error("The bundled authenticator issuer catalog is invalid: {0}")]
-    InvalidIssuerCatalog(#[from] crate::AuthenticatorIssuerHostsError),
+    InvalidIssuerCatalog(#[from] CsvIssuerError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,26 +190,23 @@ impl DashlaneExport<'_> {
 impl From<CsvExportError> for DashlaneImportError {
     fn from(error: CsvExportError) -> Self {
         match error {
-            CsvExportError::Archive(error) => Self::from(error),
-            CsvExportError::InvalidText => {
-                Self::InvalidArchive("expected UTF-8 CSV or a Dashlane CSV ZIP archive".to_owned())
+            CsvExportError::Archive(ArchiveError::TooLarge) => Self::ExportTooLarge(error),
+            CsvExportError::CsvTooLarge(_)
+            | CsvExportError::Entry(EntryError::TooLarge | EntryError::Size(_)) => {
+                Self::CsvTooLarge(error)
             }
-            CsvExportError::CsvTooLarge => Self::CsvTooLarge,
-        }
-    }
-}
-impl From<ArchiveError> for DashlaneImportError {
-    fn from(error: ArchiveError) -> Self {
-        match error {
-            ArchiveError::TooLarge => Self::ExportTooLarge,
-            ArchiveError::Invalid => Self::InvalidArchive("invalid export contents".to_owned()),
+            CsvExportError::InvalidText(_) => DashlaneArchiveError::InvalidText(error).into(),
+            CsvExportError::Archive(ArchiveError::Invalid(_))
+            | CsvExportError::Entry(
+                EntryError::Invalid(_) | EntryError::Read(_) | EntryError::Missing { .. },
+            ) => DashlaneArchiveError::InvalidContents(error).into(),
         }
     }
 }
 #[cfg(test)]
 mod tests {
     use super::archive::tests::{DashlaneZipFixture, ZipFixtureEntry};
-    use super::{DashlaneExport, DashlaneImportError};
+    use super::{DashlaneArchiveError, DashlaneColumn, DashlaneExport, DashlaneImportError};
     use crate::SecretValue;
 
     #[test]
@@ -177,10 +287,20 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_csv_and_imports_known_archive_entries() -> anyhow::Result<()> {
-        assert!(matches!(
-            DashlaneExport::from(b"name,login,secret\nExample,alice,password\n".as_slice()).plan(),
-            Err(DashlaneImportError::MissingColumn("username"))
-        ));
+        for csv in [
+            "name,login,secret\nExample,alice,password\n",
+            "username,secret\n",
+        ] {
+            let Err(error @ DashlaneImportError::MissingColumn(DashlaneColumn::Username)) =
+                DashlaneExport::from(csv.as_bytes()).plan()
+            else {
+                anyhow::bail!("unsupported headers must use the username diagnostic")
+            };
+            assert_eq!(
+                error.to_string(),
+                "This is not a Dashlane CSV export. The username column is missing."
+            );
+        }
         let missing = DashlaneZipFixture {
             entries: &[ZipFixtureEntry {
                 name: "loyaltyCards.csv",
@@ -210,17 +330,28 @@ mod tests {
 
     #[test]
     fn invalid_utf8_and_zip_signatures_keep_distinct_error_paths() {
-        match DashlaneExport::from([0xff].as_slice()).plan() {
-            Err(DashlaneImportError::InvalidArchive(message)) => {
-                assert_eq!(message, "expected UTF-8 CSV or a Dashlane CSV ZIP archive");
-            }
-            _ => panic!("invalid UTF-8 must use the export decoding error"),
-        }
+        let Err(error @ DashlaneImportError::InvalidArchive(DashlaneArchiveError::InvalidText(_))) =
+            DashlaneExport::from([0xff].as_slice()).plan()
+        else {
+            panic!("invalid UTF-8 must use the export decoding error")
+        };
+        assert_eq!(
+            error.to_string(),
+            "This is not a valid Dashlane ZIP archive: expected UTF-8 CSV or a Dashlane CSV ZIP archive"
+        );
         for magic in [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"] {
-            assert!(matches!(
-                DashlaneExport::from(magic.as_slice()).plan(),
-                Err(DashlaneImportError::InvalidArchive(_))
-            ));
+            let Err(
+                error @ DashlaneImportError::InvalidArchive(DashlaneArchiveError::InvalidContents(
+                    _,
+                )),
+            ) = DashlaneExport::from(magic.as_slice()).plan()
+            else {
+                panic!("invalid ZIP must use the archive contents error")
+            };
+            assert_eq!(
+                error.to_string(),
+                "This is not a valid Dashlane ZIP archive: invalid export contents"
+            );
         }
     }
 }

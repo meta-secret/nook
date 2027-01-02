@@ -96,7 +96,7 @@ impl TryFrom<RecoveryPassphraseError> for NookRecoveryWordsCheck {
             RecoveryPassphraseError::WordCount { expected, typed } => {
                 Ok(Self::WrongWordCount { expected, typed })
             }
-            RecoveryPassphraseError::NotTheShownWords | RecoveryPassphraseError::WrongWords => {
+            RecoveryPassphraseError::NotTheShownWords | RecoveryPassphraseError::WrongWords(_) => {
                 Ok(Self::WrongWords)
             }
             RecoveryPassphraseError::LabelRequired
@@ -214,12 +214,16 @@ impl NookVaultManager {
             }
         };
         drop(typed);
-        let write = match (self.current_keyring_state().await, self.unlocked_app_key()) {
-            (Ok(state), Ok(app_key)) => confirmed.recording(&RecoveryPassphraseRecording {
+        let signing = self
+            .current_keyring_state()
+            .await
+            .and_then(|state| self.unlocked_app_key().map(|app_key| (state, app_key)));
+        let write = match signing {
+            Ok((state, app_key)) => confirmed.recording(&RecoveryPassphraseRecording {
                 state: &state,
                 adder: &app_key,
             }),
-            (Err(error), _) | (Ok(_), Err(error)) => {
+            Err(error) => {
                 self.recovery_passphrase =
                     RecoveryEnrollment::from(PendingRecoveryPassphrase::from(confirmed));
                 return Err(error.into());

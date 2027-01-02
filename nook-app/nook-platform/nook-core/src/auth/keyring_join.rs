@@ -19,7 +19,8 @@ use nook_auth2::{
     KeyringInvitationBindingRequest, LocalKeyringLog, MultiDeviceError,
 };
 use nook_event_log::{
-    EventError, KeyringControlOperation, KeyringControlState, KeyringMemberKeys, SigningIdentity,
+    EventError, KeyringControlError, KeyringControlOperation, KeyringControlState,
+    KeyringMemberKeys, SigningIdentity,
 };
 
 mod admission;
@@ -106,11 +107,10 @@ impl KeyringJoinKey<'_> {
                 local_log: self.local_log,
             }) {
             Ok(KeyringInvitationBinding::Adopt { .. }) => Ok(KeyringConnectionKey::CurrentAppKey),
-            Ok(KeyringInvitationBinding::AlreadyBound) => Err(EventError::KeyringControlInvalid(
-                "this browser already belongs to the keyring".to_owned(),
-            )
-            .into()),
-            Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring { .. }) => {
+            Ok(KeyringInvitationBinding::AlreadyBound) => {
+                Err(EventError::from(KeyringControlError::AlreadyBound).into())
+            }
+            Err(MultiDeviceError::AppKeyBelongsToAnotherKeyring) => {
                 Ok(KeyringConnectionKey::NewAppKey)
             }
             Err(refused) => Err(refused.into()),
@@ -185,10 +185,7 @@ impl KeyringJoinCompletion<'_> {
                 if member.keys.signing_public_key
                     != crate::DeviceSigningPublicKey::from(self.signer)
                 {
-                    return Err(MultiDeviceError::PasskeySignerNotListed {
-                        keyring_id: self.state.keyring_id.to_string(),
-                    }
-                    .into());
+                    return Err(MultiDeviceError::PasskeySignerNotListed.into());
                 }
                 Ok(KeyringJoinCompletionPlan::Join(
                     self.directory
@@ -199,14 +196,12 @@ impl KeyringJoinCompletion<'_> {
                         })?,
                 ))
             }
-            InstallationStanding::Revoked => Err(EventError::KeyringControlInvalid(
-                "this app key was removed from the keyring".to_owned(),
-            )
-            .into()),
-            InstallationStanding::NotListed => Err(EventError::KeyringControlInvalid(
-                "the keyring log holds no join request from this app key".to_owned(),
-            )
-            .into()),
+            InstallationStanding::Revoked => {
+                Err(EventError::from(KeyringControlError::AppRemoved).into())
+            }
+            InstallationStanding::NotListed => {
+                Err(EventError::from(KeyringControlError::JoinNotRequested).into())
+            }
         }
     }
 }
@@ -241,7 +236,7 @@ mod tests {
     impl Device {
         fn new() -> anyhow::Result<Self> {
             Ok(Self {
-                app: AppKey::generate()?,
+                app: AppKey::generate(),
                 signer: SigningIdentity::generate()?.0,
             })
         }
@@ -385,7 +380,7 @@ mod tests {
 
     impl Browser {
         fn with_keyring_in_use_and(asking: &Device) -> anyhow::Result<Self> {
-            let in_use_key = AppKey::generate()?;
+            let in_use_key = AppKey::generate();
             let created = KeyringDirectory::empty().create_keyring(KeyringCreation {
                 label: "Personal",
                 app_key: &in_use_key,
@@ -644,7 +639,7 @@ mod tests {
             .map(|(store_id, _)| store_id.clone())
             .ok_or_else(|| anyhow::anyhow!("the keyring keeps two vaults"))?;
         let rotated = VaultKeys::generate()?;
-        let other = AppKey::generate()?;
+        let other = AppKey::generate();
         let recipient = other.public_key();
         keyring.append_by_founder(vec![KeyringControlOperation::VaultDekGranted {
             store_id: store_id.clone(),

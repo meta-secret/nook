@@ -1,5 +1,8 @@
 //! Untrusted offscreen response decoding with requested-vault binding.
-use super::{ExtensionGrantAuthority, StoreId, StoredExtensionPairingGrant};
+use super::{
+    ExtensionGrantAuthority, ExtensionPairingStateError, StoreId, StoredExtensionPairingGrant,
+};
+use nook_auth2::JsonInputError;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
@@ -27,7 +30,10 @@ impl From<String> for GrantAuthorityResponseJson {
 
 #[derive(Debug, thiserror::Error)]
 #[error("invalid extension grant authority response")]
-pub struct GrantAuthorityResponseError;
+pub enum GrantAuthorityResponseError {
+    Decode(#[from] JsonInputError),
+    Authority(#[from] ExtensionPairingStateError),
+}
 
 impl GrantAuthorityResponseJson {
     pub fn decode(
@@ -36,7 +42,7 @@ impl GrantAuthorityResponseJson {
     ) -> Result<ExtensionGrantAuthority, GrantAuthorityResponseError> {
         let Self(response) = self;
         let wire: GrantAuthorityResponseWire =
-            serde_json::from_str(&response).map_err(|_| GrantAuthorityResponseError)?;
+            serde_json::from_str(&response).map_err(JsonInputError::from)?;
         let result = match wire {
             GrantAuthorityResponseWire::NoMatchingAuthority {} => {
                 ExtensionGrantAuthority::NoMatchingAuthority
@@ -48,9 +54,7 @@ impl GrantAuthorityResponseJson {
                 ExtensionGrantAuthority::InvalidStoredAuthority
             }
             GrantAuthorityResponseWire::Authorized { grant } => {
-                let verified = grant
-                    .authorize(requested)
-                    .map_err(|_| GrantAuthorityResponseError)?;
+                let verified = grant.authorize(requested)?;
                 ExtensionGrantAuthority::Authorized(Box::new(verified))
             }
         };

@@ -4,10 +4,11 @@
     forbid(invalid_unowned_function_suppression)
 )]
 //! Original CSV reader and admitted columns consume ordered conversion.
+use super::super::import_support::archive::CsvExportError;
 use super::super::import_support::{
     CsvHeaders, CsvRecordFields, ImportMetadata, ImportMetadataEntry, SourceLabelMetadata,
 };
-use super::{ApplePasswordsImportError, ApplePasswordsImportPlan};
+use super::{ApplePasswordsColumn, ApplePasswordsImportError, ApplePasswordsImportPlan};
 use crate::AuthenticatorSecret;
 use crate::secrets::import_support::CsvExportColumn;
 use csv::StringRecord;
@@ -17,6 +18,14 @@ use crate::secrets::import_support::csv_reader::{
     BoundCsv, BoundedCsv, CsvAdmission, CsvCredential, CsvRow, CsvRowPolicy, CsvSchema,
     ExportedOtp, LoginFields, RequiredPasswordColumn, RequiredPasswordHeader,
 };
+
+#[derive(Clone, Copy, PartialEq, Eq, strum::EnumString)]
+#[strum(ascii_case_insensitive)]
+enum OptionalApplePasswordsColumn {
+    Notes,
+    OtpAuth,
+}
+
 #[derive(Clone, Copy)]
 struct ApplePasswordColumns {
     title: usize,
@@ -62,8 +71,7 @@ impl<'a> ApplePasswordsCsvInput<'a> {
         self.check()?.collect()
     }
     fn check(self) -> Result<CheckedApplePasswordsCsv<'a>, ApplePasswordsImportError> {
-        let csv =
-            BoundedCsv::try_from(self.text).map_err(|_| ApplePasswordsImportError::CsvTooLarge)?;
+        let csv = BoundedCsv::try_from(self.text).map_err(CsvExportError::from)?;
         CheckedApplePasswordsCsv::try_from(csv)
     }
 }
@@ -95,20 +103,22 @@ impl TryFrom<&StringRecord> for ApplePasswordColumns {
     type Error = ApplePasswordsImportError;
     fn try_from(record: &StringRecord) -> Result<Self, Self::Error> {
         let headers = CsvHeaders::from(record);
+        let required = |column: ApplePasswordsColumn| {
+            headers
+                .find_variant(column)
+                .required(ApplePasswordsImportError::MissingColumn(column))
+        };
         Ok(Self {
-            title: headers
-                .find(&["Title"])
-                .required(ApplePasswordsImportError::MissingColumn("Title"))?,
-            url: headers
-                .find(&["URL"])
-                .required(ApplePasswordsImportError::MissingColumn("URL"))?,
-            username: headers
-                .find(&["Username"])
-                .required(ApplePasswordsImportError::MissingColumn("Username"))?,
-            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Standard(&headers))
-                .map_err(|_| ApplePasswordsImportError::MissingColumn("Password"))?,
-            notes: headers.find(&["Notes"]),
-            otp_auth: headers.find(&["OTPAuth"]),
+            title: required(ApplePasswordsColumn::Title)?,
+            url: required(ApplePasswordsColumn::Url)?,
+            username: required(ApplePasswordsColumn::Username)?,
+            password: RequiredPasswordHeader::Standard(&headers)
+                .find()
+                .require_password(ApplePasswordsImportError::MissingColumn(
+                    ApplePasswordsColumn::Password,
+                ))?,
+            notes: headers.find_variant(OptionalApplePasswordsColumn::Notes),
+            otp_auth: headers.find_variant(OptionalApplePasswordsColumn::OtpAuth),
         })
     }
 }
@@ -171,16 +181,20 @@ impl CsvSchema for ApplePasswordColumns {
 
 #[cfg(test)]
 mod tests {
-    use super::{ApplePasswordsCsvInput, ApplePasswordsImportError};
+    use super::{ApplePasswordsColumn, ApplePasswordsCsvInput, ApplePasswordsImportError};
     use crate::SecretValue;
 
     #[test]
     fn required_column_order_and_duplicate_first_match_are_preserved() -> anyhow::Result<()> {
         for (csv, expected) in [
-            ("Other\n", "Title"),
-            ("Title\n", "URL"),
-            ("Title,URL\n", "Username"),
-            ("Title,URL,Username\n", "Password"),
+            ("Other\n", ApplePasswordsColumn::Title),
+            ("Title\n", ApplePasswordsColumn::Url),
+            ("Title,URL\n", ApplePasswordsColumn::Username),
+            ("Title,URL,Username\n", ApplePasswordsColumn::Password),
+            (
+                "Title,URL,Username,secret\n",
+                ApplePasswordsColumn::Password,
+            ),
         ] {
             match ApplePasswordsCsvInput::from(csv).plan() {
                 Err(ApplePasswordsImportError::MissingColumn(column)) => {
@@ -189,14 +203,17 @@ mod tests {
                 _ => anyhow::bail!("missing required column must reject"),
             }
         }
-        let plan = ApplePasswordsCsvInput::from(
-            "Title,URL,Username,Password,Password\nExample,,alice,first,second\n",
-        )
+        let plan = ApplePasswordsCsvInput::from(concat!(
+            "Title,URL,Username,Password,Password,Notes,Notes,OTP_Auth,OTPAuth\n",
+            "Example,,alice,first,second,kept,ignored,,invalid\n",
+        ))
         .plan()?;
         let [SecretValue::Login(login)] = plan.items.as_slice() else {
             anyhow::bail!("expected login")
         };
         assert_eq!(login.password, "first");
+        assert_eq!(login.notes, "kept");
+        assert_eq!(plan.skipped_unsupported, 0.into());
         Ok(())
     }
 }

@@ -4,6 +4,7 @@ use crate::{
     AuthProvidersSnapshot, MultiDeviceError, SentinelGenesisRequest, SentinelGenesisShareDelivery,
     StorageProvider, StoredProvider,
 };
+use nook_auth2::SentinelPayloadError;
 
 /// Inputs for one structurally admitted package. This does not verify delivery signatures.
 /// ```compile_fail
@@ -63,7 +64,9 @@ impl AuthProvidersSnapshot {
     fn onboarding_provider(&self) -> Result<&StorageProvider, MultiDeviceError> {
         match self.providers.as_slice() {
             [provider] => provider.onboarding_cloud_mount(),
-            _ => Err(MultiDeviceError::InvalidSentinelGenesisPayload),
+            _ => Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                SentinelPayloadError::Invalid,
+            )),
         }
     }
 }
@@ -74,7 +77,9 @@ impl StorageProvider {
         match self.provider {
             StoredProvider::Github(_) | StoredProvider::OauthFile(_) => Ok(self),
             StoredProvider::Local {} | StoredProvider::LocalFolder(_) | StoredProvider::S3(_) => {
-                Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+                Err(MultiDeviceError::InvalidSentinelGenesisPayload(
+                    SentinelPayloadError::Invalid,
+                ))
             }
         }
     }
@@ -149,7 +154,7 @@ mod tests {
                     provider_snapshot: &snapshot,
                 }
                 .create(),
-                Err(MultiDeviceError::InvalidSentinelGenesisPayload)
+                Err(MultiDeviceError::InvalidSentinelGenesisPayload(_))
             ));
         }
         Ok(())

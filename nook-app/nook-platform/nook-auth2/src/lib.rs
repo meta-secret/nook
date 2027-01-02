@@ -113,7 +113,7 @@ pub use auth::{
     PasswordCharacterCount, PasswordWorkFactor, SentinelParticipantCount, SentinelRecordCount,
     SentinelShareCount, SentinelShareIndex, SentinelThreshold,
 };
-pub use nook_authenticator_domain::PasskeyDeviceProtectionMode;
+pub use nook_authenticator_domain::{AuthenticatorDomainError, PasskeyDeviceProtectionMode};
 pub mod multi_device_api {
     pub use crate::auth::multi_device::{
         AppKey, AuthEnvelopes, AuthRecordIssuance, ConnectAccessStatus, DeviceJoinStatus,
@@ -129,8 +129,7 @@ pub use auth::recovery_passphrase::{
     RecoveryPassphraseError, RecoveryPassphraseErrorKind, RecoveryPhrase, RecoverySealedSecret,
     RecoverySecret, RecoveryStrength, RecoveryStrengthV1, RecoveryStrengthVersions, RecoveryWord,
     RecoveryWordCount, RecoveryWordDraw, RecoveryWordPosition, RecoveryWordSample,
-    RecoveryWordSuggestions, RecoveryWordTyping, TypedRecoveryWord, TypedRecoveryWords,
-    UnknownRecoveryWord,
+    RecoveryWordSuggestions, RecoveryWordTyping, TypedRecoveryWords, UnknownRecoveryWord,
 };
 pub use auth::sentinel_genesis::{
     CheckedSentinelGenesisDelivery, CheckedSentinelGenesisResponse, ReadySentinelGenesis,
@@ -146,13 +145,23 @@ pub use auth::sentinel_unlock::{
     SentinelUnlockResponse, SentinelUnlockSession, SentinelUnlockStatus, SentinelUnlockVersion,
 };
 pub use crypto::vault_crypto::VaultCrypto;
+pub use errors::ProtectionFieldError as Base64Failure;
 pub use errors::{
-    AgeCryptoError, AgeCryptoErrorKind, DeviceKeyProtectionError, DeviceKeyProtectionErrorKind,
-    DeviceKeyProtectionResult, EnrollmentError, EnrollmentErrorKind, EnrollmentResult,
-    MultiDeviceError, MultiDeviceErrorKind, MultiDeviceResult, PasswordError, PasswordErrorKind,
-    PasswordResult, SecretPayloadError, SecretPayloadErrorKind, SecretPayloadResult,
-    UnsupportedProtocolVersion, ValidationError, ValidationKind, ValidationResult,
-    VaultCryptoError, VaultCryptoErrorKind, VaultCryptoResult,
+    AgeCryptoError, AgeCryptoErrorKind, AgeEncryptionSetupError, AgeHeaderError, AgeReadError,
+    AuthenticatorIssuerHostsError, AuthenticatorSecretError, AuthenticatorUriError,
+    CalendarDateError, CompressedPayloadError, CreditCardExpirationError, DeviceIdentityError,
+    DeviceIdentityFailure, DeviceKeyDecryptionError, DeviceKeyDerivationError,
+    DeviceKeyProtectionError, DeviceKeyProtectionErrorKind, DeviceKeyProtectionField,
+    DeviceKeyProtectionResult, DeviceKeyRandomError, DirectoryEncodingError,
+    EncodedDeviceKeyProtectionField, EnrollmentCodeError, EnrollmentDecryptionError,
+    EnrollmentError, EnrollmentErrorKind, EnrollmentField, EnrollmentParameterError,
+    EnrollmentRandomError, EnrollmentResult, JsonFailure, JsonInputError, MultiDeviceError,
+    MultiDeviceErrorKind, MultiDeviceResult, PasswordError, PasswordErrorKind, PasswordResult,
+    PayloadWriteError, ProtectionFieldError, RecoverySealError, SentinelHexError,
+    SentinelPayloadError, SentinelShareError, SentinelSignatureError, SentinelThresholdError,
+    SharedGrantError, SigningSeedError, SymmetricKeyError, UnsupportedProtocolVersion,
+    ValidationError, ValidationKind, ValidationResult, VaultCryptoError, VaultCryptoErrorKind,
+    VaultCryptoResult, VaultDecryptionSetupError,
 };
 pub use ids::{
     AUTH_KEY_ID_PREFIX, AppId, AuthKeyId, CompactToken, SECRET_ID_PREFIX, STORE_ID_PREFIX,
@@ -163,7 +172,7 @@ pub type RecordTypeDeclaration = nook_app_common::Current<RecordTypeDeclarationV
 pub use records::{
     RecordTypeDeclarationV1, RecordTypeDeclarationV2, RecordTypeDeclarationVersions,
     SecretCategory, SecretType, SecretTypeV1, SecretTypeVersions, StoredRecordPayload,
-    StoredSecretRecord,
+    StoredSecretRecord, UnknownSecretType,
 };
 pub use wire::{
     AgeArmoredCiphertext, ArmoredRecordSize, BlankKeyringName, CloudKitWebAuthToken,
@@ -173,6 +182,7 @@ pub use wire::{
     KeyringVaultEventId, MemberLabel, MemberSealedName, OpaqueCiphertext, PasskeyObservedPlatform,
     ProjectedVaultName, ProviderDisplayName, ProviderPrincipal, ProviderSecretText,
     ProviderTargetKey, SealableKeyringName, Sha256Hex, SigningSeedHex, SymmetricKey,
+    UnreadableCreatorPlatform,
 };
 
 pub use auth::keyring_genesis::KeyringVaultGenesisRecordsRequest;

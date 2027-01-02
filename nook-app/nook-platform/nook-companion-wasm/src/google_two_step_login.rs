@@ -1,5 +1,6 @@
 //! Same-document Google continuation over generated structural observations.
 
+use crate::WasmValueError;
 use nook_companion_core::credential_fill;
 use tsify::Ts;
 use wasm_bindgen::JsError;
@@ -22,7 +23,9 @@ impl GoogleTwoStepLoginContinuation {
         &self,
         observation: &Ts<credential_fill::GoogleLoginPageObservation>,
     ) -> Result<GoogleLoginContinuationDecision, JsError> {
-        Ok(self.inner.inspect(&observation.to_rust()?))
+        Ok(self
+            .inner
+            .inspect(&observation.to_rust().map_err(WasmValueError::decode)?))
     }
 
     /// Consumes the owner on success and failure. JavaScript must not free it afterward.
@@ -30,7 +33,9 @@ impl GoogleTwoStepLoginContinuation {
         self,
         observation: &Ts<credential_fill::GoogleLoginPageObservation>,
     ) -> Result<credential_fill::CredentialKind, JsError> {
-        Ok(self.inner.admit_password(&observation.to_rust()?)?)
+        Ok(self
+            .inner
+            .admit_password(&observation.to_rust().map_err(WasmValueError::decode)?)?)
     }
 }
 
@@ -47,7 +52,7 @@ pub fn begin_google_two_step_login(
 ) -> Result<GoogleTwoStepLoginContinuation, JsError> {
     let inner = {
         use credential_fill::GoogleTwoStepLoginContinuation;
-        GoogleTwoStepLoginContinuation::begin(request.to_rust()?)?
+        GoogleTwoStepLoginContinuation::begin(request.to_rust().map_err(WasmValueError::decode)?)?
     };
     Ok(GoogleTwoStepLoginContinuation { inner })
 }
@@ -55,7 +60,9 @@ pub fn begin_google_two_step_login(
 #[cfg(all(test, target_arch = "wasm32"))]
 mod tests {
     use super::*;
-    use credential_fill::CredentialKind;
+    use credential_fill::{
+        CredentialKind, GoogleLoginContinuationError, GoogleLoginPageObservation,
+    };
     use nook_companion_core::{
         AuthenticationAdvanceControlObservation, AuthenticationDetailedAdvanceControlObservation,
         AuthenticationFieldObservationFacts, AuthenticationPageObservationFacts,
@@ -69,8 +76,8 @@ mod tests {
     struct GoogleLoginFixture;
 
     impl GoogleLoginFixture {
-        fn identifier() -> Result<credential_fill::GoogleLoginPageObservation, JsError> {
-            Ok(credential_fill::GoogleLoginPageObservation {
+        fn identifier() -> Result<GoogleLoginPageObservation, GoogleLoginContinuationError> {
+            Ok(GoogleLoginPageObservation {
                 page_url: "https://accounts.google.com/v3/signin/identifier"
                     .to_owned()
                     .try_into()?,
@@ -110,8 +117,8 @@ mod tests {
             })
         }
 
-        fn password() -> Result<credential_fill::GoogleLoginPageObservation, JsError> {
-            Ok(credential_fill::GoogleLoginPageObservation {
+        fn password() -> Result<GoogleLoginPageObservation, GoogleLoginContinuationError> {
+            Ok(GoogleLoginPageObservation {
                 page_url: "https://accounts.google.com/v3/signin/challenge/pwd"
                     .to_owned()
                     .try_into()?,
@@ -138,7 +145,8 @@ mod tests {
             observation: GoogleLoginFixture::identifier()?,
             selection_authority: GoogleLoginSelectionAuthority::DetectedLogin,
         }
-        .into_ts()?;
+        .into_ts()
+        .map_err(WasmValueError::encode)?;
         let owner = begin_google_two_step_login(&request)?;
         let challenge = GoogleLoginFixture::password()?;
         assert_eq!(
@@ -148,7 +156,7 @@ mod tests {
             .classify(),
             AuthenticationWorkflowMatch::NoMatch
         );
-        let challenge = challenge.into_ts()?;
+        let challenge = challenge.into_ts().map_err(WasmValueError::encode)?;
         assert_eq!(
             owner.inspect(&challenge)?,
             GoogleLoginContinuationDecision::FillPassword
@@ -183,10 +191,14 @@ mod tests {
             observation,
             selection_authority: GoogleLoginSelectionAuthority::FocusedField,
         }
-        .into_ts()?;
+        .into_ts()
+        .map_err(WasmValueError::encode)?;
         assert!(begin_google_two_step_login(&request).is_err());
         assert_eq!(
-            request.to_rust()?.selection_authority,
+            request
+                .to_rust()
+                .map_err(WasmValueError::decode)?
+                .selection_authority,
             GoogleLoginSelectionAuthority::FocusedField
         );
         Ok(())
