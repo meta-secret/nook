@@ -280,7 +280,7 @@ impl BindingQuery<'_> {
         let Self { name, source } = *self;
         let mut ancestor = search.reference.parent();
         while let Some(scope) = ancestor {
-            match search.boundary {
+            let block = match search.boundary {
                 ScopeBoundary::Binding(binding)
                     if scope.start_byte() == binding.scope_start
                         && scope.end_byte() == binding.scope_end =>
@@ -290,25 +290,22 @@ impl BindingQuery<'_> {
                 ScopeBoundary::FunctionDeclaration(owner) if scope == owner => {
                     return BindingVisibility::Visible;
                 }
+                // A nested var belongs to its function. Only a lexical
+                // declaration in this block can hide that callable target.
                 ScopeBoundary::FunctionDeclaration(_)
                     if matches!(scope.kind(), "statement_block" | "switch_body") =>
                 {
-                    // A nested var belongs to its function, so only a lexical
-                    // declaration in this block can hide that same target.
-                    if let Declaration::Bound = self.lexical_declaration(scope) {
-                        return BindingVisibility::Shadowed;
-                    }
-                    ancestor = scope.parent();
-                    continue;
+                    self.lexical_declaration(scope)
                 }
-                ScopeBoundary::Root
-                | ScopeBoundary::FunctionDeclaration(_)
-                | ScopeBoundary::Binding(_) => {}
+                ScopeBoundary::FunctionDeclaration(_) => Declaration::Unrelated,
+                ScopeBoundary::Root | ScopeBoundary::Binding(_) => self.block_declaration(scope),
+            };
+            if let Declaration::Bound = block {
+                return BindingVisibility::Shadowed;
             }
             match scope {
                 scope
                     if ScopedBinding::function_parameters_declare(scope, name, source)
-                        || ScopedBinding::block_declares_name(scope, name, source)
                         || ScopedBinding::scope_declares_var(scope, name, source)
                         || ScopedBinding::catch_parameter_declares(scope, name, source)
                         || ScopedBinding::loop_header_declares(scope, name, source) =>
@@ -338,16 +335,14 @@ impl ScopedBinding {
                 scope
                     .child_by_field_name("initializer")
                     .is_some_and(|initializer| {
-                        matches!(
-                            initializer.kind(),
-                            "lexical_declaration" | "variable_declaration"
-                        ) && ScopedBinding::declaration_declares(initializer, name, source)
+                        initializer.kind() == "lexical_declaration"
+                            && ScopedBinding::declaration_declares(initializer, name, source)
                     })
             }
             "for_in_statement"
                 if scope
                     .child_by_field_name("kind")
-                    .is_some_and(|kind| matches!(kind.kind(), "let" | "const" | "var")) =>
+                    .is_some_and(|kind| matches!(kind.kind(), "let" | "const")) =>
             {
                 scope.child_by_field_name("left").is_some_and(|target| {
                     ScopedBinding::binding_pattern_declares(target, name, source)
@@ -396,20 +391,19 @@ impl ScopedBinding {
     }
 }
 
-impl ScopedBinding {
-    fn block_declares_name(
-        scope: tree_sitter::Node<'_>,
-        name: &JavaScriptName,
-        source: &CheckedSource,
-    ) -> bool {
-        if !matches!(scope.kind(), "statement_block" | "switch_body") {
-            return false;
+impl BindingQuery<'_> {
+    fn block_declaration(&self, scope: Node<'_>) -> Declaration {
+        match scope.kind() {
+            "statement_block" | "switch_body" => {}
+            _ => return Declaration::Unrelated,
         }
-        let query = BindingQuery { name, source };
         let mut cursor = scope.walk();
-        scope
-            .named_children(&mut cursor)
-            .any(|statement| matches!(query.declared_by(statement), Declaration::Bound))
+        for statement in scope.named_children(&mut cursor) {
+            if let Declaration::Bound = self.declared_by(statement) {
+                return Declaration::Bound;
+            }
+        }
+        Declaration::Unrelated
     }
 }
 
@@ -820,11 +814,9 @@ impl BindingQuery<'_> {
         for statement in scope.named_children(&mut cursor) {
             let declaration = match statement.kind() {
                 "variable_declaration" => continue,
-                "switch_case" | "switch_default" => self.lexical_declaration(statement),
-                "export_statement" => match statement.child_by_field_name("declaration") {
-                    Some(declaration) => self.declared_by(declaration),
-                    None => Declaration::Unrelated,
-                },
+                "switch_case" | "switch_default" | "export_statement" => {
+                    self.lexical_declaration(statement)
+                }
                 _ => self.declared_by(statement),
             };
             if let Declaration::Bound = declaration {

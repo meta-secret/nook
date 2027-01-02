@@ -286,7 +286,16 @@ async function enclosing() {
   let fourth = socket;
   { var prepare = async function start() { fourth = await import("$app-wasm"); }; await prepare(); }
   const inside = fourth.connect;
-}"#,
+}
+let fifth = socket;
+for (var setup = async function start() { fifth = await import("$app-wasm"); }; false;) {}
+await setup();
+const afterLoop = fifth.connect;
+let sixth = socket;
+let run = other;
+for (let run = async function start() { sixth = await import("$app-wasm"); }; false;) {}
+await run();
+const unrelated = sixth.connect;"#,
         )?;
         let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
         assert_eq!(
@@ -294,14 +303,13 @@ async function enclosing() {
                 .iter()
                 .map(|finding| finding.line)
                 .collect::<Vec<_>>(),
-            [4, 11, 20]
+            [4, 11, 20, 25]
         );
         Ok(())
     }
 
     #[test]
-    fn incomplete_factory_aliases_cannot_bind_a_call_under_the_original_name() -> anyhow::Result<()>
-    {
+    fn only_complete_runtime_specifiers_bind_imported_factories() -> anyhow::Result<()> {
         let checkout = tempfile::tempdir()?;
         let root = checkout.path();
         let web = root.join("nook-app/nook-web");
@@ -320,8 +328,9 @@ export function make(): Manager { throw new Error(); }"#,
         )?;
         fs::write(
             web.join("consumer.ts"),
-            r#"import { create as build, make /* alias */ as } from "./factory";
+            r#"import { create as build, type make as Typed, make /* alias */ as } from "./factory";
 const ignored = make().connect;
+const typeOnly = Typed().connect;
 const renamed = build().connect;"#,
         )?;
         let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
@@ -330,7 +339,7 @@ const renamed = build().connect;"#,
                 .iter()
                 .map(|finding| finding.line)
                 .collect::<Vec<_>>(),
-            [3]
+            [4]
         );
         Ok(())
     }
@@ -565,7 +574,7 @@ const escapedAlias = n\u006fok.generate_secret_id;"#,
         let violations = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
         assert_eq!(
             violations.iter().map(|v| v.line).collect::<Vec<_>>(),
-            [1, 2, 4, 6, 8]
+            [1, 2, 4, 6, 8, 10]
         );
         Ok(())
     }
