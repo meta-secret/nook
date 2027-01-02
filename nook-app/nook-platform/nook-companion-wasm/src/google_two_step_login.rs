@@ -60,7 +60,9 @@ pub fn begin_google_two_step_login(
 #[cfg(all(test, target_arch = "wasm32"))]
 mod tests {
     use super::*;
-    use credential_fill::CredentialKind;
+    use credential_fill::{
+        CredentialKind, GoogleLoginContinuationError, GoogleLoginPageObservation,
+    };
     use nook_companion_core::{
         AuthenticationAdvanceControlObservation, AuthenticationDetailedAdvanceControlObservation,
         AuthenticationFieldObservationFacts, AuthenticationPageObservationFacts,
@@ -74,8 +76,8 @@ mod tests {
     struct GoogleLoginFixture;
 
     impl GoogleLoginFixture {
-        fn identifier() -> Result<credential_fill::GoogleLoginPageObservation, JsError> {
-            Ok(credential_fill::GoogleLoginPageObservation {
+        fn identifier() -> Result<GoogleLoginPageObservation, GoogleLoginContinuationError> {
+            Ok(GoogleLoginPageObservation {
                 page_url: "https://accounts.google.com/v3/signin/identifier"
                     .to_owned()
                     .try_into()?,
@@ -115,8 +117,8 @@ mod tests {
             })
         }
 
-        fn password() -> Result<credential_fill::GoogleLoginPageObservation, JsError> {
-            Ok(credential_fill::GoogleLoginPageObservation {
+        fn password() -> Result<GoogleLoginPageObservation, GoogleLoginContinuationError> {
+            Ok(GoogleLoginPageObservation {
                 page_url: "https://accounts.google.com/v3/signin/challenge/pwd"
                     .to_owned()
                     .try_into()?,

@@ -47,7 +47,6 @@ pub fn present_site_secret_listing(
 mod tests {
     #[cfg(target_arch = "wasm32")]
     use super::JsError;
-    use crate::WasmValueError;
     use nook_companion_core::{
         SiteSecretItem, SiteSecretListing, SiteSecretListingSummary, SiteSecretMatches,
         SiteSecretRow, SiteSecretSection, SiteSecretSectionContent, SiteSecretVault,
@@ -57,7 +56,7 @@ mod tests {
     #[cfg(target_arch = "wasm32")]
     #[wasm_bindgen_test::wasm_bindgen_test]
     fn code_challenge_filters_logins_out_of_the_paired_vault() -> Result<(), JsError> {
-        use crate::authentication_workflow;
+        use crate::{WasmValueError, authentication_workflow};
         use nook_companion_core::{
             AuthenticationPageObservation, AuthenticationPageObservations, SitePageNeed,
             SiteSecretKeyring, SiteSecretKind, SiteSecretVaults, StoreId,
