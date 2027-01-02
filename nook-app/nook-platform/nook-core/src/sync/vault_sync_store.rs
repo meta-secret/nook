@@ -43,17 +43,22 @@ enum MemoryRevision<'a> {
 
 impl<'a> From<&'a StoreRevision> for MemoryRevision<'a> {
     fn from(revision: &'a StoreRevision) -> Self {
-        let tag = match revision {
-            StoreRevision::Unversioned => return Self::Unversioned,
-            StoreRevision::Version(tag) => tag,
-        };
-        let RevisionTag(token) = tag;
+        match revision {
+            StoreRevision::Unversioned => Self::Unversioned,
+            StoreRevision::Version(tag) => tag.inspect_memory_counter(),
+        }
+    }
+}
+
+impl RevisionTag {
+    fn inspect_memory_counter(&self) -> MemoryRevision<'_> {
+        let Self(token) = self;
         let Some(suffix) = token.strip_prefix("rev-") else {
-            return Self::Foreign(tag);
+            return MemoryRevision::Foreign(self);
         };
-        match LocalRevision::try_from(suffix) {
-            Ok(current) => Self::Local(current),
-            Err(cause) => Self::MalformedLocal(cause),
+        match suffix.parse::<u64>() {
+            Ok(current) => MemoryRevision::Local(current.into()),
+            Err(cause) => MemoryRevision::MalformedLocal(cause),
         }
     }
 }
@@ -61,35 +66,18 @@ impl<'a> From<&'a StoreRevision> for MemoryRevision<'a> {
 #[derive(PartialEq, Eq, derive_more::From)]
 struct LocalRevision(u64);
 
-impl TryFrom<&str> for LocalRevision {
-    type Error = ParseIntError;
-
-    fn try_from(suffix: &str) -> Result<Self, Self::Error> {
-        suffix.parse().map(Self)
-    }
-}
-
 enum RevisionAdvance {
-    Advanced(LocalRevision),
-    AtMaximum,
+    Advanced(RevisionTag),
+    AtMaximum(RevisionTag),
 }
 
 impl LocalRevision {
-    const FIRST: Self = Self(1);
-    const MAXIMUM: Self = Self(u64::MAX);
-
     fn advance(self) -> RevisionAdvance {
         let Self(current) = self;
         match current.checked_add(1) {
-            Some(next) => RevisionAdvance::Advanced(Self(next)),
-            None => RevisionAdvance::AtMaximum,
+            Some(next) => RevisionAdvance::Advanced(RevisionTag::from(format!("rev-{next}"))),
+            None => RevisionAdvance::AtMaximum(RevisionTag::from(format!("rev-{current}"))),
         }
-    }
-}
-
-impl From<LocalRevision> for RevisionTag {
-    fn from(LocalRevision(number): LocalRevision) -> Self {
-        Self(format!("rev-{number}"))
     }
 }
 
@@ -98,16 +86,14 @@ impl StoreRevision {
     /// remains at the maximum, including when its original tag was noncanonical.
     #[must_use]
     pub fn next(&self) -> RevisionTag {
-        let next = match MemoryRevision::from(self) {
+        match MemoryRevision::from(self) {
             MemoryRevision::Unversioned
             | MemoryRevision::Foreign(_)
-            | MemoryRevision::MalformedLocal(_) => LocalRevision::FIRST,
+            | MemoryRevision::MalformedLocal(_) => RevisionTag::from("rev-1"),
             MemoryRevision::Local(current) => match current.advance() {
-                RevisionAdvance::Advanced(next) => next,
-                RevisionAdvance::AtMaximum => LocalRevision::MAXIMUM,
+                RevisionAdvance::Advanced(tag) | RevisionAdvance::AtMaximum(tag) => tag,
             },
-        };
-        next.into()
+        }
     }
 }
 
@@ -708,13 +694,18 @@ mod tests {
     }
 
     #[test]
-    fn revision_advancement_starts_at_one_and_saturates() {
+    fn revision_advancement_starts_at_one_and_saturates() -> anyhow::Result<()> {
         let max = RevisionTag::from("rev-18446744073709551615");
         assert_eq!(StoreRevision::Version(max.clone()).next(), max);
-        assert!(matches!(
-            LocalRevision::MAXIMUM.advance(),
-            RevisionAdvance::AtMaximum
-        ));
+        let padded = StoreRevision::Version("rev-018446744073709551615".into());
+        let MemoryRevision::Local(current) = MemoryRevision::from(&padded) else {
+            anyhow::bail!("leading zeroes still identify a local counter");
+        };
+        let RevisionAdvance::AtMaximum(saturated) = current.advance() else {
+            anyhow::bail!("the maximum must saturate");
+        };
+        assert_eq!(saturated, max);
+        assert_eq!(padded.next(), max);
         assert!(matches!(
             MemoryRevision::from(&StoreRevision::Unversioned),
             MemoryRevision::Unversioned
@@ -723,6 +714,7 @@ mod tests {
             StoreRevision::Unversioned.next(),
             RevisionTag::from("rev-1")
         );
+        Ok(())
     }
 
     #[test]
