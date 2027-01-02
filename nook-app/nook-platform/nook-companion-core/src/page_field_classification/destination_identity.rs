@@ -53,6 +53,7 @@ pub struct ControlDestinationEvidence<'a> {
 pub enum InvalidControlDestination {
     Untrusted,
     SourceOrigin(#[source] url::ParseError),
+    Scheme(#[from] strum::ParseError),
     Destination(#[source] url::ParseError),
     Encoding(#[from] Utf8Error),
 }
@@ -138,11 +139,12 @@ impl CanonicalControlDestination {
         }
     }
 
-    fn is_http_url(url: &Url) -> bool {
-        url.scheme().parse::<WebScheme>().is_ok()
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.host_str().is_some()
+    fn web_scheme(url: &Url) -> Result<WebScheme, InvalidControlDestination> {
+        let scheme = url.scheme().parse()?;
+        if !url.username().is_empty() || url.password().is_some() || url.host_str().is_none() {
+            return Err(InvalidControlDestination::Untrusted);
+        }
+        Ok(scheme)
     }
 
     fn is_bounded_tesla_locale(locale: &str) -> bool {
@@ -360,17 +362,15 @@ impl CanonicalControlDestination {
         }
         let source =
             Url::parse(source_origin.trim()).map_err(InvalidControlDestination::SourceOrigin)?;
-        if !CanonicalControlDestination::is_http_url(&source)
-            || !CanonicalControlDestination::is_origin_only(&source)
-        {
+        Self::web_scheme(&source)?;
+        if !Self::is_origin_only(&source) {
             return Err(InvalidControlDestination::Untrusted);
         }
         let destination_identity = destination_identity.trim();
         let destination =
             Url::parse(destination_identity).map_err(InvalidControlDestination::Destination)?;
-        if !CanonicalControlDestination::is_http_url(&destination)
-            || destination.origin() != source.origin()
-        {
+        let scheme = Self::web_scheme(&destination)?;
+        if destination.origin() != source.origin() {
             return Err(InvalidControlDestination::Untrusted);
         }
 
@@ -383,7 +383,7 @@ impl CanonicalControlDestination {
             Some(value) => Some(CanonicalControlDestination::decode_component(value)?),
             None => None,
         };
-        let secure = destination.scheme().parse::<WebScheme>() == Ok(WebScheme::Https);
+        let secure = scheme == WebScheme::Https;
         let is_microsoft_consumer_login_root = secure
             && destination.host_str() == Some("login.live.com")
             && destination.port_or_known_default() == Some(443)

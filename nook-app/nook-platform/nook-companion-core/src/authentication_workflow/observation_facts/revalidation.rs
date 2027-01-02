@@ -90,6 +90,7 @@ impl ApprovedAuthenticationWorkflowRevalidation {
             }
             Err(
                 AuthenticationObservationBindingError::Rejected
+                | AuthenticationObservationBindingError::Destination(_)
                 | AuthenticationObservationBindingError::Encode(_),
             ) => ApprovedAuthenticationWorkflowDecision::Rejected,
         }

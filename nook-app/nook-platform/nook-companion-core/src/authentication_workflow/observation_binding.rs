@@ -14,6 +14,7 @@ pub struct AuthenticationObservationBindingToken(Zeroizing<String>);
 #[error("authentication observation facts cannot be bound")]
 pub enum AuthenticationObservationBindingError {
     Rejected,
+    Destination(#[from] crate::InvalidControlDestination),
     /// Only serializing the bounded typed facts can create this error.
     #[non_exhaustive]
     Encode(#[source] serde_json::Error),

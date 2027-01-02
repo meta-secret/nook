@@ -118,7 +118,7 @@ mod session_request_admission_tests {
     use nook_companion_core::ExtensionSessionRequest;
 
     #[test]
-    fn chrome_session_request_admission_is_unknown_and_schema_checked() {
+    fn chrome_session_request_admission_is_unknown_and_schema_checked() -> serde_json::Result<()> {
         assert!(ExtensionSessionRequestAdmission::DECL.ends_with(" = unknown;"));
         assert!(ExtensionSessionRequest::DECL.contains("nook:extension-session-status"));
         assert!(serde_json::from_str::<ExtensionSessionRequestAdmission>("null").is_err());
@@ -128,17 +128,16 @@ mod session_request_admission_tests {
             )
             .is_err()
         );
-        let Ok(ExtensionSessionRequestAdmission(request)) = serde_json::from_str::<
+        let ExtensionSessionRequestAdmission(request) = serde_json::from_str::<
             ExtensionSessionRequestAdmission,
         >(
             r#"{"type":"nook:extension-session-status","payload":{"queue":{"kind":"message-default"}}}"#,
-        ) else {
-            panic!("valid status request must decode");
-        };
+        )?;
         assert!(matches!(
             ExtensionSessionRequest::from(request),
             ExtensionSessionRequest::Status(_)
         ));
+        Ok(())
     }
 }
 

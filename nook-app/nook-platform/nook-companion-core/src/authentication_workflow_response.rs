@@ -46,10 +46,8 @@ impl TryFrom<AuthenticationWorkflowSnapshotWire> for AuthenticationWorkflowSnaps
             saved_login_capability: wire.saved_login_capability,
             observation_index: wire.observation_index,
         };
-        snapshot
-            .matches_classifier_contract()
-            .then_some(snapshot)
-            .ok_or(AuthenticationWorkflowSnapshotResponseDecodeError)
+        snapshot.validate_classifier_contract()?;
+        Ok(snapshot)
     }
 }
 
@@ -279,14 +277,17 @@ impl TryFrom<u8> for AuthenticationWorkflowSnapshotResponseKind {
             0 => Ok(Self::Matched),
             1 => Ok(Self::NoMatch),
             2 => Ok(Self::Rejected),
-            _ => Err(AuthenticationWorkflowSnapshotResponseDecodeError),
+            _ => Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed),
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("authentication workflow snapshot response is malformed")]
-pub struct AuthenticationWorkflowSnapshotResponseDecodeError;
+pub enum AuthenticationWorkflowSnapshotResponseDecodeError {
+    Malformed,
+    Progress(#[from] crate::InvalidWorkflowProgress),
+}
 
 #[derive(Debug, thiserror::Error)]
 #[error("authentication workflow runtime response is malformed")]
@@ -326,7 +327,7 @@ impl TryFrom<AuthenticationWorkflowSnapshotResponseWire>
             AuthenticationWorkflowSnapshotResponseWire::Matched(_)
             | AuthenticationWorkflowSnapshotResponseWire::NoMatch(_)
             | AuthenticationWorkflowSnapshotResponseWire::Rejected(_) => {
-                Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+                Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
             }
         }
     }
@@ -490,7 +491,7 @@ mod tests {
                 serde_json::from_str::<AuthenticationWorkflowSnapshotResponseWire>(mismatched)?;
             assert_eq!(
                 AuthenticationWorkflowSnapshotResponse::try_from(wire),
-                Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+                Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
             );
         }
 
@@ -561,6 +562,16 @@ mod tests {
             AuthenticationWorkflowSnapshotResponse::Matched { .. }
         ));
 
+        let invalid_progress = serde_json::from_str::<AuthenticationWorkflowSnapshotResponseWire>(
+            r#"{"ok":true,"snapshot":{"kind":0,"stage":0,"action":0,"currentStep":1,"totalSteps":2,"approvalRequirement":"explicit-user-approval","savedLoginCapability":"fill-saved-login","observationIndex":0}}"#,
+        )?;
+        assert!(matches!(
+            AuthenticationWorkflowSnapshotResponse::try_from(invalid_progress),
+            Err(AuthenticationWorkflowSnapshotResponseDecodeError::Progress(
+                crate::InvalidWorkflowProgress
+            ))
+        ));
+
         let continue_without_saved_login = serde_json::from_str::<
             AuthenticationWorkflowSnapshotResponseWire,
         >(
@@ -568,7 +579,7 @@ mod tests {
         )?;
         assert_eq!(
             AuthenticationWorkflowSnapshotResponse::try_from(continue_without_saved_login),
-            Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+            Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
         );
 
         assert!(
@@ -609,7 +620,7 @@ mod tests {
         )?;
         assert_eq!(
             AuthenticationWorkflowSnapshotResponse::try_from(contradictory_matched),
-            Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+            Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
         );
 
         let impossible_snapshot = serde_json::from_str::<AuthenticationWorkflowSnapshotResponseWire>(
@@ -617,7 +628,7 @@ mod tests {
         )?;
         assert_eq!(
             AuthenticationWorkflowSnapshotResponse::try_from(impossible_snapshot),
-            Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+            Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
         );
 
         let out_of_bounds_observation = serde_json::from_str::<
@@ -627,7 +638,7 @@ mod tests {
         )?;
         assert_eq!(
             AuthenticationWorkflowSnapshotResponse::try_from(out_of_bounds_observation),
-            Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+            Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
         );
 
         for malformed in [
@@ -649,7 +660,7 @@ mod tests {
         ] {
             assert_eq!(
                 AuthenticationWorkflowSnapshotResponse::try_from(malformed),
-                Err(AuthenticationWorkflowSnapshotResponseDecodeError)
+                Err(AuthenticationWorkflowSnapshotResponseDecodeError::Malformed)
             );
         }
         Ok(())

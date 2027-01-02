@@ -61,11 +61,19 @@ pub struct AuthenticationPageObservationFacts {
 
 impl AuthenticationPageObservationFacts {
     pub(super) fn is_bounded(&self) -> bool {
-        self.fields.is_bounded()
-            && self.authenticator.is_bounded()
-            && self.ceremony.is_bounded()
-            && self.detailed_advance_control.is_bounded()
-            && self.credential_submission.is_bounded()
+        self.validate_bounds().is_ok()
+    }
+
+    fn validate_bounds(&self) -> Result<(), super::AuthenticationObservationBindingError> {
+        use super::AuthenticationObservationBindingError;
+        if !self.fields.is_bounded()
+            || !self.authenticator.is_bounded()
+            || !self.ceremony.is_bounded()
+            || !self.detailed_advance_control.is_bounded()
+        {
+            return Err(AuthenticationObservationBindingError::Rejected);
+        }
+        self.credential_submission.validate_bounds()
     }
 
     /// Whether one browser observation fits the Rust-owned transport envelope.

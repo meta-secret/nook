@@ -110,8 +110,9 @@ pub use authentication_workflow::{
     AuthenticationWorkflowMatch, AuthenticationWorkflowSnapshot,
     AuthenticationWorkflowSnapshotError, AuthenticationWorkflowStage,
     AuthenticationWorkflowTagError, CurrentAuthenticationDisclosureControlRequest,
-    InvalidAuthenticationFormPriority, MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT,
-    MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS, VersionedAuthenticationDisclosureControlObservation,
+    InvalidAuthenticationFormPriority, InvalidWorkflowProgress,
+    MAX_AUTHENTICATION_OBSERVED_FIELD_COUNT, MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS,
+    VersionedAuthenticationDisclosureControlObservation,
 };
 pub use authentication_workflow_response::{
     AuthenticationWorkflowRoutingResponse, AuthenticationWorkflowRoutingResponseWire,

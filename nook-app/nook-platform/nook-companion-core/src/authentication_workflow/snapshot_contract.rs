@@ -95,11 +95,23 @@ impl AuthenticationWorkflowSnapshot {
     /// Whether this snapshot is one of the complete tuples emitted by the classifier.
     #[must_use]
     pub fn matches_classifier_contract(self) -> bool {
-        self.approval_requirement_matches_action()
-            && self.saved_login_capability_matches_contract()
-            && self.observation_index.is_within_classifier_batch()
-            && super::AuthenticationWorkflowProgress::try_from(self).is_ok()
-            && self.action_matches_workflow_stage()
+        self.validate_classifier_contract().is_ok()
+    }
+
+    pub(crate) fn validate_classifier_contract(
+        self,
+    ) -> Result<(), crate::AuthenticationWorkflowSnapshotResponseDecodeError> {
+        use crate::AuthenticationWorkflowSnapshotResponseDecodeError::Malformed;
+        if !self.approval_requirement_matches_action()
+            || !self.saved_login_capability_matches_contract()
+            || !self.observation_index.is_within_classifier_batch()
+        {
+            return Err(Malformed);
+        }
+        super::AuthenticationWorkflowProgress::try_from(self)?;
+        self.action_matches_workflow_stage()
+            .then_some(())
+            .ok_or(Malformed)
     }
 }
 

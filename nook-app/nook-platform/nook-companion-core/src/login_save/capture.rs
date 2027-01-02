@@ -101,7 +101,7 @@ pub enum LoginSaveCaptureSelection {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum LoginSaveSelectionError {
+pub enum LoginSaveSelectionError {
     #[error("login selection source differs from capture")]
     SourceMismatch,
     #[error("login selection indices are invalid")]

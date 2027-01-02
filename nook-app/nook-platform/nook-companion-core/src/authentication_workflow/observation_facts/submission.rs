@@ -1,6 +1,6 @@
-use crate::CanonicalControlDestination;
 use crate::ControlDestinationEvidence;
 use crate::page_field_classification::MAX_AUTHENTICATION_CONTROL_TEXT_BYTES;
+use crate::{AuthenticationObservationBindingError, CanonicalControlDestination};
 use crate::{PageControlActionability, PageControlSubmissionMethod};
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
@@ -17,16 +17,19 @@ pub struct AuthenticationCredentialSubmissionFacts {
 }
 
 impl AuthenticationCredentialSubmissionFacts {
-    pub(super) fn is_bounded(&self) -> bool {
-        !matches!(self.method, PageControlSubmissionMethod::Absent)
-            && self.form_identity.len() <= MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
-            && CanonicalControlDestination::canonicalize_control_destination(
-                ControlDestinationEvidence {
-                    source_origin: &self.source_origin,
-                    destination_identity: &self.destination_identity,
-                },
-            )
-            .is_ok()
+    fn validate_bounds(&self) -> Result<(), AuthenticationObservationBindingError> {
+        if matches!(self.method, PageControlSubmissionMethod::Absent)
+            || self.form_identity.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
+        {
+            return Err(AuthenticationObservationBindingError::Rejected);
+        }
+        CanonicalControlDestination::canonicalize_control_destination(
+            ControlDestinationEvidence {
+                source_origin: &self.source_origin,
+                destination_identity: &self.destination_identity,
+            },
+        )?;
+        Ok(())
     }
 }
 
@@ -40,10 +43,10 @@ pub enum AuthenticationCredentialSubmissionObservation {
 }
 
 impl AuthenticationCredentialSubmissionObservation {
-    pub(super) fn is_bounded(&self) -> bool {
+    pub(super) fn validate_bounds(&self) -> Result<(), AuthenticationObservationBindingError> {
         match self {
-            Self::Absent => true,
-            Self::Observed(facts) => facts.is_bounded(),
+            Self::Absent => Ok(()),
+            Self::Observed(facts) => facts.validate_bounds(),
         }
     }
 }
@@ -63,15 +66,28 @@ mod tests {
     }
 
     #[test]
-    fn validates_complete_effective_submission_routes() {
-        assert!(submission().is_bounded());
+    fn validates_complete_effective_submission_routes() -> anyhow::Result<()> {
+        use std::error::Error;
+        submission().validate_bounds()?;
 
         let mut absent_method = submission();
         absent_method.method = PageControlSubmissionMethod::Absent;
-        assert!(!absent_method.is_bounded());
+        assert!(matches!(
+            absent_method.validate_bounds(),
+            Err(AuthenticationObservationBindingError::Rejected)
+        ));
 
         let mut malformed_destination = submission();
         malformed_destination.destination_identity = "not a destination".to_owned();
-        assert!(!malformed_destination.is_bounded());
+        let Err(error) = malformed_destination.validate_bounds() else {
+            anyhow::bail!("invalid destination accepted");
+        };
+        assert!(
+            error
+                .source()
+                .and_then(|source| source.source())
+                .is_some_and(|cause| cause.is::<url::ParseError>())
+        );
+        Ok(())
     }
 }
