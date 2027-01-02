@@ -48,8 +48,7 @@ impl RecoveryCodeSubject {
 }
 
 /// Earlier variants take precedence when a page contains several instructions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, strum::EnumString)]
-#[strum(serialize_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum PreservationInstruction {
     Save,
     Store,
@@ -64,18 +63,34 @@ pub(crate) enum RecoverySubjectObservation {
     Absent,
     Observed(RecoveryCodeSubject),
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A recognized instruction always outranks ordinary prose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum PreservationObservation {
-    Absent,
     Observed(PreservationInstruction),
+    Absent,
+}
+
+impl From<&str> for PreservationObservation {
+    fn from(word: &str) -> Self {
+        match word {
+            "save" => Self::Observed(PreservationInstruction::Save),
+            "store" => Self::Observed(PreservationInstruction::Store),
+            "keep" => Self::Observed(PreservationInstruction::Keep),
+            "download" => Self::Observed(PreservationInstruction::Download),
+            "print" => Self::Observed(PreservationInstruction::Print),
+            "copy" => Self::Observed(PreservationInstruction::Copy),
+            "generated" => Self::Observed(PreservationInstruction::Generated),
+            _ => Self::Absent,
+        }
+    }
 }
 
 pub(crate) struct RecoveryCopyRecognition {
     subject: RecoverySubjectObservation,
     preservation: PreservationObservation,
 }
-impl RecoveryCopyRecognition {
-    pub(crate) fn from_text(text: &str) -> Self {
+impl From<&str> for RecoveryCopyRecognition {
+    fn from(text: &str) -> Self {
         let normalized = SecretString::from(text.to_ascii_lowercase());
         let normalized = normalized.expose_secret();
         // Recovery offers intentionally retain plural substring recognition. This
@@ -87,20 +102,18 @@ impl RecoveryCopyRecognition {
             Some(subject) => RecoverySubjectObservation::Observed(subject),
             None => RecoverySubjectObservation::Absent,
         };
-        // Non-keywords are ordinary prose, so only recognized instructions compete.
-        let preservation = match normalized
+        let preservation = normalized
             .split(|character: char| !character.is_ascii_alphanumeric())
-            .filter_map(|word| PreservationInstruction::try_from(word).ok())
-            .min()
-        {
-            Some(instruction) => PreservationObservation::Observed(instruction),
-            None => PreservationObservation::Absent,
-        };
+            .map(PreservationObservation::from)
+            .fold(PreservationObservation::Absent, Ord::min);
         Self {
             subject,
             preservation,
         }
     }
+}
+
+impl RecoveryCopyRecognition {
     pub(crate) fn classify(
         self,
         candidates: BackupCodeCandidatePresence,
@@ -198,41 +211,60 @@ mod tests {
             ("generated", PreservationInstruction::Generated),
         ] {
             assert_eq!(
-                RecoveryCopyRecognition::from_text(&format!("({word})!")).preservation,
+                RecoveryCopyRecognition::from(format!("({word})!").as_str()).preservation,
                 PreservationObservation::Observed(instruction)
             );
             assert_eq!(
-                RecoveryCopyRecognition::from_text(&format!("x{word}x")).preservation,
+                RecoveryCopyRecognition::from(format!("x{word}x").as_str()).preservation,
                 PreservationObservation::Absent
             );
         }
         assert_eq!(
-            RecoveryCopyRecognition::from_text("generated: COPY or Save").preservation,
+            RecoveryCopyRecognition::from("generated: COPY or Save").preservation,
             PreservationObservation::Observed(PreservationInstruction::Save)
         );
     }
     #[test]
+    fn ordinary_words_do_not_displace_an_earlier_higher_priority_instruction() {
+        assert_eq!(
+            PreservationObservation::from("welcome"),
+            PreservationObservation::Absent
+        );
+        assert_eq!(
+            RecoveryCopyRecognition::from("Store these recovery codes. You may also print a copy.")
+                .preservation,
+            PreservationObservation::Observed(PreservationInstruction::Store)
+        );
+        assert_eq!(
+            RecoveryCopyRecognition::from("").preservation,
+            PreservationObservation::Absent
+        );
+    }
+
+    #[test]
     fn recovery_offers_keep_plural_substrings_and_candidate_assistance() {
         for subject in RecoveryCodeSubject::ALL {
             let copy =
-                RecoveryCopyRecognition::from_text(&format!("SAVE {}", subject.plural_phrase()));
+                RecoveryCopyRecognition::from(format!("SAVE {}", subject.plural_phrase()).as_str());
             assert_eq!(
                 copy.classify(BackupCodeCandidatePresence::Absent),
                 AuthenticationBackupCodesObservation::Present
             );
             assert_eq!(
-                RecoveryCopyRecognition::from_text(subject.plural_phrase())
+                RecoveryCopyRecognition::from(subject.plural_phrase())
                     .classify(BackupCodeCandidatePresence::Present),
                 AuthenticationBackupCodesObservation::Present
             );
             assert_eq!(
-                RecoveryCopyRecognition::from_text(subject.plural_phrase())
+                RecoveryCopyRecognition::from(subject.plural_phrase())
                     .classify(BackupCodeCandidatePresence::Absent),
                 AuthenticationBackupCodesObservation::Absent
             );
             assert_eq!(
-                RecoveryCopyRecognition::from_text(&format!("save {}", subject.singular_phrase()))
-                    .classify(BackupCodeCandidatePresence::Absent),
+                RecoveryCopyRecognition::from(
+                    format!("save {}", subject.singular_phrase()).as_str()
+                )
+                .classify(BackupCodeCandidatePresence::Absent),
                 AuthenticationBackupCodesObservation::Absent
             );
         }
@@ -251,7 +283,7 @@ mod tests {
                 AuthenticationCodeHint::Observed(_)
             ));
             assert_eq!(
-                RecoveryCopyRecognition::from_text(phrase)
+                RecoveryCopyRecognition::from(phrase)
                     .classify(BackupCodeCandidatePresence::Present),
                 AuthenticationBackupCodesObservation::Absent
             );
@@ -262,7 +294,7 @@ mod tests {
         );
         // Offer recognition historically accepts plural substrings, unlike hints.
         assert_eq!(
-            RecoveryCopyRecognition::from_text("save notbackup codessuffix")
+            RecoveryCopyRecognition::from("save notbackup codessuffix")
                 .classify(BackupCodeCandidatePresence::Absent),
             AuthenticationBackupCodesObservation::Present
         );

@@ -1,9 +1,10 @@
 //! Validate immutable destinations before ranking them. Each ranked row
 //! keeps the exact source entry that supplied its archive evidence.
+use super::build::{BuildIdentification, ReleaseActivity};
 use super::milestones::StableArchive;
 use super::{
-    Catalog, Entry, InvalidSimpleReleaseTag, Release, SimpleReleaseBuild, SimpleReleaseCatalog,
-    SimpleReleaseMigration, SimpleReleaseRow, Stamp,
+    Catalog, Entry, InvalidSimpleReleaseTag, Release, SimpleReleaseCatalog, SimpleReleaseMigration,
+    SimpleReleaseRow, Stamp,
 };
 use crate::{VaultGenerationFormat, VaultGenerationLineage};
 use serde::Deserialize;
@@ -122,7 +123,7 @@ impl Entry {
 impl Catalog {
     pub(super) fn validate(
         &self,
-        build: &SimpleReleaseBuild,
+        build: &BuildIdentification,
     ) -> Result<RankedCatalog<'_>, CatalogError> {
         let draft_count = match self
             .releases
@@ -156,12 +157,11 @@ impl Catalog {
                     publication: entry.publication(draft_count),
                 });
             }
-            let active = matches!(build, SimpleReleaseBuild::Tagged {tag,commit,..} if tag == &entry.tag && commit == &entry.commit);
             let row = SimpleReleaseRow {
                 tag: entry.tag.clone(),
                 commit: entry.commit.clone(),
                 path: entry.path.clone(),
-                active,
+                active: matches!(build.activity(entry), ReleaseActivity::Running),
                 latest: false,
                 baseline,
                 migration: SimpleReleaseMigration::Ordinary,

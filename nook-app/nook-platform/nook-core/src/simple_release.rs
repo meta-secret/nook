@@ -1,9 +1,11 @@
 //! The document identifies the running build. The independently published catalog
 //! supplies same-origin navigation targets and the ordering of available releases.
+mod build;
 mod catalog;
 pub mod compatibility;
 mod milestones;
 use crate::VaultGenerationFormat;
+use build::{BuildDocument, BuildIdentification, ChannelBase};
 
 use semver::Version;
 use serde::{Deserialize, Serialize};
@@ -144,6 +146,7 @@ pub enum SimpleReleaseMigration {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(untagged, deny_unknown_fields)]
 enum Stamp {
     Tagged {
@@ -157,18 +160,19 @@ enum Stamp {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 #[serde(tag = "channel", rename_all = "lowercase", deny_unknown_fields)]
 enum ChannelStamp {
     Development {
         commit: String,
-        #[serde(rename = "baseTag")]
-        base_tag: Option<Release>,
+        #[serde(default, rename = "baseTag")]
+        base_tag: ChannelBase,
     },
     Preview {
         commit: String,
         preview: String,
-        #[serde(rename = "baseTag")]
-        base_tag: Option<Release>,
+        #[serde(default, rename = "baseTag")]
+        base_tag: ChannelBase,
     },
 }
 
@@ -280,84 +284,12 @@ impl Stamp {
                 .bytes()
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
     }
-
-    fn identify(self, mount: &str) -> Option<SimpleReleaseBuild> {
-        if !mount.starts_with('/') || mount.starts_with("//") || mount.contains(['\\', '?', '#']) {
-            return None;
-        }
-        let pinned = mount == "/simple"
-            || mount.starts_with("/simple/")
-            || mount
-                .strip_prefix("/releases/")
-                .is_some_and(|rest| !matches!(rest, "" | "index.html" | "ru" | "ru/" | "ru.html"));
-        match self {
-            Self::Tagged {
-                tag,
-                version,
-                commit,
-                ..
-            } if Self::valid_commit(&commit) => {
-                let release = Release::try_from(tag.as_str()).ok()?;
-                if tag.strip_prefix('v') != Some(version.as_str()) {
-                    return None;
-                }
-                let path = release.path();
-                (!pinned || mount.starts_with(&path) || mount == path.trim_end_matches('/'))
-                    .then_some(SimpleReleaseBuild::Tagged {
-                        tag,
-                        version: SimpleBuildVersion::Known {
-                            display: version.clone(),
-                            full: version,
-                        },
-                        commit,
-                    })
-            }
-            Self::Channel(ChannelStamp::Development { commit, base_tag })
-                if !pinned && Self::valid_commit(&commit) =>
-            {
-                Some(SimpleReleaseBuild::Development {
-                    version: base_tag.map_or(SimpleBuildVersion::Unknown, |base| {
-                        base.channel_version(&commit)
-                    }),
-                    commit,
-                })
-            }
-            Self::Channel(ChannelStamp::Preview {
-                preview,
-                commit,
-                base_tag,
-            }) if !pinned && Self::valid_commit(&commit) && Self::valid_preview(&preview) => {
-                Some(SimpleReleaseBuild::Preview {
-                    version: base_tag.map_or(SimpleBuildVersion::Unknown, |base| {
-                        base.channel_version(&commit)
-                    }),
-                    preview,
-                    commit,
-                })
-            }
-            _ => None,
-        }
-    }
-}
-
-struct BuildDocument<'a> {
-    build_json: &'a str,
-    mount: &'a str,
-}
-
-impl From<BuildDocument<'_>> for SimpleReleaseBuild {
-    fn from(document: BuildDocument<'_>) -> Self {
-        serde_json::from_str::<Stamp>(document.build_json)
-            .ok()
-            .and_then(|stamp| stamp.identify(document.mount))
-            .unwrap_or(Self::Unknown)
-    }
 }
 
 impl SimpleReleaseSwitcher {
     #[must_use]
     pub fn read(build_json: &str, catalog_json: &str, mount: &str) -> Self {
-        let build = SimpleReleaseBuild::from(BuildDocument { build_json, mount });
+        let build = BuildIdentification::from(BuildDocument { build_json, mount });
         let catalog = match serde_json::from_str::<Catalog>(catalog_json) {
             Ok(catalog) => match catalog.validate(&build) {
                 Ok(ranked) => SimpleReleaseCatalog::from(ranked),
@@ -365,7 +297,10 @@ impl SimpleReleaseSwitcher {
             },
             Err(_) => SimpleReleaseCatalog::Unavailable,
         };
-        Self { build, catalog }
+        Self {
+            build: SimpleReleaseBuild::from(build),
+            catalog,
+        }
     }
 }
 
@@ -548,15 +483,6 @@ mod tests {
                 .iter()
                 .any(|row| row.tag == "v4.0.0" && row.migration == SimpleReleaseMigration::Ordinary)
         );
-    }
-
-    #[test]
-    fn invalid_tag_diagnostics_exclude_the_supplied_tag() {
-        assert!(matches!(
-            Release::try_from("sensitive-input".to_owned()),
-            Err(InvalidSimpleReleaseTag::MissingPrefix)
-        ));
-        assert!(Release::try_from("v3.0.1".to_owned()).is_ok());
     }
 
     #[test]

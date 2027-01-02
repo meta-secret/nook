@@ -2,8 +2,10 @@
 
 use crate::browser_tab_target::WebScheme;
 use percent_encoding::percent_decode_str;
+use std::collections::BTreeSet;
 use std::str::Utf8Error;
-use url::Url;
+use strum::{IntoEnumIterator, ParseError as SchemeError};
+use url::{Origin, Url, form_urlencoded};
 
 use super::{MAX_AUTHENTICATION_CONTROL_TEXT_BYTES, MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES};
 
@@ -26,6 +28,107 @@ pub struct CanonicalControlDestination {
 enum MicrosoftAuthorizationRoute {
     Verified(String),
     Unrelated,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct AmazonReturn {
+    origin: Origin,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum ClaimReturn {
+    Missing,
+    Malformed(url::ParseError),
+    OutsideOrigin,
+    Verified(AmazonReturn),
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord, strum::EnumIter)]
+enum ClaimField {
+    Namespace,
+    Mode,
+    Association,
+    Policy,
+    ReturnTo,
+    Arb,
+}
+
+impl ClaimField {
+    const RETURN_TO: &'static str = "openid.return_to";
+}
+
+impl From<form_urlencoded::Parse<'_>> for ClaimReturn {
+    fn from(mut pairs: form_urlencoded::Parse<'_>) -> Self {
+        let Some((_, value)) = pairs.find(|(key, _)| key == ClaimField::RETURN_TO) else {
+            return Self::Missing;
+        };
+        let target = match Url::parse(&value) {
+            Err(source) => return Self::Malformed(source),
+            Ok(target) => target,
+        };
+        match target.scheme().parse::<WebScheme>() {
+            Ok(WebScheme::Https)
+                if target.host_str() == Some("www.amazon.com")
+                    && target.port_or_known_default() == Some(443) =>
+            {
+                Self::Verified(AmazonReturn {
+                    origin: target.origin(),
+                })
+            }
+            Ok(WebScheme::Http | WebScheme::Https) | Err(SchemeError::VariantNotFound) => {
+                Self::OutsideOrigin
+            }
+        }
+    }
+}
+
+enum AmazonClaimRoute {
+    UseClaimPath,
+    KeepFullRoute,
+}
+
+impl From<&Url> for AmazonClaimRoute {
+    fn from(claim: &Url) -> Self {
+        match claim.path() {
+            "/ax/claim" if claim.fragment().is_none() => {}
+            _ => return Self::KeepFullRoute,
+        }
+        match ClaimReturn::from(claim.query_pairs()) {
+            ClaimReturn::Verified(target) => target.bind_claim(claim),
+            ClaimReturn::Missing | ClaimReturn::Malformed(_) | ClaimReturn::OutsideOrigin => {
+                Self::KeepFullRoute
+            }
+        }
+    }
+}
+
+impl AmazonReturn {
+    fn bind_claim(self, claim: &Url) -> AmazonClaimRoute {
+        use AmazonClaimRoute::{KeepFullRoute, UseClaimPath};
+        match claim.origin() {
+            origin if origin == self.origin => {}
+            Origin::Opaque(_) | Origin::Tuple(..) => return KeepFullRoute,
+        }
+        let mut required: BTreeSet<_> = ClaimField::iter().collect();
+        for (key, value) in claim.query_pairs() {
+            let field = match key.as_ref() {
+                "openid.ns" if value == "http://specs.openid.net/auth/2.0" => ClaimField::Namespace,
+                "openid.mode" if value == "checkid_setup" => ClaimField::Mode,
+                "openid.assoc_handle" if value == "usflex" => ClaimField::Association,
+                "policy_handle" if value == "Retail-Checkout" => ClaimField::Policy,
+                ClaimField::RETURN_TO => ClaimField::ReturnTo,
+                "arb" if (1..=128).contains(&value.len()) => ClaimField::Arb,
+                _ => return KeepFullRoute,
+            };
+            let Some(_) = required.take(&field) else {
+                return KeepFullRoute;
+            };
+        }
+        match required.len() {
+            0 => UseClaimPath,
+            _ => KeepFullRoute,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,55 +303,6 @@ impl CanonicalControlDestination {
         Some(url.path().to_owned())
     }
 
-    fn amazon_claim_authentication_route(url: &Url) -> Option<String> {
-        if url.scheme().parse::<WebScheme>() != Ok(WebScheme::Https)
-            || url.host_str() != Some("www.amazon.com")
-            || url.port_or_known_default() != Some(443)
-            || url.path() != "/ax/claim"
-            || url.fragment().is_some()
-        {
-            return None;
-        }
-        let pairs = url.query_pairs().collect::<Vec<_>>();
-        if pairs.len() != 6 {
-            return None;
-        }
-        let exactly_one = |key: &str, expected: &str| {
-            pairs
-                .iter()
-                .filter(|(candidate, _)| candidate == key)
-                .map(|(_, value)| value.as_ref())
-                .eq([expected])
-        };
-        if !exactly_one("openid.ns", "http://specs.openid.net/auth/2.0")
-            || !exactly_one("openid.mode", "checkid_setup")
-            || !exactly_one("openid.assoc_handle", "usflex")
-            || !exactly_one("policy_handle", "Retail-Checkout")
-        {
-            return None;
-        }
-        // An unrecognized return target simply disqualifies this optional route.
-        // The caller still checks the full destination and its query.
-        let return_to = pairs
-            .iter()
-            .find(|(key, _)| key == "openid.return_to")
-            .and_then(|(_, value)| Url::parse(value).ok())?;
-        if return_to.scheme().parse::<WebScheme>() != Ok(WebScheme::Https)
-            || return_to.host_str() != Some("www.amazon.com")
-            || return_to.port_or_known_default() != Some(443)
-        {
-            return None;
-        }
-        let arb = pairs
-            .iter()
-            .find(|(key, _)| key == "arb")
-            .map(|(_, value)| value.as_ref())?;
-        if arb.is_empty() || arb.len() > 128 {
-            return None;
-        }
-        Some(url.path().to_owned())
-    }
-
     pub(crate) fn authentication_policy_route_identity(&self) -> &str {
         &self.authentication_policy_route_identity
     }
@@ -408,12 +462,13 @@ impl CanonicalControlDestination {
 
         let tesla_account_authorization_route =
             CanonicalControlDestination::tesla_account_authorization_route(&destination);
-        let mut authentication_policy_route_identity = tesla_account_authorization_route
-            .clone()
-            .or_else(|| {
-                CanonicalControlDestination::amazon_claim_authentication_route(&destination)
-            })
-            .unwrap_or_else(|| route_identity.clone());
+        let mut authentication_policy_route_identity = match &tesla_account_authorization_route {
+            Some(route) => route.clone(),
+            None => match AmazonClaimRoute::from(&destination) {
+                AmazonClaimRoute::UseClaimPath => destination.path().to_owned(),
+                AmazonClaimRoute::KeepFullRoute => route_identity.clone(),
+            },
+        };
         let authentication_policy_destination =
             match Self::microsoft_authorization_route(&destination) {
                 MicrosoftAuthorizationRoute::Verified(route) => {
@@ -440,13 +495,14 @@ impl CanonicalControlDestination {
 }
 
 #[cfg(test)]
-pub mod tests {
+mod tests {
     use super::*;
     use crate::{
         AuthenticationAdvanceControlDecision, AuthenticationAdvanceControlObservation,
         AuthenticationUsernameEvidence, PageControlActionability, PageControlOwnership,
         PageControlSemantics, PageControlSubmissionDestinationSource, PageControlSubmissionMethod,
     };
+    use url::ParseError;
 
     #[test]
     fn microsoft_authorization_query_keeps_control_classification_fail_closed() {
@@ -750,6 +806,35 @@ pub mod tests {
     }
 
     #[test]
+    fn claim_return_distinguishes_absence_parse_failure_and_wrong_origin() -> anyhow::Result<()> {
+        let mut claim = Url::parse("https://www.amazon.com/ax/claim")?;
+        assert_eq!(ClaimReturn::from(claim.query_pairs()), ClaimReturn::Missing);
+        claim
+            .query_pairs_mut()
+            .append_pair("openid.return_to", "private-target");
+        assert_eq!(
+            ClaimReturn::from(claim.query_pairs()),
+            ClaimReturn::Malformed(ParseError::RelativeUrlWithoutBase)
+        );
+        for outside in [
+            "http://www.amazon.com/",
+            "https://www.amazon.com:8443/",
+            "https://www.amazon.com.evil.example/",
+            "blob:https://www.amazon.com/private-target",
+        ] {
+            claim
+                .query_pairs_mut()
+                .clear()
+                .append_pair("openid.return_to", outside);
+            assert_eq!(
+                ClaimReturn::from(claim.query_pairs()),
+                ClaimReturn::OutsideOrigin
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn amazon_claim_metadata_uses_the_exact_authentication_route_for_policy()
     -> Result<(), InvalidControlDestination> {
         let destination = "https://www.amazon.com/ax/claim?openid.ns=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0&openid.return_to=https%3A%2F%2Fwww.amazon.com%2F%3Fref_%3Dnav_ya_signin&policy_handle=Retail-Checkout&openid.mode=checkid_setup&openid.assoc_handle=usflex&arb=mock-arb";
@@ -765,9 +850,35 @@ pub mod tests {
             "/ax/claim"
         );
 
+        for source_origin in [
+            "https://shop.amazon.com",
+            "http://www.amazon.com",
+            "https://www.amazon.com:8443",
+        ] {
+            let other = destination.replacen("https://www.amazon.com", source_origin, 1);
+            let canonical = CanonicalControlDestination::canonicalize_control_destination(
+                ControlDestinationEvidence {
+                    source_origin,
+                    destination_identity: &other,
+                },
+            )?;
+            assert_eq!(
+                canonical.authentication_policy_route_identity(),
+                canonical.route_identity
+            );
+        }
+
         for hostile in [
             destination.replace("checkid_setup", "delete-account"),
             destination.replace("www.amazon.com%2F", "attacker.example%2F"),
+            destination.replace("openid.return_to", "action"),
+            destination.replace("https%3A%2F%2F", "delete-account"),
+            destination.replace("&arb=mock-arb", ""),
+            destination.replace("mock-arb", ""),
+            destination.replace("mock-arb", &"x".repeat(129)),
+            destination.replace("arb=mock-arb", "openid.return_to=https://www.amazon.com/"),
+            destination.replace("arb=mock-arb", "openid.mode=checkid_setup"),
+            format!("{destination}#fragment"),
             format!("{destination}&action=checkout"),
         ] {
             let canonical = CanonicalControlDestination::canonicalize_control_destination(
@@ -776,9 +887,9 @@ pub mod tests {
                     destination_identity: &hostile,
                 },
             )?;
-            assert_ne!(
+            assert_eq!(
                 canonical.authentication_policy_route_identity(),
-                "/ax/claim"
+                canonical.route_identity
             );
         }
         Ok(())
