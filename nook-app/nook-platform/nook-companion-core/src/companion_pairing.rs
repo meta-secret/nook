@@ -774,7 +774,7 @@ mod tests {
         mismatched.request.installation.extension_runtime_id = "runtime-other".to_owned();
         match endpoint.authorize(mismatched) {
             Err(CompanionPairingError::InstallationMismatch) => {}
-            Err(other) => anyhow::bail!("unexpected authorization failure: {other:?}"),
+            Err(other) => return Err(other.into()),
             Ok(_) => anyhow::bail!("mismatched authorization was accepted"),
         }
         Ok(())
