@@ -2,7 +2,9 @@ use crate::javascript_references::{
     CheckedSource, JavaScriptName, ModuleLoad, ModuleSpecifier, ReferenceName,
 };
 use crate::javascript_scopes::{BindingProvenance, ScopeAdmissionFailure, ScopedBinding};
-use crate::wasm_dynamic_aliases::{AliasResolutionFailure, DynamicWasmAliases};
+use crate::wasm_dynamic_aliases::{
+    AliasResolutionFailure, AliasSpelling, DynamicWasmAliases, Rename,
+};
 use crate::wasm_module_sources::WasmModuleSources;
 use crate::wasm_module_sources::inputs::ModuleSource;
 use std::collections::{HashMap, HashSet};
@@ -231,8 +233,12 @@ impl ScopedCallableInventory {
         let scoped =
             ScopedBinding::from_declaration(binding, scan.source, BindingProvenance::Callable)
                 .inspect(|scoped| {
-                    if scoped.name != name {
-                        self.lines.push(1 + authored.start_position().row);
+                    if let Rename::At(line) = Rename::from(AliasSpelling {
+                        original: &name,
+                        local: &scoped.name,
+                        line: 1 + authored.start_position().row,
+                    }) {
+                        self.lines.push(line);
                     }
                 });
         self.register(scoped)
