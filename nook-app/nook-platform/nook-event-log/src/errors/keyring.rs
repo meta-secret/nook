@@ -1,5 +1,5 @@
 //! Keyring admission and control failures, retaining typed causes at the operation.
-use crate::{EventError, KeyringEventInsertStatus};
+use crate::{EventError, KeyringEventInsertStatus, KeyringQuarantineReason};
 use nook_auth2::{AppId, AuthKeyId, BlankKeyringName, MultiDeviceError, StoreId};
 use std::error::Error as StdError;
 use thiserror::Error;
@@ -108,6 +108,8 @@ pub enum KeyringControlError {
     NotRecoveryPassphrase(AppId),
     #[error("the recovery event did not apply: {0:?}")]
     RecoveryDidNotApply(KeyringEventInsertStatus),
+    #[error("the recovery event did not apply: Quarantined {{ reason: {0:?} }}")]
+    RecoveryQuarantined(#[source] KeyringQuarantineReason),
     #[error("only an active app can answer joins or enroll a recovery passphrase")]
     ActiveAppRequired,
     #[error("expected a keyring approval")]
@@ -118,6 +120,8 @@ pub enum KeyringControlError {
     RegistrationDoesNotExtend,
     #[error("registration must apply to the current keyring")]
     RegistrationDoesNotApply,
+    #[error("registration must apply to the current keyring")]
+    RegistrationQuarantined(#[source] KeyringQuarantineReason),
     #[error("only an active app can register a vault")]
     RegistrationRequiresActiveApp,
     #[error("expected keyring genesis")]
@@ -138,8 +142,12 @@ pub enum KeyringControlError {
     KeyInUseNotMember,
     #[error("the addition does not apply to the keyring log")]
     AdditionNotApplied,
+    #[error("the addition does not apply to the keyring log")]
+    AdditionQuarantined(#[source] KeyringQuarantineReason),
     #[error("the join request does not apply to the keyring log")]
     JoinRequestNotApplied,
+    #[error("the join request does not apply to the keyring log")]
+    JoinRequestQuarantined(#[source] KeyringQuarantineReason),
     #[error("missing keyring genesis")]
     MissingGenesis,
     #[error("invalid keyring genesis")]
