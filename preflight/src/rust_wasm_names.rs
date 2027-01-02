@@ -234,17 +234,19 @@ const ignored = OnlyTypes.generate_secret_id;"#;
             violations.iter().map(|v| v.line).collect::<Vec<_>>(),
             [2],
             "fixture grammar: {}",
-            {
-                let mut parser = tree_sitter::Parser::new();
-                parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
-                parser
-                    .parse(source, None)
-                    .context("import fixture")?
-                    .root_node()
-                    .to_sexp()
-            }
+            fixture_grammar(source)?
         );
         Ok(())
+    }
+
+    fn fixture_grammar(source: &str) -> anyhow::Result<String> {
+        let mut parser = tree_sitter::Parser::new();
+        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
+        Ok(parser
+            .parse(source, None)
+            .context("TypeScript fixture")?
+            .root_node()
+            .to_sexp())
     }
 
     #[test]
@@ -290,20 +292,30 @@ const ignored = OnlyTypes.generate_secret_id;"#;
             );
             assert!(!format!("{error:?}").contains("private-module"));
         }
-        for source in [
+        let mut missed = Vec::new();
+        for (index, source) in [
             r#"import * as wasm from "$app-wasm"; const bad\u{110000} = wasm.generate_secret_id;"#,
             r#"import * as wasm from "$app-wasm"; function run(bad\u{110000} = wasm.generate_secret_id) {}"#,
-            r#"import * as wasm from "$app-wasm"; function run(bad\u{110000}? = wasm.generate_secret_id) {}"#,
+            r#"import * as wasm from "$app-wasm"; function run(bad\u{110000}?: Callable = wasm.generate_secret_id) {}"#,
             r#"import * as wasm from "$app-wasm"; bad\u{110000} ||= wasm.generate_secret_id;"#,
             r#"import * as wasm from "$app-wasm"; (bad\u{110000}) = wasm.generate_secret_id;"#,
             r#"export const factory = function bad\u{110000}() {};"#,
             r#"export const factory = function* bad\u{110000}() {};"#,
             r#"const { generate_secret_id: bad\u{110000} } = await import("$app-wasm");"#,
             r#"import * as bad\u{110000} from "$app-wasm";"#,
-        ] {
+        ].into_iter().enumerate() {
             fs::write(web.join("consumer.ts"), source)?;
-            let Err(error) = (RustWasmNames { root }).rust_wasm_callable_name_overrides() else {
-                anyhow::bail!("a failed binding must not publish findings");
+            let error = match (RustWasmNames { root }).rust_wasm_callable_name_overrides() {
+                Err(error) => error,
+                Ok(findings) => {
+                    missed.push(format!(
+                        "fixture {} published {} findings under {}",
+                        index + 1,
+                        findings.len(),
+                        fixture_grammar(source)?
+                    ));
+                    continue;
+                }
             };
             assert_eq!(error.kind(), io::ErrorKind::InvalidData);
             assert!(matches!(
@@ -314,6 +326,11 @@ const ignored = OnlyTypes.generate_secret_id;"#;
             ));
             assert!(!format!("{error:?}").contains("110000"));
         }
+        assert!(
+            missed.is_empty(),
+            "a failed binding must not publish findings\n{}",
+            missed.join("\n")
+        );
         Ok(())
     }
 
