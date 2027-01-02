@@ -233,6 +233,7 @@ impl NookDatabase {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|source| StoreOperation::TransactionDone.failed(source))?;
         match value {
             None => Ok(StoredStringRecord::MissingKey),
@@ -600,6 +601,7 @@ mod tests {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|source| StoreOperation::TestTransactionCompletion.failed(source))?;
         NookDatabase::store_delete(EventDbStoreDelete {
             store_name: STORE_EVENTS,
@@ -671,6 +673,7 @@ mod tests {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|source| StoreOperation::TestTransactionCompletion.failed(source))?;
         row_key.remove_fixture().await?;
 
@@ -807,6 +810,7 @@ mod tests {
         transaction
             .done()
             .await
+            .and_then(NookDatabase::require_commit)
             .map_err(|source| StoreOperation::TestTransactionCompletion.failed(source))?;
         row_key.remove_fixture().await?;
         NookDatabase::store_delete(EventDbStoreDelete {

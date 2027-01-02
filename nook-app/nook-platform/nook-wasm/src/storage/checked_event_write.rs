@@ -194,18 +194,19 @@ impl CheckedEventWrite<'_> {
 
     /// An already present event can satisfy a write only when its full
     /// contents match, including any signature and keyring provenance.
-    pub(super) fn compare(&self, bytes: &EventStorageBytes) -> EventCopyComparison {
-        match bytes {
-            identical if identical == self.storage() => EventCopyComparison::KeepExisting,
-            _ => LogDocument {
-                bytes,
-                location: self.location,
-            }
-            .provider()
-            .map_or(EventCopyComparison::Diverged, |event| {
-                event.compare_copy(&self.event)
-            }),
+    pub(super) fn compare(
+        &self,
+        bytes: &EventStorageBytes,
+    ) -> nook_core::EventResult<EventCopyComparison> {
+        if bytes == self.storage() {
+            return Ok(EventCopyComparison::KeepExisting);
         }
+        let existing = LogDocument {
+            bytes,
+            location: self.location,
+        }
+        .provider()?;
+        Ok(existing.compare_copy(&self.event))
     }
 }
 
@@ -276,20 +277,24 @@ pub(super) mod tests {
             checked.storage(),
             &EventStorageBytes::from(fixture.bytes.clone())
         );
+        assert_eq!(
+            checked.compare(checked.storage())?,
+            EventCopyComparison::KeepExisting
+        );
         let mut equivalent = fixture.bytes.clone();
         equivalent.extend_from_slice(b"\n");
         assert_eq!(
-            checked.compare(&equivalent.into()),
+            checked.compare(&equivalent.into())?,
             EventCopyComparison::KeepExisting
         );
-        assert_eq!(
+        assert!(matches!(
             checked.compare(&b"invalid event".to_vec().into()),
-            EventCopyComparison::Diverged
-        );
+            Err(nook_core::EventError::ParseRemoteEvent(_))
+        ));
         let mut changed = fixture.event.clone();
         changed.signature = Ed25519Signature::try_from(format!("ed25519:{}", "11".repeat(64)))?;
         assert_eq!(
-            checked.compare(&VaultEvent::serialize_event_storage_yaml(&changed)?),
+            checked.compare(&VaultEvent::serialize_event_storage_yaml(&changed)?)?,
             EventCopyComparison::Diverged
         );
         Ok(())

@@ -130,7 +130,11 @@ impl VaultEventPersistence<'_> {
                 break;
             }
         }
-        transaction.done().await.map_err(failure)?;
+        transaction
+            .done()
+            .await
+            .and_then(NookDatabase::require_commit)
+            .map_err(failure)?;
         if bodies.len() != index.len() {
             coverage = InventoryCoverage::Repair;
         }
