@@ -24,7 +24,7 @@ pub enum ArchiveError {
 }
 
 /// ZIP diagnostics can contain arbitrary archive strings or nested I/O errors.
-/// Only the library's fixed, payload-free variants retain the original error.
+/// Only fixed diagnostics and the compression method ID retain the original error.
 #[derive(Debug, Error)]
 pub enum ZipFailure {
     #[error("invalid archive structure")]
@@ -32,7 +32,7 @@ pub enum ZipFailure {
     #[error("invalid archive structure")]
     Structure(#[source] ZipDiagnostic),
     #[error("unsupported compression")]
-    Compression,
+    Compression(#[source] ZipDiagnostic),
     #[error("archive member unavailable")]
     Member(#[source] ZipDiagnostic),
     #[error("invalid expanded archive size")]
@@ -63,7 +63,7 @@ impl From<ZipError> for ZipFailure {
             ZipError::FileNotFound | ZipError::InvalidPassword => {
                 Self::Member(ZipDiagnostic(error))
             }
-            ZipError::CompressionMethodNotSupported(_) => Self::Compression,
+            ZipError::CompressionMethodNotSupported(_) => Self::Compression(ZipDiagnostic(error)),
             ZipError::DecompressedSizeLimitExceeded { .. } => Self::Size,
             // The dependency declares a non-exhaustive error type.
             _ => Self::Unrecognized,
@@ -75,6 +75,12 @@ impl From<ZipError> for ZipFailure {
 pub enum ArchiveReadError {
     #[error("archive read failed")]
     Read(#[source] InMemoryReadError),
+    #[error("archive decoder failed: {kind:?}")]
+    Compression {
+        kind: io::ErrorKind,
+        #[source]
+        source: ZipDiagnostic,
+    },
     #[error("archive decoder failed: {0:?}")]
     Decoder(io::ErrorKind),
 }
@@ -85,9 +91,16 @@ pub struct InMemoryReadError(#[source] io::Error);
 
 impl From<io::Error> for ArchiveReadError {
     fn from(error: io::Error) -> Self {
-        match error.get_ref() {
-            None => Self::Read(InMemoryReadError(error)),
-            Some(_) => Self::Decoder(error.kind()),
+        // Lazy decompression wraps the ZIP error in io::Error, whose source()
+        // skips the wrapped diagnostic. Only the method ID is safe to recover.
+        let kind = error.kind();
+        match error.downcast::<ZipError>() {
+            Ok(source @ ZipError::CompressionMethodNotSupported(_)) => Self::Compression {
+                kind,
+                source: ZipDiagnostic(source),
+            },
+            Err(error) if error.get_ref().is_none() => Self::Read(InMemoryReadError(error)),
+            Ok(_) | Err(_) => Self::Decoder(kind),
         }
     }
 }
@@ -301,6 +314,77 @@ impl<'a> TryFrom<&'a [u8]> for CsvExport<'a> {
                 let text = str::from_utf8(bytes)?;
                 Ok(Self::Standalone(BoundedCsv::try_from(text)?))
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ArchiveEntry, ArchiveReadError, BoundedExport, EntryError, ZipFailure};
+    use anyhow::Context as _;
+    use std::{
+        borrow::Cow,
+        error::Error,
+        io::{self, Cursor, Write},
+    };
+    use zip::{CompressionMethod, ZipWriter, result::ZipError, write::SimpleFileOptions};
+
+    #[test]
+    fn unsupported_compression_keeps_the_zip_cause_on_open_and_first_read() -> anyhow::Result<()> {
+        // Method 10 (PKWARE Implode) is unsupported by the ZIP reader.
+        const METHOD: u16 = 10;
+        let direct = ZipFailure::from(ZipError::CompressionMethodNotSupported(METHOD));
+        assert_eq!(direct.to_string(), "unsupported compression");
+
+        let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        writer.start_file("private-marker.csv", options)?;
+        writer.write_all(b"synthetic")?;
+        let mut bytes = writer.finish()?.into_inner();
+        // Change the method in both headers so the reader reaches lazy decoding.
+        let directory = bytes
+            .windows(4)
+            .position(|signature| signature == b"PK\x01\x02")
+            .context("missing central directory")?;
+        for offset in [8, directory + 10] {
+            bytes
+                .get_mut(offset..offset + 2)
+                .context("missing compression method")?
+                .copy_from_slice(&METHOD.to_le_bytes());
+        }
+        let mut archive = BoundedExport::try_from(bytes.as_slice())?.open()?;
+        let index = archive.indices().next().context("missing CSV member")?;
+        let Err(error) = archive.read(ArchiveEntry::Csv(index)) else {
+            anyhow::bail!("unsupported compression was accepted");
+        };
+        assert!(matches!(error, EntryError::Read(_)));
+        assert_eq!(error.to_string(), "archive member read failed");
+        assert!(!format!("{error:?}").contains("private-marker"));
+        let decoder = error.source().context("missing archive read failure")?;
+        assert_eq!(decoder.to_string(), "archive decoder failed: Unsupported");
+        for failure in [&direct as &dyn Error, decoder] {
+            assert!(matches!(
+                failure
+                    .source()
+                    .and_then(Error::source)
+                    .and_then(<dyn Error>::downcast_ref::<ZipError>),
+                Some(ZipError::CompressionMethodNotSupported(METHOD))
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn custom_reader_errors_and_archive_names_stay_redacted() {
+        for error in [
+            io::Error::other("private-marker"),
+            io::Error::from(ZipError::InvalidArchive(Cow::Owned(
+                "private-marker.csv".to_owned(),
+            ))),
+        ] {
+            let rejection = ArchiveReadError::from(error);
+            assert!(rejection.source().is_none());
+            assert!(!format!("{rejection:?} {rejection}").contains("private-marker"));
         }
     }
 }
