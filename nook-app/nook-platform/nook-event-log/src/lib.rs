@@ -93,7 +93,9 @@ pub use keyring_control::{
     S3MountTarget,
 };
 pub use location::{
-    EventLogLocation, EventLogNamespaceKind, KEYRING_LOG_DIR, PROVIDER_ROOT_DIR, PlacedNamespace,
+    CloudKitLocation, EventFile, EventLogFolder, EventLogLocation, EventLogNamespaceKind,
+    EventPath, ExactKeyringSegment, ExactStoreSegment, KEYRING_LOG_DIR, KeyringSegmentError,
+    NamespaceError, PROVIDER_ROOT_DIR, PlacedFile, PlacedNamespace, StoreSegmentError,
     VaultPlacement,
 };
 pub use manifest::{

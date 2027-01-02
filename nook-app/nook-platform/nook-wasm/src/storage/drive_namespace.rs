@@ -12,7 +12,10 @@ use crate::DriveStorageClient;
 use crate::storage::provider_request::ProviderRequestExt;
 use nook_core::ProviderSecretText;
 use nook_core::{AnswerDefect, DriveRequest, ProtocolViolation};
-use nook_core::{DriveEventParent, EventLogNamespaceKind, KeyringId, PlacedNamespace};
+use nook_core::{
+    DriveEventParent, EventLogFolder, EventLogNamespaceKind, ExactKeyringSegment,
+    KeyringSegmentError, PlacedNamespace, StoreSegmentError,
+};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -95,6 +98,49 @@ impl From<DriveFolderFixture<'_>> for ResolvedDriveFolder {
 pub(crate) struct ListedNamespaceFolder {
     pub(crate) target: ResolvedDriveFolder,
     pub(crate) created: CreatedTime,
+}
+
+struct KeyringFolders<'a> {
+    root: &'a DriveEventParent,
+    keyring: ExactKeyringSegment,
+    kind: EventLogNamespaceKind,
+}
+
+impl KeyringFolders<'_> {
+    fn namespaces(
+        self,
+        folders: Vec<NamespaceFolder>,
+    ) -> Result<Vec<ListedNamespaceFolder>, NookError> {
+        let mut names = BTreeSet::new();
+        let mut listed = Vec::new();
+        for folder in folders {
+            let child = match EventLogFolder::try_from(folder.name.as_str()) {
+                Ok(child) => child,
+                Err(StoreSegmentError::Invalid(_) | StoreSegmentError::Noncanonical) => continue,
+            };
+            let placed = self.keyring.clone().place(child);
+            let folder_id = folder.id.trim();
+            match EventLogNamespaceKind::from(placed.location()) {
+                kind if kind != self.kind => continue,
+                _ if folder_id.is_empty() || !names.insert(placed.clone()) => {
+                    return Err(DriveRequest::NamespaceLookup
+                        .protocol(ProtocolViolation::AmbiguousNamespace));
+                }
+                EventLogNamespaceKind::Vault | EventLogNamespaceKind::Keyring => {}
+            }
+            listed.push(ListedNamespaceFolder {
+                target: ResolvedDriveFolder {
+                    root: self.root.clone(),
+                    placed,
+                    folder: DriveEventParent {
+                        folder_id: folder_id.to_owned(),
+                    },
+                },
+                created: folder.created_time,
+            });
+        }
+        Ok(listed)
+    }
 }
 
 #[derive(Serialize)]
@@ -283,48 +329,36 @@ impl DriveNamespace<'_> {
         let mut keyring_names = BTreeSet::new();
         for keyring in keyrings {
             // Only a folder named exactly by a keyring id is a keyring's.
-            match KeyringId::parse(&keyring.name) {
-                Ok(id) if id.as_str() == keyring.name => {}
-                Ok(_) | Err(_) => continue,
-            }
-            if keyring.id.trim().is_empty() || !keyring_names.insert(keyring.name.clone()) {
-                return Err(
-                    DriveRequest::NamespaceLookup.protocol(ProtocolViolation::AmbiguousNamespace)
-                );
-            }
-            let keyring_folder = DriveEventParent {
-                folder_id: keyring.id.trim().to_owned(),
+            let folder_id = keyring.id.trim();
+            let segment = match ExactKeyringSegment::try_from(keyring.name.as_str()) {
+                Ok(segment) if !folder_id.is_empty() && keyring_names.insert(segment.clone()) => {
+                    segment
+                }
+                Ok(_) => {
+                    return Err(DriveRequest::NamespaceLookup
+                        .protocol(ProtocolViolation::AmbiguousNamespace));
+                }
+                Err(KeyringSegmentError::Invalid(_) | KeyringSegmentError::Noncanonical) => {
+                    continue;
+                }
             };
-            let mut namespace_names = BTreeSet::new();
-            for folder in Self::folders(FolderLookup {
+            let keyring_folder = DriveEventParent {
+                folder_id: folder_id.to_owned(),
+            };
+            let folders = Self::folders(FolderLookup {
                 token,
                 parent: &keyring_folder,
                 query: FolderQuery::Children,
             })
-            .await?
-            {
-                let Some(placed) = PlacedNamespace::from_folders(&keyring.name, &folder.name)
-                else {
-                    continue;
-                };
-                let folder_id = folder.id.trim();
-                if nook_core::EventLogNamespaceKind::from(placed.location()) == kind {
-                    if folder_id.is_empty() || !namespace_names.insert(placed.clone()) {
-                        return Err(DriveRequest::NamespaceLookup
-                            .protocol(ProtocolViolation::AmbiguousNamespace));
-                    }
-                    listed.push(ListedNamespaceFolder {
-                        target: ResolvedDriveFolder {
-                            root: root.clone(),
-                            placed,
-                            folder: DriveEventParent {
-                                folder_id: folder_id.to_owned(),
-                            },
-                        },
-                        created: folder.created_time,
-                    });
+            .await?;
+            listed.extend(
+                KeyringFolders {
+                    root,
+                    keyring: segment,
+                    kind,
                 }
-            }
+                .namespaces(folders)?,
+            );
         }
         listed.sort_by(|left, right| left.target.placed.cmp(&right.target.placed));
         Ok(listed)
@@ -421,8 +455,8 @@ mod fetch_tests {
     use crate::storage::event_store::EventStore;
     use crate::storage::fetch_stub::{FetchRoute, FetchStub};
     use crate::storage::remote_event::RemoteEventRead;
-    use nook_core::EventId;
     use nook_core::StoreId;
+    use nook_core::{EventId, KeyringId};
     use std::str;
     use wasm_bindgen_test::wasm_bindgen_test;
 
