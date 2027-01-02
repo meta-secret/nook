@@ -1,5 +1,4 @@
 use crate::javascript_literals::JavaScriptLiteralFailure;
-use crate::typescript_runtime::TypeScriptRuntimeNode;
 pub struct DirectWasmAliases<'scan> {
     pub node: tree_sitter::Node<'scan>,
     pub source: &'scan str,
@@ -148,11 +147,12 @@ impl DirectWasmAliases<'_> {
         source: &str,
     ) -> Result<ImportEqualsBinding, ImportSyntaxFailure> {
         let mut cursor = node.walk();
+        // Type-only modifiers belong to the import statement. A local name
+        // spelled `type` belongs to the nested require clause.
         let clause = node
-            .named_children(&mut cursor)
-            .find(|child| {
-                child.kind() == "import_require_clause" && !child.is_type_only_import(source)
-            })
+            .children(&mut cursor)
+            .take_while(|child| !matches!(child.kind(), "type" | "typeof"))
+            .find(|child| child.kind() == "import_require_clause")
             .ok_or(ImportSyntaxFailure::NotRequire)?;
         let mut cursor = clause.walk();
         let name = clause
