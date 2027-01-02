@@ -490,6 +490,7 @@ mod tests {
         use super::*;
         use crate::storage::GitHubResume;
         use crate::storage::fetch_stub::{FetchRoute, FetchStub};
+        use crate::storage::github_events::TreeConflict;
         use nook_core::ProviderSecretText;
         use nook_core::{KeyringId, StoreId};
 
