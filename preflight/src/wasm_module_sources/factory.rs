@@ -6,6 +6,7 @@ use super::local_resolution::ModuleResolutionFailure;
 use super::traversal::{FactoryQuery, SymbolQuery, SymbolTraversal};
 use crate::javascript_references::{JavaScriptName, ReferenceName, TypeAnnotation};
 use crate::scan_error::SyntaxSearch;
+use crate::wasm_factories::values::{FactoryResult, FactorySite};
 use std::collections::HashSet;
 use tree_sitter::Node;
 
@@ -37,17 +38,6 @@ enum FactoryCandidate {
     DefaultIdentifier(JavaScriptName),
     Unrelated,
     Incomplete,
-}
-
-#[derive(Clone, Copy)]
-enum ValueContext {
-    Expression,
-    Returned,
-}
-
-struct FactoryValue<'tree> {
-    node: Node<'tree>,
-    context: ValueContext,
 }
 
 pub(super) struct LocalFactory<'scan> {
@@ -186,14 +176,7 @@ impl FactorySearch<'_> {
         let Some(body) = node.child_by_field_name("body") else {
             return Err(ExportResolutionFailure::NoMatchingFactory);
         };
-        let context = match body.kind() {
-            "statement_block" => ValueContext::Expression,
-            _ => ValueContext::Returned,
-        };
-        self.infer(FactoryValue {
-            node: body,
-            context,
-        })
+        self.infer(FactorySite::Body(body))
     }
 
     fn annotation(&self, annotation: Node<'_>) -> Result<JavaScriptName, ExportResolutionFailure> {
@@ -239,32 +222,23 @@ impl FactorySearch<'_> {
         }
     }
 
-    fn infer(&self, value: FactoryValue<'_>) -> Result<JavaScriptName, ExportResolutionFailure> {
-        let FactoryValue { node, context } = value;
-        let failure = ExportResolutionFailure::NoMatchingFactory;
-        match node.kind() {
-            "function_declaration"
-            | "function_expression"
-            | "generator_function_declaration"
-            | "generator_function"
-            | "arrow_function"
-            | "method_definition" => return Err(failure),
-            // Only the constructed value is returned. Constructor arguments
-            // cannot establish the outer expression's class.
-            "new_expression" if matches!(context, ValueContext::Returned) => {
-                return self.constructor(node);
+    fn infer(&self, site: FactorySite<'_>) -> Result<JavaScriptName, ExportResolutionFailure> {
+        let miss = ExportResolutionFailure::NoMatchingFactory;
+        match FactoryResult::from(site) {
+            FactoryResult::Constructor(node) => self.constructor(node),
+            FactoryResult::NoConstructor | FactoryResult::Incomplete => Err(miss),
+            FactoryResult::Choice(arms) => miss.first_match(
+                arms.into_iter()
+                    .map(|arm| self.infer(FactorySite::Expression(arm))),
+            ),
+            FactoryResult::Statements(node) => {
+                let mut cursor = node.walk();
+                miss.first_match(
+                    node.named_children(&mut cursor)
+                        .map(|child| self.infer(FactorySite::Statement(child))),
+                )
             }
-            _ => {}
         }
-        let context = match node.kind() {
-            "return_statement" => ValueContext::Returned,
-            _ => context,
-        };
-        let mut cursor = node.walk();
-        failure.first_match(
-            node.named_children(&mut cursor)
-                .map(|node| self.infer(FactoryValue { node, context })),
-        )
     }
 
     fn constructor(&self, node: Node<'_>) -> Result<JavaScriptName, ExportResolutionFailure> {

@@ -10,6 +10,9 @@ use crate::wasm_module_sources::{ExportResolutionFailure, WasmModuleSources};
 use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
+pub(crate) mod values;
+use values::{FactoryResult, FactorySite};
+
 #[derive(Clone, Copy)]
 pub(super) struct WasmInstanceFactories<'scan> {
     pub(super) node: Node<'scan>,
@@ -87,12 +90,6 @@ enum FactoryEvidence {
     Incomplete,
 }
 
-#[derive(Clone, Copy)]
-enum ReturnPosition {
-    Statement,
-    Returned,
-}
-
 impl WasmInstanceFactories<'_> {
     fn return_annotation(self) -> ReturnAnnotation {
         let Some(node) = self.node.child_by_field_name("return_type") else {
@@ -118,33 +115,31 @@ impl WasmInstanceFactories<'_> {
         let Some(body) = self.node.child_by_field_name("body") else {
             return FactoryEvidence::Incomplete;
         };
-        let position = match body.kind() {
-            "statement_block" => ReturnPosition::Statement,
-            _ => ReturnPosition::Returned,
-        };
-        Self { node: body, ..self }.returned_class(position)
+        self.returned_class(FactorySite::Body(body))
     }
 
-    fn returned_class(self, position: ReturnPosition) -> FactoryEvidence {
-        // A returned callback or object method has its own return context.
-        match FunctionShape::from(self.node) {
-            FunctionShape::Declaration | FunctionShape::Expression | FunctionShape::Method => {
-                return FactoryEvidence::NoConstructedClass;
+    fn returned_class(self, site: FactorySite<'_>) -> FactoryEvidence {
+        match FactoryResult::from(site) {
+            FactoryResult::Constructor(node) => self.constructed_class(node),
+            FactoryResult::NoConstructor => FactoryEvidence::NoConstructedClass,
+            FactoryResult::Incomplete => FactoryEvidence::Incomplete,
+            FactoryResult::Choice(arms) => {
+                self.first_class(arms.into_iter().map(FactorySite::Expression))
             }
-            FunctionShape::Other => {}
+            FactoryResult::Statements(node) => {
+                let mut cursor = node.walk();
+                self.first_class(node.named_children(&mut cursor).map(FactorySite::Statement))
+            }
         }
-        let position = match self.node.kind() {
-            "return_statement" => ReturnPosition::Returned,
-            "new_expression" if matches!(position, ReturnPosition::Returned) => {
-                return self.constructed_class();
-            }
-            _ if self.node.is_missing() => return FactoryEvidence::Incomplete,
-            _ => position,
-        };
-        let mut cursor = self.node.walk();
+    }
+
+    fn first_class<'tree>(
+        self,
+        sites: impl Iterator<Item = FactorySite<'tree>>,
+    ) -> FactoryEvidence {
         let mut evidence = FactoryEvidence::NoConstructedClass;
-        for node in self.node.named_children(&mut cursor) {
-            match (Self { node, ..self }).returned_class(position) {
+        for site in sites {
+            match self.returned_class(site) {
                 found @ (FactoryEvidence::Inferred(_) | FactoryEvidence::Annotated(_)) => {
                     return found;
                 }
@@ -155,8 +150,8 @@ impl WasmInstanceFactories<'_> {
         evidence
     }
 
-    fn constructed_class(self) -> FactoryEvidence {
-        let Some(constructor) = self.node.child_by_field_name("constructor") else {
+    fn constructed_class(self, node: Node<'_>) -> FactoryEvidence {
+        let Some(constructor) = node.child_by_field_name("constructor") else {
             return FactoryEvidence::Incomplete;
         };
         match self.source.name(constructor) {
@@ -624,6 +619,68 @@ function shadow(bridge: Other) { const hidden = bridge.create().open; }"#,
         )?;
         let findings = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
         assert_eq!(findings.iter().map(|v| v.line).collect::<Vec<_>>(), [4, 6]);
+        Ok(())
+    }
+
+    #[test]
+    fn local_and_imported_factories_infer_only_values_they_can_return() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        let web = root.join("nook-app/nook-web");
+        fs::create_dir_all(&rust)?;
+        fs::create_dir_all(&web)?;
+        fs::write(
+            rust.join("lib.rs"),
+            "#[wasm_bindgen] pub struct Vault;
+             #[wasm_bindgen] impl Vault { pub fn open(&self) {} }",
+        )?;
+        let definitions = r#"import { Vault } from "$app-wasm";
+export function array() { return [new Vault()]; }
+export function argument() { return run(new Vault()); }
+export const object = () => ({ x: new Vault() });
+export function early() { return (new Vault(), other); }
+export function condition() { return new Vault() ? yes : no; }
+export function compare() { return new Vault() === other; }
+export function selected() { return flag ? run(new Vault()) : other; }
+export function direct() { return new Vault(); }
+export const wrapped = () => (new Vault() as Vault)!;
+export function last() { return (other, new Vault()); }
+export function choose() { return flag ? other : new Vault(); }
+export function first() { return flag ? new Vault() : other; }
+export function logical() { return flag && (value ?? new Vault()); }
+export function assigned() { return (current = new Vault()); }"#;
+        let imports = r#"import { array, argument, object, early, condition, compare, selected, direct, wrapped, last, choose, first, logical, assigned } from "./bridge";"#;
+        let calls = r#"const fromArray = array().open;
+const fromArgument = argument().open;
+const fromObject = object().open;
+const fromEarly = early().open;
+const fromCondition = condition().open;
+const fromComparison = compare().open;
+const fromCallInArm = selected().open;
+const fromDirect = direct().open;
+const fromWrapped = wrapped().open;
+const fromLast = last().open;
+const fromChoice = choose().open;
+const fromFirst = first().open;
+const fromLogical = logical().open;
+const fromAssignment = assigned().open;"#;
+        fs::write(web.join("bridge.ts"), definitions)?;
+        let locals = definitions.replace("export ", "");
+        fs::write(web.join("local.ts"), format!("{locals}\n{calls}"))?;
+        fs::write(web.join("imported.ts"), format!("{imports}\n{calls}"))?;
+        let findings = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        for (file, header) in [("local.ts", locals.as_str()), ("imported.ts", imports)] {
+            let aliases = findings
+                .iter()
+                .filter(|finding| finding.path.ends_with(file))
+                .map(|finding| finding.line)
+                .collect::<Vec<_>>();
+            let expected = (8..=14)
+                .map(|line| line + header.lines().count())
+                .collect::<Vec<_>>();
+            assert_eq!(aliases, expected, "{file}");
+        }
         Ok(())
     }
 }

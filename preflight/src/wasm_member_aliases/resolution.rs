@@ -3,6 +3,7 @@ use crate::javascript_references::{JavaScriptName, ModuleSpecifier, ReferenceNam
 use crate::javascript_scopes::{BindingProvenance, ScopedBinding, VisibleBinding};
 use crate::typescript_runtime::TypeScriptRuntimeNode;
 use crate::wasm_dynamic_aliases::{AliasResolutionFailure, DynamicWasmAliases};
+use crate::wasm_factories::values::ExpressionValue;
 use crate::wasm_module_sources::WasmModuleSources;
 use tree_sitter::Node;
 
@@ -29,38 +30,21 @@ pub(super) enum ModuleOrigin {
 
 impl<'scan> WasmMemberAliases<'scan> {
     pub(super) fn member(self) -> MemberResolution {
-        let value = self.value.runtime_expression();
+        let value = match ExpressionValue::from(self.value) {
+            ExpressionValue::Direct(node) => node,
+            ExpressionValue::Choice(arms) => return self.branches(arms),
+            ExpressionValue::Incomplete => return MemberResolution::Incomplete,
+        };
         match value.kind() {
-            "sequence_expression" => {
-                let mut cursor = value.walk();
-                match value.named_children(&mut cursor).last() {
-                    Some(result) => Self {
-                        value: result,
-                        ..self
-                    }
-                    .member(),
-                    None => MemberResolution::Incomplete,
-                }
-            }
-            "assignment_expression" => match value.child_by_field_name("right") {
-                Some(result) => Self {
-                    value: result,
-                    ..self
-                }
-                .member(),
-                None => MemberResolution::Incomplete,
-            },
-            "ternary_expression" | "binary_expression" => self.branches(value),
             "call_expression" => self.bound_member(value),
             "member_expression" | "subscript_expression" => self.direct_member(value),
             _ => MemberResolution::Other,
         }
     }
 
-    fn branches(self, expression: Node<'scan>) -> MemberResolution {
-        let mut cursor = expression.walk();
+    fn branches(self, arms: [Node<'scan>; 2]) -> MemberResolution {
         let mut result = MemberResolution::Other;
-        for value in expression.named_children(&mut cursor) {
+        for value in arms {
             match (Self { value, ..self }).member() {
                 found @ MemberResolution::Callable(_) => return found,
                 MemberResolution::Other => {}
@@ -281,5 +265,43 @@ impl<'scan> WasmMemberAliases<'scan> {
             ModuleOrigin::Known(_) | ModuleOrigin::Unrelated => ReceiverType::Unknown,
             ModuleOrigin::Incomplete => ReceiverType::Incomplete,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::rust_wasm_names::RustWasmNames;
+    use std::fs;
+
+    #[test]
+    fn aliases_follow_value_arms_but_ignore_conditions_and_comparisons() -> anyhow::Result<()> {
+        let checkout = tempfile::tempdir()?;
+        let root = checkout.path();
+        let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+        let web = root.join("nook-app/nook-web");
+        fs::create_dir_all(&rust)?;
+        fs::create_dir_all(&web)?;
+        fs::write(rust.join("lib.rs"), "#[wasm_bindgen] pub fn connect() {}")?;
+        fs::write(
+            web.join("consumer.ts"),
+            r#"import * as api from "$app-wasm";
+register({ enabled: api.connect ? yes : no });
+const equal = api.connect === other;
+register({ count: 1 + api.connect, flag: ready && (api.connect !== other) });
+const earlier = (api.connect, other);
+register({ called: run(api.connect), pair: [api.connect] });
+register({ selected: ready ? api.connect : other });
+const alternative = ready ? other : (api.connect as Handler);
+const finalItem = (other, api.connect);
+register({ any: api.connect || other });
+const conditional = ready && api.connect;
+register({ selectedWhenMissing: other ?? api.connect });"#,
+        )?;
+        let findings = (RustWasmNames { root }).rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            findings.iter().map(|v| v.line).collect::<Vec<_>>(),
+            [7, 8, 9, 10, 11, 12]
+        );
+        Ok(())
     }
 }
