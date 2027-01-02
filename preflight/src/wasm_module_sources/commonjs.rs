@@ -264,19 +264,44 @@ mod tests {
             if (flag) { var exports; }
         "#,
         )?;
+        for (file, declarations) in [
+            (
+                "wrapper.cjs",
+                "var require, module; if (flag) { var exports; }",
+            ),
+            ("local.cjs", "var module = {}, exports = {};"),
+        ] {
+            fs::write(
+                root.join(file),
+                format!(
+                    r#"
+                    {declarations}
+                    module.exports.first = require("$app-wasm").first;
+                    exports.second = require("$app-wasm").second;
+                "#
+                ),
+            )?;
+        }
         let inputs = ModuleInputs::for_directory(&root)?;
         let consumer = root.join("consumer.ts");
         let source = inputs.source(&consumer);
         for name in ["first", "second"] {
-            assert!(matches!(
-                SymbolQuery {
-                    module: &"./bridge".into(),
-                    exported_name: &name.into(),
-                    source_path: &source
-                }
-                .resolve(),
-                Err(ExportResolutionFailure::NoMatchingExport)
-            ));
+            let query = SymbolQuery {
+                module: &"./wrapper.cjs".into(),
+                exported_name: &name.into(),
+                source_path: &source,
+            };
+            assert_eq!(query.resolve()?, JavaScriptName::from(name));
+            for module in ["./bridge", "./local.cjs"] {
+                assert!(matches!(
+                    SymbolQuery {
+                        module: &module.into(),
+                        ..query
+                    }
+                    .resolve(),
+                    Err(ExportResolutionFailure::NoMatchingExport)
+                ));
+            }
         }
         inputs.finish()?;
         Ok(())

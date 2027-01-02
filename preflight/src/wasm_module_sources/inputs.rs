@@ -7,7 +7,7 @@ use super::{ExportResolutionFailure, ForwardedExport, GENERATED_WASM_PATHS, Wasm
 use crate::javascript_literals::{JavaScriptLiteral, JavaScriptLiteralFailure};
 #[cfg(test)]
 use crate::javascript_references::ModuleSpecifier;
-use crate::javascript_references::{CheckedSource, JavaScriptName};
+use crate::javascript_references::{CheckedSource, JavaScriptName, ScriptEnvironment, ScriptRoot};
 use crate::rust_wasm_names::IndexedExports;
 use crate::wasm_dynamic_aliases::WasmScript;
 use crate::wasm_svelte_sources::SvelteScripts;
@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use thiserror::Error;
+use tree_sitter_typescript::{LANGUAGE_TSX, LANGUAGE_TYPESCRIPT};
 
 type CachedModule = Result<Rc<ParsedModule>, Arc<ModuleReadFailure>>;
 
@@ -148,13 +149,14 @@ impl TryFrom<ScriptInput<'_>> for CheckedScript {
 
     fn try_from(input: ScriptInput<'_>) -> Result<Self, Self::Error> {
         let ScriptInput { path, source } = input;
-        let language = match path.extension().and_then(|extension| extension.to_str()) {
-            Some("tsx" | "jsx") => tree_sitter_typescript::LANGUAGE_TSX.into(),
-            Some(_) | None => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
+        let (language, environment) = match path.extension().and_then(OsStr::to_str) {
+            Some("tsx" | "jsx") => (LANGUAGE_TSX, ScriptEnvironment::Script),
+            Some("cjs") => (LANGUAGE_TYPESCRIPT, ScriptEnvironment::CommonJs),
+            Some(_) | None => (LANGUAGE_TYPESCRIPT, ScriptEnvironment::Script),
         };
         let mut parser = tree_sitter::Parser::new();
         parser
-            .set_language(&language)
+            .set_language(&language.into())
             .map_err(|source| ModuleReadFailure::Language {
                 path: path.to_path_buf(),
                 source,
@@ -165,9 +167,12 @@ impl TryFrom<ScriptInput<'_>> for CheckedScript {
                 .ok_or_else(|| ModuleReadFailure::ParseUnavailable {
                     path: path.to_path_buf(),
                 })?;
-        let source = CheckedSource::try_from(JavaScriptLiteral {
-            node: tree.root_node(),
-            source,
+        let source = CheckedSource::try_from(ScriptRoot {
+            environment,
+            root: JavaScriptLiteral {
+                node: tree.root_node(),
+                source,
+            },
         })?;
         Ok(Self { source, tree })
     }
