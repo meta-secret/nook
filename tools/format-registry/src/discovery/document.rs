@@ -312,13 +312,32 @@ impl Doc<'_> {
             .get(id.to_string())
             .ok_or_else(|| DiscoveryError::MissingRustdocItem { id: id.to_string() })
     }
+    // Rustdoc omits paths for some items. An entry it did emit must be well formed.
+    fn listed_path(&self, id: &Value) -> Result<Option<String>> {
+        let paths = self.0["paths"]
+            .as_object()
+            .ok_or(DiscoveryError::RustdocFormat)?;
+        let Some(entry) = paths.get(&id.to_string()) else {
+            return Ok(None);
+        };
+        let parts = array(&entry["path"])?;
+        let components = parts.iter().map(string).collect::<Result<Vec<_>>>()?;
+        Ok(Some(components.join("::")))
+    }
     fn path(&self, id: &Value) -> Result<String> {
-        let parts = array(&self.0["paths"][id.to_string()]["path"])?;
-        Ok(parts
-            .iter()
-            .map(string)
-            .collect::<Result<Vec<_>>>()?
-            .join("::"))
+        self.listed_path(id)?
+            .ok_or(DiscoveryError::UnlistedRustdocPath)
+    }
+    // The conversion index also sees foreign references without a canonical
+    // type. A required Serde conversion must still resolve through that index.
+    fn conversion_type(&self, ty: &Value, links: &mut BTreeSet<String>) -> Result<Option<Value>> {
+        match self.ty(ty, links) {
+            Ok(value) => Ok(Some(value)),
+            Err(
+                DiscoveryError::UnlistedRustdocPath | DiscoveryError::UnsupportedCompilerReference,
+            ) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
     fn ty(&self, ty: &Value, links: &mut BTreeSet<String>) -> Result<Value> {
         if let Some(reference) = ty.get("resolved_path") {
@@ -406,7 +425,7 @@ impl Doc<'_> {
         if imp["trait"].is_null() {
             return Ok(());
         }
-        let Ok(path) = self.path(&imp["trait"]["id"]) else {
+        let Some(path) = self.listed_path(&imp["trait"]["id"])? else {
             return Ok(());
         };
         if imp["blanket_impl"].is_null()
@@ -419,9 +438,9 @@ impl Doc<'_> {
             let receiver = &imp["for"];
             let mut receiver_links = BTreeSet::new();
             let mut input_links = BTreeSet::new();
-            if let (Ok(canon_receiver), Ok(canon_input)) = (
-                self.ty(receiver, &mut receiver_links),
-                self.ty(input, &mut input_links),
+            if let (Some(canon_receiver), Some(canon_input)) = (
+                self.conversion_type(receiver, &mut receiver_links)?,
+                self.conversion_type(input, &mut input_links)?,
             ) {
                 match path.as_str() {
                     "core::convert::From" => {
@@ -471,7 +490,7 @@ impl Doc<'_> {
         }
         match path.as_str() {
             "serde_core::ser::Serialize" | "serde_core::de::Deserialize" => {
-                let Ok(owner) = self.path(&imp["for"]["resolved_path"]["id"]) else {
+                let Some(owner) = self.listed_path(&imp["for"]["resolved_path"]["id"])? else {
                     return Ok(());
                 };
                 match path.as_str() {
@@ -616,7 +635,7 @@ pub(super) fn add_document(graph: &mut Graph, input: (&Value, &Path)) -> Result<
             if item["inner"].get(kind.as_ref()).is_none() {
                 continue;
             }
-            let Ok(path) = doc.path(&item["id"]) else {
+            let Some(path) = doc.listed_path(&item["id"])? else {
                 continue;
             };
             if graph
@@ -651,6 +670,96 @@ fn serde_attrs(item: &Value) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_local_path_survives_document_context() -> Result<()> {
+        use std::{error::Error, sync::Arc};
+
+        let workspace = tempfile::tempdir()?;
+        let file = workspace.path().join("fixture.json");
+        let facts = json!({
+            "format_version":61, "includes_private":true,
+            "paths":{"1":{"path":["fixture",1]}},
+            "index":{"1":{"id":1,"crate_id":0,"attrs":[],"inner":{"struct":{"kind":"unit"}}}}
+        });
+        std::fs::write(&file, serde_json::to_vec(&facts)?)?;
+        let document = crate::discovery::compiler::Document {
+            workspace: workspace.path().to_owned(),
+            file,
+        };
+        assert!(matches!(
+            Graph::default().add_documents(vec![document]),
+            Err(error @ DiscoveryError::Document { .. }) if matches!(
+                error.source().and_then(|cause| cause.downcast_ref::<Arc<DiscoveryError>>()).map(Arc::as_ref),
+                Some(DiscoveryError::ExpectedString)
+            )
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn optional_inventory_paths_must_be_valid_when_listed() -> Result<()> {
+        for inner in [
+            json!({"struct":{"kind":"unit"}}),
+            json!({"impl":{"trait":{"id":1}}}),
+            json!({"impl":{"trait":{"id":2},"for":{"resolved_path":{"id":1}}}}),
+        ] {
+            let mut facts = json!({
+                "format_version":61, "includes_private":true,
+                "paths":{"2":{"path":["serde_core","ser","Serialize"]}},
+                "index":{"1":{"id":1,"crate_id":0,"attrs":[],"inner":inner}}
+            });
+            let mut graph = Graph::default();
+            add_document(&mut graph, (&facts, Path::new(".")))?;
+            assert!(graph.shapes.is_empty() && graph.serializers.is_empty());
+            facts["paths"]["1"] = json!({"path":"fixture"});
+            assert!(matches!(
+                add_document(&mut graph, (&facts, Path::new("."))),
+                Err(DiscoveryError::ExpectedList)
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn conversions_propagate_malformed_receiver_and_input_paths() -> Result<()> {
+        let facts = json!({"paths":{
+            "1":{"path":["core","convert","From"]},
+            "2":{"path":["fixture","Payload"]},
+            "3":{"path":["fixture",1]},
+            "4":{"path":null}
+        }});
+        let doc = Doc(&facts, Path::new("."));
+        let read = |receiver: &Value, input: &Value| {
+            let item = json!({"inner":{"impl":{
+                "trait":{"id":1,"args":{"angle_bracketed":{"args":[{"type":input}]}}},
+                "for":receiver
+            }}});
+            doc.read_impl(&mut Graph::default(), &item)
+        };
+        let owner = json!({"resolved_path":{"id":2}});
+        let malformed = json!({"resolved_path":{"id":3}});
+        let foreign = json!({"qualified_path":{"trait":{"id":5}}});
+        let unlisted = json!({"resolved_path":{"id":6}});
+        read(&owner, &foreign)?;
+        read(&unlisted, &owner)?;
+        for other in [&owner, &foreign, &unlisted] {
+            assert!(matches!(
+                read(&malformed, other),
+                Err(DiscoveryError::ExpectedString)
+            ));
+            assert!(matches!(
+                read(other, &malformed),
+                Err(DiscoveryError::ExpectedString)
+            ));
+        }
+        let nested = json!({"tuple":[{"resolved_path":{"id":4}}]});
+        assert!(matches!(
+            read(&owner, &nested),
+            Err(DiscoveryError::ExpectedList)
+        ));
+        Ok(())
+    }
 
     #[test]
     fn signed_checkpoint_scalar_is_checked_without_exposing_a_v1_tag() -> Result<()> {
