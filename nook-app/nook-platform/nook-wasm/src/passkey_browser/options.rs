@@ -1,9 +1,6 @@
 use super::{BrowserArrayProperty, BrowserObjectProperty};
 use super::{DEFAULT_PASSKEY_LABEL, PasskeyBrowserError, PasskeyField, PasskeyOptionsError};
 use crate::BrowserPasskeyClient;
-use crate::BrowserPasskeyGetOptionalArray;
-use crate::BrowserPasskeyGetOptionalObject;
-use crate::BrowserPasskeyGetRequiredObject;
 use crate::NookError;
 use coset::iana;
 use getrandom::fill;
@@ -80,13 +77,6 @@ pub(crate) struct RegistrationOptions<'a> {
 pub(crate) struct AssertionOptions<'a> {
     pub(crate) rp_id: &'a str,
     pub(crate) request: &'a PasskeyAssertionRequest,
-}
-
-/// Named values required by `BrowserPasskeyClient::set_uint8_array_field`.
-#[derive(Clone, Copy)]
-pub(crate) struct BrowserPasskeySetUint8ArrayField<'a> {
-    pub(crate) target: &'a js_sys::Object,
-    pub(crate) field: &'static str,
 }
 
 /// Named values required by `BrowserPasskeyClient::creation_options_struct`.
@@ -237,15 +227,8 @@ impl BrowserPasskeyClient {
 
 impl BrowserPasskeyClient {
     fn normalize_webauthn_binary_fields(value: &js_sys::Object) -> Result<(), NookError> {
-        let public_key =
-            BrowserPasskeyClient::get_required_object(BrowserPasskeyGetRequiredObject {
-                target: value,
-                field: "publicKey",
-            })?;
-        BrowserPasskeyClient::set_uint8_array_field(BrowserPasskeySetUint8ArrayField {
-            target: &public_key,
-            field: "challenge",
-        })?;
+        let public_key = PasskeyField::PublicKey.required_object(value)?;
+        PasskeyField::Challenge.normalize_bytes(&public_key)?;
         BrowserPasskeyClient::normalize_creation_binary_fields(&public_key)?;
         BrowserPasskeyClient::normalize_request_binary_fields(&public_key)?;
         BrowserPasskeyClient::normalize_prf_binary_fields(&public_key)
@@ -255,15 +238,9 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     fn normalize_creation_binary_fields(public_key: &js_sys::Object) -> Result<(), NookError> {
         if let BrowserObjectProperty::Reported(user) =
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: public_key,
-                field: "user",
-            })?
+            PasskeyField::User.optional_object(public_key)?
         {
-            BrowserPasskeyClient::set_uint8_array_field(BrowserPasskeySetUint8ArrayField {
-                target: &user,
-                field: "id",
-            })?;
+            PasskeyField::Id.normalize_bytes(&user)?;
         }
         Ok(())
     }
@@ -272,20 +249,14 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     fn normalize_request_binary_fields(public_key: &js_sys::Object) -> Result<(), NookError> {
         let BrowserArrayProperty::Reported(allow_credentials) =
-            BrowserPasskeyClient::get_optional_array(BrowserPasskeyGetOptionalArray {
-                target: public_key,
-                field: "allowCredentials",
-            })?
+            PasskeyField::AllowCredentials.optional_array(public_key)?
         else {
             return Ok(());
         };
 
         for credential in allow_credentials.iter() {
             let credential: js_sys::Object = credential.unchecked_into();
-            BrowserPasskeyClient::set_uint8_array_field(BrowserPasskeySetUint8ArrayField {
-                target: &credential,
-                field: "id",
-            })?;
+            PasskeyField::Id.normalize_bytes(&credential)?;
         }
         Ok(())
     }
@@ -294,36 +265,22 @@ impl BrowserPasskeyClient {
 impl BrowserPasskeyClient {
     fn normalize_prf_binary_fields(public_key: &js_sys::Object) -> Result<(), NookError> {
         let BrowserObjectProperty::Reported(extensions) =
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: public_key,
-                field: "extensions",
-            })?
+            PasskeyField::Extensions.optional_object(public_key)?
         else {
             return Ok(());
         };
         let BrowserObjectProperty::Reported(prf) =
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: &extensions,
-                field: "prf",
-            })?
+            PasskeyField::Prf.optional_object(&extensions)?
         else {
             return Ok(());
         };
 
-        if let BrowserObjectProperty::Reported(values) =
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: &prf,
-                field: "eval",
-            })?
-        {
+        if let BrowserObjectProperty::Reported(values) = PasskeyField::Eval.optional_object(&prf)? {
             BrowserPasskeyClient::set_prf_value_fields(&values)?;
         }
 
         if let BrowserObjectProperty::Reported(eval_by_credential) =
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target: &prf,
-                field: "evalByCredential",
-            })?
+            PasskeyField::EvalByCredential.optional_object(&prf)?
         {
             let keys = Reflect::own_keys(&eval_by_credential)
                 .map_err(|_| PasskeyBrowserError::InspectPrf)?;
@@ -340,33 +297,23 @@ impl BrowserPasskeyClient {
 
 impl BrowserPasskeyClient {
     fn set_prf_value_fields(values: &js_sys::Object) -> Result<(), NookError> {
-        BrowserPasskeyClient::set_uint8_array_field(BrowserPasskeySetUint8ArrayField {
-            target: values,
-            field: "first",
-        })?;
-        BrowserPasskeyClient::set_uint8_array_field(BrowserPasskeySetUint8ArrayField {
-            target: values,
-            field: "second",
-        })
+        PasskeyField::First.normalize_bytes(values)?;
+        PasskeyField::Second.normalize_bytes(values)
     }
 }
 
-impl BrowserPasskeyClient {
-    fn set_uint8_array_field(
-        request: BrowserPasskeySetUint8ArrayField<'_>,
-    ) -> Result<(), NookError> {
-        let BrowserPasskeySetUint8ArrayField { target, field } = request;
-        let BrowserObjectProperty::Reported(bytes) =
-            BrowserPasskeyClient::get_optional_object(BrowserPasskeyGetOptionalObject {
-                target,
-                field,
-            })?
-        else {
+impl PasskeyField {
+    fn normalize_bytes(self, target: &js_sys::Object) -> Result<(), NookError> {
+        let BrowserObjectProperty::Reported(bytes) = self.optional_object(target)? else {
             return Ok(());
         };
         let typed_array = Uint8Array::new(&bytes);
-        Reflect::set(target, &JsString::from(field), typed_array.as_ref())
-            .map_err(|_| PasskeyBrowserError::NormalizeField(PasskeyField(field)))?;
+        Reflect::set(
+            target,
+            &JsString::from(self.to_string()),
+            typed_array.as_ref(),
+        )
+        .map_err(|_| PasskeyBrowserError::NormalizeField(self))?;
         Ok(())
     }
 }
@@ -616,8 +563,12 @@ mod tests {
             .context("missing normalization failure")?;
         assert!(matches!(
             cause.downcast_ref::<PasskeyBrowserError>(),
-            Some(PasskeyBrowserError::MissingField(PasskeyField("publicKey")))
+            Some(PasskeyBrowserError::MissingField(PasskeyField::PublicKey))
         ));
+        assert_eq!(
+            format!("{cause}"),
+            "Missing required passkey option field publicKey"
+        );
         assert!(!format!("{error:?} {error}").contains("private-"));
         Ok(())
     }
