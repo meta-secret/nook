@@ -1,9 +1,12 @@
 //! Sentinel draft and share evidence projection, independent of the browser.
 use super::{SentinelConfiguration, SentinelPolicy};
 use crate::{MultiDeviceError, SentinelParticipantCount, SentinelThreshold, VaultMetaState};
-use nook_auth2::{SentinelShareError, SentinelThresholdError};
+use nook_auth2::{
+    SentinelShareError, SentinelThresholdError, SupportedSentinelQuorum, UnsupportedSentinelQuorum,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use thiserror::Error;
 use tsify::Tsify;
 impl SentinelPolicy {
     pub fn from_share_records(
@@ -80,27 +83,37 @@ impl SentinelPolicyDraft {
     #[must_use]
     pub fn evaluate(self) -> SentinelPolicyDraftEvaluation {
         let participant_choices = SentinelParticipantCount::supported_quorums();
-        let participants = SentinelParticipantCount::try_from(self.participants).ok();
-        let Some(participants) = participants.filter(|count| count.is_supported_quorum()) else {
-            return SentinelPolicyDraftEvaluation {
-                admission: SentinelPolicyDraftAdmission::InvalidParticipants,
+        let quorum = match SupportedSentinelQuorum::try_from(self.participants) {
+            Ok(quorum) => quorum,
+            Err(ParticipantRejection::Numeric(_) | ParticipantRejection::UnsupportedQuorum(_)) => {
+                return SentinelPolicyDraftEvaluation {
+                    admission: SentinelPolicyDraftAdmission::InvalidParticipants,
+                    participant_choices,
+                    threshold_choices: Vec::new(),
+                };
+            }
+        };
+        let request = ThresholdRequest {
+            quorum,
+            draft: self.threshold,
+        };
+        match AcceptedPolicy::try_from(request) {
+            Ok(AcceptedPolicy { quorum, threshold }) => SentinelPolicyDraftEvaluation {
+                admission: SentinelPolicyDraftAdmission::Accepted {
+                    participants: quorum.into(),
+                    threshold,
+                },
                 participant_choices,
-                threshold_choices: Vec::new(),
-            };
-        };
-        let threshold_choices = SentinelThreshold::supported_for(participants);
-        let threshold = SentinelThreshold::try_from(self.threshold).ok();
-        let admission = match threshold.filter(|threshold| threshold.is_valid_for(participants)) {
-            Some(threshold) => SentinelPolicyDraftAdmission::Accepted {
-                participants,
-                threshold,
+                threshold_choices: quorum.threshold_choices(),
             },
-            None => SentinelPolicyDraftAdmission::InvalidThreshold,
-        };
-        SentinelPolicyDraftEvaluation {
-            admission,
-            participant_choices,
-            threshold_choices,
+            Err(
+                ThresholdRejection::Numeric { quorum, .. }
+                | ThresholdRejection::IncompatibleWithQuorum(quorum),
+            ) => SentinelPolicyDraftEvaluation {
+                admission: SentinelPolicyDraftAdmission::InvalidThreshold,
+                participant_choices,
+                threshold_choices: quorum.threshold_choices(),
+            },
         }
     }
 }
@@ -113,92 +126,242 @@ pub struct SentinelParticipantDraftValue(f64);
 #[serde(transparent)]
 #[tsify(type = "number")]
 pub struct SentinelThresholdDraftValue(f64);
-impl TryFrom<SentinelParticipantDraftValue> for SentinelParticipantCount {
-    type Error = MultiDeviceError;
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum DraftNumberError {
+    #[error("The draft value is not finite")]
+    NotFinite,
+    #[error("The draft value is fractional")]
+    Fractional,
+    #[error("The draft value is outside the unsigned byte range")]
+    OutOfRange,
+}
+
+struct DraftInteger(u8);
+
+impl TryFrom<f64> for DraftInteger {
+    type Error = DraftNumberError;
+
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "finite integral browser values are range-checked before conversion"
     )]
-    fn try_from(draft: SentinelParticipantDraftValue) -> Result<Self, Self::Error> {
-        let raw = draft.0;
-        if !raw.is_finite() || raw.fract() != 0.0 || raw < 0.0 || raw > f64::from(u8::MAX) {
-            return Err(MultiDeviceError::InvalidSentinelThreshold(
-                SentinelThresholdError::Policy,
-            ));
+    fn try_from(raw: f64) -> Result<Self, Self::Error> {
+        match raw {
+            value if !value.is_finite() => Err(DraftNumberError::NotFinite),
+            value if value.fract() != 0.0 => Err(DraftNumberError::Fractional),
+            value if !(0.0..=f64::from(u8::MAX)).contains(&value) => {
+                Err(DraftNumberError::OutOfRange)
+            }
+            value => Ok(Self(value as u8)),
         }
-        Ok(Self::from(raw as u8))
     }
 }
-impl TryFrom<SentinelThresholdDraftValue> for SentinelThreshold {
-    type Error = MultiDeviceError;
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "finite integral browser values are range-checked before conversion"
-    )]
-    fn try_from(draft: SentinelThresholdDraftValue) -> Result<Self, Self::Error> {
-        let raw = draft.0;
-        if !raw.is_finite() || raw.fract() != 0.0 || raw < 0.0 || raw > f64::from(u8::MAX) {
-            return Err(MultiDeviceError::InvalidSentinelThreshold(
-                SentinelThresholdError::Policy,
-            ));
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ParticipantRejection {
+    #[error("Invalid Sentinel participant count")]
+    Numeric(#[from] DraftNumberError),
+    #[error("Unsupported Sentinel quorum")]
+    UnsupportedQuorum(#[from] UnsupportedSentinelQuorum),
+}
+
+impl TryFrom<SentinelParticipantDraftValue> for SupportedSentinelQuorum {
+    type Error = ParticipantRejection;
+
+    fn try_from(
+        SentinelParticipantDraftValue(raw): SentinelParticipantDraftValue,
+    ) -> Result<Self, Self::Error> {
+        let DraftInteger(value) = DraftInteger::try_from(raw)?;
+        Ok(Self::try_from(SentinelParticipantCount::from(value))?)
+    }
+}
+
+struct ThresholdRequest {
+    quorum: SupportedSentinelQuorum,
+    draft: SentinelThresholdDraftValue,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct AcceptedPolicy {
+    quorum: SupportedSentinelQuorum,
+    threshold: SentinelThreshold,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+enum ThresholdRejection {
+    #[error("Invalid Sentinel threshold")]
+    Numeric {
+        quorum: SupportedSentinelQuorum,
+        #[source]
+        source: DraftNumberError,
+    },
+    #[error("The threshold is incompatible with this Sentinel quorum")]
+    IncompatibleWithQuorum(SupportedSentinelQuorum),
+}
+
+impl TryFrom<ThresholdRequest> for AcceptedPolicy {
+    type Error = ThresholdRejection;
+
+    fn try_from(request: ThresholdRequest) -> Result<Self, Self::Error> {
+        let ThresholdRequest {
+            quorum,
+            draft: SentinelThresholdDraftValue(raw),
+        } = request;
+        let DraftInteger(value) = DraftInteger::try_from(raw)
+            .map_err(|source| ThresholdRejection::Numeric { quorum, source })?;
+        let threshold = SentinelThreshold::from(value);
+        match threshold.is_valid_for(quorum.into()) {
+            true => Ok(Self { quorum, threshold }),
+            false => Err(ThresholdRejection::IncompatibleWithQuorum(quorum)),
         }
-        Ok(Self::from(raw as u8))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::error::Error;
 
-    struct SentinelDraftCase {
-        participants: f64,
-        threshold: f64,
-    }
-    impl SentinelDraftCase {
-        fn evaluate(self) -> SentinelPolicyDraftEvaluation {
-            SentinelPolicyDraft {
-                participants: SentinelParticipantDraftValue(self.participants),
-                threshold: SentinelThresholdDraftValue(self.threshold),
-            }
-            .evaluate()
+    #[test]
+    fn participant_admission_distinguishes_numeric_rejection_from_policy() -> anyhow::Result<()> {
+        for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(
+                SupportedSentinelQuorum::try_from(SentinelParticipantDraftValue(invalid)),
+                Err(ParticipantRejection::Numeric(DraftNumberError::NotFinite))
+            );
         }
+        assert_eq!(
+            SupportedSentinelQuorum::try_from(SentinelParticipantDraftValue(2.5)),
+            Err(ParticipantRejection::Numeric(DraftNumberError::Fractional))
+        );
+        for invalid in [-1.0, 256.0] {
+            assert_eq!(
+                SupportedSentinelQuorum::try_from(SentinelParticipantDraftValue(invalid)),
+                Err(ParticipantRejection::Numeric(DraftNumberError::OutOfRange))
+            );
+        }
+        for unsupported in [0.0, 1.0, 17.0, 255.0] {
+            let Err(error) =
+                SupportedSentinelQuorum::try_from(SentinelParticipantDraftValue(unsupported))
+            else {
+                anyhow::bail!("unsupported quorum admitted");
+            };
+            assert_eq!(
+                error,
+                ParticipantRejection::UnsupportedQuorum(UnsupportedSentinelQuorum)
+            );
+            assert!(
+                error
+                    .source()
+                    .is_some_and(<dyn Error>::is::<UnsupportedSentinelQuorum>)
+            );
+        }
+        Ok(())
     }
+
+    #[test]
+    fn threshold_rejection_carries_the_quorum_and_precise_cause() -> anyhow::Result<()> {
+        let quorum = SupportedSentinelQuorum::try_from(SentinelParticipantDraftValue(3.0))?;
+        let request = |draft| ThresholdRequest { quorum, draft };
+        let Err(error) = AcceptedPolicy::try_from(request(SentinelThresholdDraftValue(2.5))) else {
+            anyhow::bail!("fractional threshold admitted");
+        };
+        assert_eq!(
+            error,
+            ThresholdRejection::Numeric {
+                quorum,
+                source: DraftNumberError::Fractional
+            }
+        );
+        assert_eq!(
+            error
+                .source()
+                .and_then(|source| source.downcast_ref::<DraftNumberError>()),
+            Some(&DraftNumberError::Fractional)
+        );
+        assert_eq!(
+            AcceptedPolicy::try_from(request(SentinelThresholdDraftValue(f64::INFINITY))),
+            Err(ThresholdRejection::Numeric {
+                quorum,
+                source: DraftNumberError::NotFinite
+            })
+        );
+        assert_eq!(
+            AcceptedPolicy::try_from(request(SentinelThresholdDraftValue(256.0))),
+            Err(ThresholdRejection::Numeric {
+                quorum,
+                source: DraftNumberError::OutOfRange
+            })
+        );
+        for invalid in [0.0, 1.0, 4.0, 255.0] {
+            assert_eq!(
+                AcceptedPolicy::try_from(request(SentinelThresholdDraftValue(invalid))),
+                Err(ThresholdRejection::IncompatibleWithQuorum(quorum))
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn draft_admission_rejects_nonintegral_and_out_of_policy_values() {
         for participants in [f64::NAN, f64::INFINITY, -1.0, 1.0, 2.5, 17.0, 256.0] {
-            let result = SentinelDraftCase {
-                participants,
-                threshold: 2.0,
+            let result = SentinelPolicyDraft {
+                participants: SentinelParticipantDraftValue(participants),
+                threshold: SentinelThresholdDraftValue(2.0),
             }
             .evaluate();
             assert!(matches!(
                 result.admission,
                 SentinelPolicyDraftAdmission::InvalidParticipants
             ));
+            assert_eq!(
+                result.participant_choices,
+                SentinelParticipantCount::supported_quorums()
+            );
             assert!(result.threshold_choices.is_empty());
         }
         for threshold in [f64::NAN, -1.0, 1.0, 2.5, 4.0, 256.0] {
-            let result = SentinelDraftCase {
-                participants: 3.0,
-                threshold,
+            let result = SentinelPolicyDraft {
+                participants: SentinelParticipantDraftValue(3.0),
+                threshold: SentinelThresholdDraftValue(threshold),
             }
             .evaluate();
             assert!(matches!(
                 result.admission,
                 SentinelPolicyDraftAdmission::InvalidThreshold
             ));
+            assert_eq!(result.threshold_choices, vec![2.into(), 3.into()]);
         }
-        let result = SentinelDraftCase {
-            participants: 3.0,
-            threshold: 2.0,
+        let result = SentinelPolicyDraft {
+            participants: SentinelParticipantDraftValue(3.0),
+            threshold: SentinelThresholdDraftValue(2.0),
         }
         .evaluate();
         assert!(matches!(
             result.admission,
-            SentinelPolicyDraftAdmission::Accepted { .. }
+            SentinelPolicyDraftAdmission::Accepted { participants, threshold }
+                if participants == SentinelParticipantCount::from(3) && threshold == SentinelThreshold::from(2)
         ));
         assert_eq!(result.threshold_choices, vec![2.into(), 3.into()]);
+    }
+
+    #[test]
+    fn the_same_threshold_is_accepted_only_when_its_quorum_supports_it() {
+        let evaluation = SentinelPolicyDraft {
+            participants: SentinelParticipantDraftValue(4.0),
+            threshold: SentinelThresholdDraftValue(4.0),
+        }
+        .evaluate();
+        assert!(matches!(
+            evaluation.admission,
+            SentinelPolicyDraftAdmission::Accepted { participants, threshold }
+                if participants == SentinelParticipantCount::from(4) && threshold == SentinelThreshold::from(4)
+        ));
+        assert_eq!(
+            evaluation.threshold_choices,
+            vec![2.into(), 3.into(), 4.into()]
+        );
     }
 }

@@ -503,6 +503,25 @@ impl AsRef<str> for SecretId {
 #[serde(try_from = "String")]
 pub struct AuthKeyId(String);
 
+/// An auth key identifies a candidate row. Envelope admission is a separate step.
+pub enum AuthRecordKey {
+    OtherRecord,
+    MalformedAuth(ValidationError),
+    Auth(AuthKeyId),
+}
+
+impl From<&SecretId> for AuthRecordKey {
+    fn from(SecretId(key): &SecretId) -> Self {
+        let Some(digest) = key.strip_prefix(AUTH_KEY_ID_PREFIX) else {
+            return Self::OtherRecord;
+        };
+        match AuthKeyId::from_digest_hex(digest) {
+            Ok(id) => Self::Auth(id),
+            Err(error) => Self::MalformedAuth(error),
+        }
+    }
+}
+
 impl TryFrom<String> for AuthKeyId {
     type Error = ValidationError;
     fn try_from(value: String) -> Result<Self, Self::Error> {
@@ -512,7 +531,9 @@ impl TryFrom<String> for AuthKeyId {
 
 impl AuthKeyId {
     pub fn parse(raw: &str) -> ValidationResult<Self> {
-        let digest = Self::digest_from(raw)?;
+        let digest = raw
+            .strip_prefix(AUTH_KEY_ID_PREFIX)
+            .ok_or(ValidationError::AuthKeyIdInvalid)?;
         Self::from_digest_hex(digest)
     }
 
@@ -581,6 +602,35 @@ mod tests {
     const TOKEN: &str = "Abcdef_1234";
     const DEVICE_ID: &str = "0123456789abcdef";
     const DIGEST: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    #[test]
+    fn auth_record_keys_distinguish_other_namespaces_from_invalid_digests() -> ValidationResult<()>
+    {
+        let auth_id = AuthKeyId::from_digest_hex(DIGEST)?;
+        for other in [
+            SecretId::from(&AppId::parse(DEVICE_ID)?),
+            SecretId::from_raw_token(TOKEN)?,
+            SecretId::from_vault_record(&auth_id.member_record_key()),
+        ] {
+            assert!(matches!(
+                AuthRecordKey::from(&other),
+                AuthRecordKey::OtherRecord
+            ));
+        }
+        for invalid in [
+            "key_",
+            "key_not-a-digest",
+            &format!("key_{}", "g".repeat(64)),
+        ] {
+            assert!(matches!(
+                AuthRecordKey::from(&SecretId::from_vault_record(invalid)),
+                AuthRecordKey::MalformedAuth(ValidationError::AuthKeyIdInvalid)
+            ));
+        }
+        let key = SecretId::from(auth_id.clone());
+        assert!(matches!(AuthRecordKey::from(&key), AuthRecordKey::Auth(id) if id == auth_id));
+        Ok(())
+    }
 
     #[test]
     fn compact_token_and_device_id_validate_expected_shapes() -> anyhow::Result<()> {

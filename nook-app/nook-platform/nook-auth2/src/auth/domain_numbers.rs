@@ -195,23 +195,6 @@ impl Display for SentinelThreshold {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn password_count_and_control_epoch_preserve_scalar_wires() -> anyhow::Result<()> {
-        let count = PasswordCharacterCount::RECOMMENDED_MINIMUM;
-        let epoch = KeyringControlEpoch::INITIAL.next();
-        assert_eq!(serde_json::to_string(&count)?, "8");
-        assert_eq!(serde_json::from_str::<PasswordCharacterCount>("8")?, count);
-        assert_eq!(serde_json::to_string(&epoch)?, "2");
-        assert_eq!(serde_json::from_str::<KeyringControlEpoch>("2")?, epoch);
-        assert_eq!(KeyringControlEpoch::from(u64::MAX).next(), u64::MAX.into());
-        Ok(())
-    }
-}
-
 impl SentinelParticipantCount {
     pub const MIN_QUORUM: Self = Self(2);
     pub const MAX_QUORUM: Self = Self(16);
@@ -240,16 +223,42 @@ impl SentinelThreshold {
     pub const fn is_valid_for(self, participants: SentinelParticipantCount) -> bool {
         self.0 >= SentinelParticipantCount::MIN_QUORUM.0 && self.0 <= participants.0
     }
-    pub fn supported_for(participants: SentinelParticipantCount) -> Vec<Self> {
-        if participants.is_supported_quorum() {
-            (SentinelParticipantCount::MIN_QUORUM.0..=participants.0)
-                .map(Self)
-                .collect()
-        } else {
-            Vec::new()
+}
+
+/// A participant count admitted by the Sentinel policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SupportedSentinelQuorum(SentinelParticipantCount);
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("Unsupported Sentinel participant count")]
+pub struct UnsupportedSentinelQuorum;
+
+impl TryFrom<SentinelParticipantCount> for SupportedSentinelQuorum {
+    type Error = UnsupportedSentinelQuorum;
+
+    fn try_from(participants: SentinelParticipantCount) -> Result<Self, Self::Error> {
+        match participants.is_supported_quorum() {
+            true => Ok(Self(participants)),
+            false => Err(UnsupportedSentinelQuorum),
         }
     }
 }
+
+impl From<SupportedSentinelQuorum> for SentinelParticipantCount {
+    fn from(SupportedSentinelQuorum(participants): SupportedSentinelQuorum) -> Self {
+        participants
+    }
+}
+
+impl SupportedSentinelQuorum {
+    #[must_use]
+    pub fn threshold_choices(self) -> Vec<SentinelThreshold> {
+        let Self(SentinelParticipantCount(maximum)) = self;
+        let SentinelParticipantCount(minimum) = SentinelParticipantCount::MIN_QUORUM;
+        (minimum..=maximum).map(SentinelThreshold).collect()
+    }
+}
+
 impl SentinelShareIndex {
     pub const fn belongs_to(self, participants: SentinelParticipantCount) -> bool {
         self.0 != 0 && self.0 <= participants.0
@@ -266,5 +275,43 @@ impl TryFrom<usize> for SentinelParticipantCount {
     )]
     fn try_from(count: usize) -> Result<Self, Self::Error> {
         u8::try_from(count).map(Self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn password_count_and_control_epoch_preserve_scalar_wires() -> anyhow::Result<()> {
+        let count = PasswordCharacterCount::RECOMMENDED_MINIMUM;
+        let epoch = KeyringControlEpoch::INITIAL.next();
+        assert_eq!(serde_json::to_string(&count)?, "8");
+        assert_eq!(serde_json::from_str::<PasswordCharacterCount>("8")?, count);
+        assert_eq!(serde_json::to_string(&epoch)?, "2");
+        assert_eq!(serde_json::from_str::<KeyringControlEpoch>("2")?, epoch);
+        assert_eq!(KeyringControlEpoch::from(u64::MAX).next(), u64::MAX.into());
+        Ok(())
+    }
+
+    #[test]
+    fn only_supported_quorums_offer_thresholds_inclusive_of_both_limits() -> anyhow::Result<()> {
+        for participants in [1, 17] {
+            assert_eq!(
+                SupportedSentinelQuorum::try_from(SentinelParticipantCount::from(participants)),
+                Err(UnsupportedSentinelQuorum)
+            );
+        }
+        let smallest = SupportedSentinelQuorum::try_from(SentinelParticipantCount::MIN_QUORUM)?;
+        assert_eq!(
+            smallest.threshold_choices(),
+            vec![SentinelThreshold::from(2)]
+        );
+        let largest = SupportedSentinelQuorum::try_from(SentinelParticipantCount::MAX_QUORUM)?;
+        assert_eq!(
+            largest.threshold_choices(),
+            (2..=16).map(SentinelThreshold::from).collect::<Vec<_>>()
+        );
+        Ok(())
     }
 }
