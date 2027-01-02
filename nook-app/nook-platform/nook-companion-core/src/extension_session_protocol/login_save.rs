@@ -80,9 +80,9 @@ pub enum LoginSavePlanIngressError {
     InvalidCandidate,
     #[error("login capture origin does not match sender origin")]
     OriginMismatch,
-    #[error(transparent)]
+    #[error("{0}")]
     InvalidCapture(#[from] crate::LoginCaptureError),
-    #[error(transparent)]
+    #[error("{0}")]
     InvalidOrigin(#[from] crate::LoginSaveContextError),
 }
 
@@ -341,6 +341,8 @@ mod tests {
     #[test]
     fn capture_validation_and_classification_reject_the_same_oversized_metadata()
     -> anyhow::Result<()> {
+        use crate::LoginObservationError;
+        use std::error::Error;
         let values =
             LoginCapturedValueMatches::from(vec!["user".to_owned(), "password".to_owned()]);
         let oversized = || "x".repeat(crate::MAX_AUTHENTICATION_CONTROL_TEXT_BYTES + 1);
@@ -365,7 +367,24 @@ mod tests {
             let error = crate::LoginCaptureError::InvalidMetadata(
                 crate::LoginObservationError::FieldMetadataTooLong,
             );
-            assert_eq!(capture.validate(), Err(error.clone()));
+            let Err(rejected) = capture.validate() else {
+                anyhow::bail!("oversized capture passed validation");
+            };
+            assert_eq!(rejected, error);
+            let ingress = LoginSavePlanIngressError::from(rejected);
+            let Some(cause) = ingress.source() else {
+                anyhow::bail!("capture error missing");
+            };
+            assert_eq!(
+                cause.downcast_ref::<crate::LoginCaptureError>(),
+                Some(&error)
+            );
+            assert_eq!(
+                cause
+                    .source()
+                    .and_then(|source| source.downcast_ref::<crate::LoginObservationError>()),
+                Some(&LoginObservationError::FieldMetadataTooLong)
+            );
             assert_eq!(capture.classify(&values), Err(error));
         }
         Ok(())

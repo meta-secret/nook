@@ -2,6 +2,7 @@
 
 use crate::browser_tab_target::WebScheme;
 use percent_encoding::percent_decode_str;
+use std::str::Utf8Error;
 use url::Url;
 
 use super::{MAX_AUTHENTICATION_CONTROL_TEXT_BYTES, MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES};
@@ -49,7 +50,12 @@ pub struct ControlDestinationEvidence<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("invalid or untrusted authentication control destination")]
-pub struct InvalidControlDestination;
+pub enum InvalidControlDestination {
+    Untrusted,
+    SourceOrigin(#[source] url::ParseError),
+    Destination(#[source] url::ParseError),
+    Encoding(#[from] Utf8Error),
+}
 
 impl CanonicalControlDestination {
     fn microsoft_authorization_route(destination: &Url) -> MicrosoftAuthorizationRoute {
@@ -219,6 +225,8 @@ impl CanonicalControlDestination {
         {
             return None;
         }
+        // An unrecognized return target simply disqualifies this optional route.
+        // The caller still checks the full destination and its query.
         let return_to = pairs
             .iter()
             .find(|(key, _)| key == "openid.return_to")
@@ -283,13 +291,11 @@ impl CanonicalControlDestination {
 impl CanonicalControlDestination {
     fn decode_component(value: &str) -> Result<String, InvalidControlDestination> {
         if !CanonicalControlDestination::has_valid_percent_encoding(value) {
-            return Err(InvalidControlDestination);
+            return Err(InvalidControlDestination::Untrusted);
         }
-        let decoded = percent_decode_str(value)
-            .decode_utf8()
-            .map_err(|_| InvalidControlDestination)?;
+        let decoded = percent_decode_str(value).decode_utf8()?;
         if decoded.chars().any(char::is_control) || decoded.contains('%') {
-            return Err(InvalidControlDestination);
+            return Err(InvalidControlDestination::Untrusted);
         }
         Ok(decoded.into_owned())
     }
@@ -350,21 +356,22 @@ impl CanonicalControlDestination {
         if source_origin.len() > MAX_AUTHENTICATION_CONTROL_TEXT_BYTES
             || destination_identity.len() > MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES
         {
-            return Err(InvalidControlDestination);
+            return Err(InvalidControlDestination::Untrusted);
         }
-        let source = Url::parse(source_origin.trim()).map_err(|_| InvalidControlDestination)?;
+        let source =
+            Url::parse(source_origin.trim()).map_err(InvalidControlDestination::SourceOrigin)?;
         if !CanonicalControlDestination::is_http_url(&source)
             || !CanonicalControlDestination::is_origin_only(&source)
         {
-            return Err(InvalidControlDestination);
+            return Err(InvalidControlDestination::Untrusted);
         }
         let destination_identity = destination_identity.trim();
         let destination =
-            Url::parse(destination_identity).map_err(|_| InvalidControlDestination)?;
+            Url::parse(destination_identity).map_err(InvalidControlDestination::Destination)?;
         if !CanonicalControlDestination::is_http_url(&destination)
             || destination.origin() != source.origin()
         {
-            return Err(InvalidControlDestination);
+            return Err(InvalidControlDestination::Untrusted);
         }
 
         let decoded_path = CanonicalControlDestination::decode_component(destination.path())?;
@@ -396,7 +403,7 @@ impl CanonicalControlDestination {
             route_identity.push_str(&fragment);
         }
         if route_identity.len() > MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES {
-            return Err(InvalidControlDestination);
+            return Err(InvalidControlDestination::Untrusted);
         }
 
         let tesla_account_authorization_route =
@@ -743,18 +750,15 @@ pub mod tests {
     }
 
     #[test]
-    fn amazon_claim_metadata_uses_the_exact_authentication_route_for_policy() {
+    fn amazon_claim_metadata_uses_the_exact_authentication_route_for_policy()
+    -> Result<(), InvalidControlDestination> {
         let destination = "https://www.amazon.com/ax/claim?openid.ns=http%3A%2F%2Fspecs.openid.net%2Fauth%2F2.0&openid.return_to=https%3A%2F%2Fwww.amazon.com%2F%3Fref_%3Dnav_ya_signin&policy_handle=Retail-Checkout&openid.mode=checkid_setup&openid.assoc_handle=usflex&arb=mock-arb";
         let canonical = CanonicalControlDestination::canonicalize_control_destination(
             ControlDestinationEvidence {
                 source_origin: "https://www.amazon.com",
                 destination_identity: destination,
             },
-        );
-        assert!(canonical.is_ok());
-        let Ok(canonical) = canonical else {
-            return;
-        };
+        )?;
         assert!(canonical.route_identity.contains("Retail-Checkout"));
         assert_eq!(
             canonical.authentication_policy_route_identity(),
@@ -771,31 +775,25 @@ pub mod tests {
                     source_origin: "https://www.amazon.com",
                     destination_identity: &hostile,
                 },
-            );
-            assert!(canonical.is_ok());
-            let Ok(canonical) = canonical else {
-                return;
-            };
+            )?;
             assert_ne!(
                 canonical.authentication_policy_route_identity(),
                 "/ax/claim"
             );
         }
+        Ok(())
     }
 
     #[test]
-    fn tesla_account_oauth_metadata_uses_the_exact_authentication_route_for_policy() {
+    fn tesla_account_oauth_metadata_uses_the_exact_authentication_route_for_policy()
+    -> Result<(), InvalidControlDestination> {
         let destination = "https://auth.tesla.com/oauth2/v1/authorize?response_type=code&client_id=accounts&redirect_uri=https%3A%2F%2Faccounts.tesla.com%2Foauth2%2Fcallback&scope=offline_access+user+profile+ou_code+email&locale=en-US";
         let canonical = CanonicalControlDestination::canonicalize_control_destination(
             ControlDestinationEvidence {
                 source_origin: "https://auth.tesla.com",
                 destination_identity: destination,
             },
-        );
-        assert!(canonical.is_ok());
-        let Ok(canonical) = canonical else {
-            return;
-        };
+        )?;
         assert!(canonical.route_identity.contains("scope=offline_access"));
         assert_eq!(
             canonical.authentication_policy_route_identity(),
@@ -809,11 +807,7 @@ pub mod tests {
                     source_origin: "https://auth.tesla.com",
                     destination_identity: &localized,
                 },
-            );
-            assert!(canonical.is_ok(), "{locale}");
-            let Ok(canonical) = canonical else {
-                continue;
-            };
+            )?;
             assert_eq!(
                 canonical.authentication_policy_route_identity(),
                 "/oauth2/v1/authorize"
@@ -837,15 +831,12 @@ pub mod tests {
                     source_origin: "https://auth.tesla.com",
                     destination_identity: &hostile,
                 },
-            );
-            assert!(canonical.is_ok());
-            let Ok(canonical) = canonical else {
-                return;
-            };
+            )?;
             assert_ne!(
                 canonical.authentication_policy_route_identity(),
                 "/oauth2/v1/authorize"
             );
         }
+        Ok(())
     }
 }

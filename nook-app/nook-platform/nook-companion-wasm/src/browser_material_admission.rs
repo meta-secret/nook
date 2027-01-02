@@ -1,10 +1,10 @@
 //! Unknown browser objects are decoded once at this actual JS ingress boundary.
+use crate::WasmValueError;
 use nook_companion_core::{
     AuthenticationRecoveryCopyEvidence, AuthenticationRecoveryCopyRequest,
     AuthenticationWorkflowSnapshotTransport, AuthenticationWorkflowTransportAdmission,
 };
 use tsify::Tsify;
-use wasm_bindgen::JsError;
 use wasm_bindgen::{JsValue, prelude::wasm_bindgen};
 
 #[wasm_bindgen]
@@ -18,10 +18,11 @@ pub fn admit_authentication_workflow_snapshot_message(
     let result = {
         match serde_wasm_bindgen::from_value::<AuthenticationWorkflowSnapshotTransport>(value) {
             Ok(message) => message.admit(),
+            // The wire contract admits only a rejection here. The JS exception can hold page data.
             Err(_) => AuthenticationWorkflowTransportAdmission::Rejected,
         }
     };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 #[wasm_bindgen]
 #[cfg_attr(
@@ -31,11 +32,9 @@ pub fn admit_authentication_workflow_snapshot_message(
 pub fn authentication_recovery_copy_evidence(
     request: &tsify::Ts<AuthenticationRecoveryCopyRequest>,
 ) -> Result<tsify::Ts<AuthenticationRecoveryCopyEvidence>, wasm_bindgen::JsError> {
-    let request = request
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let request = request.to_rust().map_err(WasmValueError::decode)?;
     let result = { request.project() };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }
 
 #[cfg(all(test, target_arch = "wasm32"))]
@@ -59,19 +58,17 @@ mod tests {
                 observations: vec![AuthenticationPageObservationFacts::default()],
             },
         };
-        let value = serde_wasm_bindgen::to_value(&message)?;
+        let value = serde_wasm_bindgen::to_value(&message).map_err(WasmValueError::serialize)?;
         assert!(matches!(
-            admit_authentication_workflow_snapshot_message(value)
-                .map_err(|_| JsError::new("Typed test operation failed."))?
+            admit_authentication_workflow_snapshot_message(value)?
                 .to_rust()
-                .map_err(|_| JsError::new("Typed test output could not be decoded."))?,
+                .map_err(WasmValueError::decode)?,
             AuthenticationWorkflowTransportAdmission::Accepted { .. }
         ));
         assert!(matches!(
-            admit_authentication_workflow_snapshot_message(JsValue::from_str("invalid"))
-                .map_err(|_| JsError::new("Typed test operation failed."))?
+            admit_authentication_workflow_snapshot_message(JsValue::from_str("invalid"))?
                 .to_rust()
-                .map_err(|_| JsError::new("Typed test output could not be decoded."))?,
+                .map_err(WasmValueError::decode)?,
             AuthenticationWorkflowTransportAdmission::Rejected
         ));
         let evidence = authentication_recovery_copy_evidence(
@@ -82,11 +79,10 @@ mod tests {
                 ],
             })
             .into_ts()
-            .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
-        )
-        .map_err(|_| JsError::new("Typed test operation failed."))?
+            .map_err(WasmValueError::encode)?,
+        )?
         .to_rust()
-        .map_err(|_| JsError::new("Typed test output could not be decoded."))?;
+        .map_err(WasmValueError::decode)?;
         assert!(evidence.copy.as_str() == "Save your recovery codes");
 
         Ok(())

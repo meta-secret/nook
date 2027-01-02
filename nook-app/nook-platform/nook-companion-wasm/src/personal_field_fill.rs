@@ -4,6 +4,7 @@
 //! the same [`NookPageInputFieldObservation`] used by focused credential
 //! recognition and receives Rust-owned structural results.
 
+use crate::WasmValueError;
 use crate::page_form_policy::NookPageInputFieldObservation;
 use nook_companion_core::{
     PersonalFieldClassification, PersonalFillOpportunity, PersonalFillScope,
@@ -28,7 +29,7 @@ pub fn classify_companion_personal_field(
         field,
     ))
     .into_ts()
-    .map_err(Into::into)
+    .map_err(WasmValueError::encode)
 }
 
 /// Observed inputs of the focused field's form scope, added in document order.
@@ -96,7 +97,7 @@ pub fn plan_companion_personal_fill(
     <&PersonalFillScope>::from(scope)
         .plan()
         .into_ts()
-        .map_err(Into::into)
+        .map_err(WasmValueError::encode)
 }
 
 #[cfg(test)]
@@ -193,25 +194,33 @@ mod tests {
             identity_text: "Email",
         });
         assert_eq!(
-            classify_companion_personal_field(&email)?.to_rust()?,
+            classify_companion_personal_field(&email)?
+                .to_rust()
+                .map_err(WasmValueError::decode)?,
             PersonalFieldClassification::from(
                 <&nook_companion_core::PageInputFieldObservation>::from(&email)
             )
         );
         let PersonalFieldClassification::Classified(classified) =
-            classify_companion_personal_field(&email)?.to_rust()?
+            classify_companion_personal_field(&email)?
+                .to_rust()
+                .map_err(WasmValueError::decode)?
         else {
             return Err(wasm_bindgen::JsError::new("email was not classified"));
         };
         assert_eq!(classified.kind, PersonalFieldKind::Email);
         assert_eq!(classified.group, PersonalFieldGroup::Person);
         assert_eq!(
-            plan_companion_personal_fill(&address_scope())?.to_rust()?,
+            plan_companion_personal_fill(&address_scope())?
+                .to_rust()
+                .map_err(WasmValueError::decode)?,
             address_plan()
         );
         let unfocused = PersonalFillScopeObservations::default().add_field(&email);
         assert_eq!(
-            plan_companion_personal_fill(&unfocused)?.to_rust()?,
+            plan_companion_personal_fill(&unfocused)?
+                .to_rust()
+                .map_err(WasmValueError::decode)?,
             PersonalFillOpportunity::Unavailable(PersonalFillUnavailability::FocusedFieldMissing)
         );
         Ok(())

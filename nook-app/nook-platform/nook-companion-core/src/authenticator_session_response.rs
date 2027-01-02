@@ -1,6 +1,7 @@
 //! Session-specific authenticator replies: typed admission before browser use.
 use crate::authenticator_code_response::{
-    AuthenticatorCodeExpiryWire, AuthenticatorCodeSecret, AuthenticatorCodeWire,
+    AuthenticatorCodeExpiryWire, AuthenticatorCodeResponseDecodeError, AuthenticatorCodeSecret,
+    AuthenticatorCodeWire,
 };
 use crate::{AuthenticatorCodeExpiryEpochMilliseconds, AuthenticatorEnrollmentPreview};
 use serde::{Deserialize, Serialize};
@@ -10,6 +11,10 @@ use tsify::Tsify;
 pub enum AuthenticatorSessionResponseError {
     #[error("Extension session returned an invalid authenticator code.")]
     InvalidCode,
+    #[error("Extension session returned an invalid authenticator code.")]
+    Code(#[source] AuthenticatorCodeResponseDecodeError),
+    #[error("Extension session returned an invalid authenticator code.")]
+    Expiry(#[source] AuthenticatorCodeResponseDecodeError),
     #[error("Extension session returned an invalid preview.")]
     InvalidPreview,
     #[error("Extension session returned an invalid secret response.")]
@@ -44,11 +49,11 @@ impl TryFrom<AuthenticatorCodeSessionWire> for AuthenticatorCodeSessionResponse 
             code: wire
                 .code
                 .try_into()
-                .map_err(|_| AuthenticatorSessionResponseError::InvalidCode)?,
+                .map_err(AuthenticatorSessionResponseError::Code)?,
             expires_at: wire
                 .expires_at
                 .try_into()
-                .map_err(|_| AuthenticatorSessionResponseError::InvalidCode)?,
+                .map_err(AuthenticatorSessionResponseError::Expiry)?,
         })
     }
 }
@@ -189,6 +194,7 @@ mod tests {
 
     #[test]
     fn session_code_rejects_invalid_digits_even_with_valid_expiry() -> anyhow::Result<()> {
+        use std::error::Error;
         for code in [
             "",
             "12345",
@@ -200,10 +206,20 @@ mod tests {
             let wire: AuthenticatorCodeSessionWire = serde_json::from_value(
                 serde_json::json!({"ok":true, "code":code, "expiresAt":1_700_000_030_000_u64}),
             )?;
-            assert!(matches!(
-                AuthenticatorCodeSessionResponse::try_from(wire),
-                Err(AuthenticatorSessionResponseError::InvalidCode)
-            ));
+            let Err(error) = AuthenticatorCodeSessionResponse::try_from(wire) else {
+                anyhow::bail!("invalid authenticator digits accepted");
+            };
+            assert!(matches!(error, AuthenticatorSessionResponseError::Code(_)));
+            assert!(
+                error
+                    .source()
+                    .is_some_and(|cause| cause.is::<AuthenticatorCodeResponseDecodeError>())
+            );
+            assert_eq!(
+                error.to_string(),
+                "Extension session returned an invalid authenticator code."
+            );
+            assert!(code.is_empty() || !format!("{error:?}").contains(code));
         }
         Ok(())
     }

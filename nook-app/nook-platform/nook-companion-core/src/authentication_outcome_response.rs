@@ -110,17 +110,29 @@ mod tests {
     }
 
     #[test]
-    fn rejects_contradictory_and_foreign_outcome_fields() {
+    fn rejects_contradictory_and_foreign_outcome_fields() -> serde_json::Result<()> {
         for serialized in [
             r#"{"ok":true,"verdict":{"verdict":0,"allowsCredentialCommit":true},"reason":"outcome-classify-failed"}"#,
             r#"{"ok":false,"reason":"outcome-classify-failed","verdict":{"verdict":0,"allowsCredentialCommit":true}}"#,
+        ] {
+            assert!(
+                serde_json::from_str::<AuthenticationOutcomeResponseWire>(serialized).is_err(),
+                "accepted {serialized}"
+            );
+        }
+        for serialized in [
             r#"{"ok":false,"reason":" "}"#,
             r#"{"ok":false,"verdict":{"verdict":0,"allowsCredentialCommit":true}}"#,
         ] {
-            let decoded = serde_json::from_str::<AuthenticationOutcomeResponseWire>(serialized)
-                .map_err(|_| AuthenticationOutcomeResponseDecodeError)
-                .and_then(AuthenticationOutcomeResponse::try_from);
-            assert!(decoded.is_err(), "accepted {serialized}");
+            let wire = serde_json::from_str::<AuthenticationOutcomeResponseWire>(serialized)?;
+            assert!(
+                matches!(
+                    AuthenticationOutcomeResponse::try_from(wire),
+                    Err(AuthenticationOutcomeResponseDecodeError)
+                ),
+                "accepted {serialized}"
+            );
         }
+        Ok(())
     }
 }

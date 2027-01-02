@@ -122,6 +122,14 @@ mod tests {
     use proptest::prelude::*;
     use proptest::test_runner::{TestCaseError, TestCaseResult};
 
+    #[derive(Debug, thiserror::Error)]
+    enum SnapshotAdmissionError {
+        #[error("{0}")]
+        Json(#[from] serde_json::Error),
+        #[error("{0}")]
+        Contract(#[from] crate::AuthenticationWorkflowSnapshotResponseDecodeError),
+    }
+
     #[test]
     fn saved_login_capability_requires_a_complete_login_snapshot() {
         let valid = AuthenticationWorkflowSnapshot {
@@ -249,11 +257,11 @@ mod tests {
 
         fn admit_wire(
             snapshot: AuthenticationWorkflowSnapshot,
-        ) -> Result<AuthenticationWorkflowSnapshot, String> {
-            let serialized = serde_json::to_value(snapshot).map_err(|error| error.to_string())?;
+        ) -> Result<AuthenticationWorkflowSnapshot, SnapshotAdmissionError> {
+            let serialized = serde_json::to_value(snapshot)?;
             let wire: crate::AuthenticationWorkflowSnapshotWire =
-                serde_json::from_value(serialized).map_err(|error| error.to_string())?;
-            AuthenticationWorkflowSnapshot::try_from(wire).map_err(|error| error.to_string())
+                serde_json::from_value(serialized)?;
+            Ok(AuthenticationWorkflowSnapshot::try_from(wire)?)
         }
 
         fn source(
@@ -278,8 +286,7 @@ mod tests {
             let observation = self.source(snapshot)?;
             let mut source = AuthenticationWorkflowSnapshot::try_from(
                 AuthenticationWorkflowMatch::from(observation),
-            )
-            .map_err(|error| TestCaseError::fail(error.to_string()))?;
+            )?;
             source.observation_index = snapshot.observation_index;
             prop_assert_eq!(snapshot, source);
             prop_assert!(matches!(
@@ -299,7 +306,7 @@ mod tests {
                     AuthenticationApprovalRequirement::ExplicitUserApproval
                 );
             }
-            let admitted = Self::admit_wire(snapshot).map_err(TestCaseError::fail)?;
+            let admitted = Self::admit_wire(snapshot)?;
             prop_assert_eq!(admitted, snapshot);
             Ok(())
         }
@@ -328,10 +335,7 @@ mod tests {
                 return Ok(());
             };
             // Establish a valid baseline before introducing independently invalid values.
-            prop_assert_eq!(
-                Self::admit_wire(snapshot).map_err(TestCaseError::fail)?,
-                snapshot
-            );
+            prop_assert_eq!(Self::admit_wire(snapshot)?, snapshot);
             let mut zero_current = snapshot;
             zero_current.current_step = 0.into();
             let mut zero_total = snapshot;
@@ -348,7 +352,10 @@ mod tests {
                 }
             };
             for invalid in [zero_current, zero_total, outside_batch, opposite_approval] {
-                prop_assert!(Self::admit_wire(invalid).is_err());
+                prop_assert!(matches!(
+                    Self::admit_wire(invalid),
+                    Err(SnapshotAdmissionError::Contract(_))
+                ));
                 prop_assert_eq!(
                     invalid.saved_login_capability(),
                     AuthenticationSavedLoginCapability::Unavailable
@@ -435,7 +442,7 @@ mod tests {
         #[test]
         fn malformed_progress_index_and_approval_cannot_retain_capabilities(
             case in WorkflowBatchCase::strategy(1..MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS + 1),
-            invalid_index in u32::try_from(MAX_AUTHENTICATION_WORKFLOW_OBSERVATIONS).unwrap_or(u32::MAX)..=u32::MAX,
+            invalid_index in MAX_AUTHENTICATION_WORKFLOW_OBSERVATION_INDEX_EXCLUSIVE..=u32::MAX,
         ) {
             case.assert_invalid_mutations(invalid_index)?;
         }

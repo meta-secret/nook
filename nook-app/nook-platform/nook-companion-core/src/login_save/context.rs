@@ -13,6 +13,12 @@ pub enum LoginSaveContextError {
     InvalidSender,
     #[error("login capture URL is invalid")]
     InvalidUrl,
+    #[error("login capture URL is invalid")]
+    Parse(#[from] url::ParseError),
+    #[error("login capture URL is invalid")]
+    Scheme(#[from] strum::ParseError),
+    #[error("login capture baseline is invalid")]
+    Timestamp(#[from] crate::InvalidCompanionEpochMilliseconds),
     #[error("login capture baseline is invalid")]
     InvalidBaseline,
 }
@@ -131,11 +137,8 @@ impl LoginSubmissionPageUrl {
         if value.len() > crate::MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES {
             return Err(LoginSaveContextError::InvalidUrl);
         }
-        let parsed = Url::parse(value).map_err(|_| LoginSaveContextError::InvalidUrl)?;
-        parsed
-            .scheme()
-            .parse::<WebScheme>()
-            .map_err(|_| LoginSaveContextError::InvalidUrl)?;
+        let parsed = Url::parse(value)?;
+        parsed.scheme().parse::<WebScheme>()?;
         if !parsed.has_host() || !parsed.username().is_empty() || parsed.password().is_some() {
             return Err(LoginSaveContextError::InvalidUrl);
         }
@@ -178,9 +181,7 @@ struct LoginSaveCaptureBaselineWire {
 impl TryFrom<LoginSaveCaptureBaselineWire> for LoginSaveCaptureBaseline {
     type Error = LoginSaveContextError;
     fn try_from(wire: LoginSaveCaptureBaselineWire) -> Result<Self, Self::Error> {
-        wire.submitted_at
-            .validate()
-            .map_err(|_| LoginSaveContextError::InvalidBaseline)?;
+        wire.submitted_at.validate()?;
         match wire.source {
             LoginSaveCaptureSource::SubmittedLogin => match wire.captured_workflow {
                 AuthenticationWorkflowKind::Login | AuthenticationWorkflowKind::Signup => {}
@@ -248,17 +249,24 @@ mod tests {
     }
     #[test]
     fn submitted_url_rejects_credentials_foreign_schemes_and_oversized_input() {
-        for url in [
-            "https://user:password@example.test",
-            "javascript:alert(1)",
-            "file:///tmp/login",
-            "not a URL",
-        ] {
-            assert_eq!(
+        use strum::ParseError as SchemeError;
+        use url::ParseError;
+        assert_eq!(
+            LoginSubmissionPageUrl::try_from("https://user:password@example.test".to_owned()),
+            Err(LoginSaveContextError::InvalidUrl)
+        );
+        for url in ["javascript:alert(1)", "file:///tmp/login"] {
+            assert!(matches!(
                 LoginSubmissionPageUrl::try_from(url.to_owned()),
-                Err(LoginSaveContextError::InvalidUrl)
-            );
+                Err(LoginSaveContextError::Scheme(SchemeError::VariantNotFound))
+            ));
         }
+        assert_eq!(
+            LoginSubmissionPageUrl::try_from("not a URL".to_owned()),
+            Err(LoginSaveContextError::Parse(
+                ParseError::RelativeUrlWithoutBase
+            ))
+        );
         assert_eq!(
             LoginSubmissionPageUrl::try_from(
                 "x".repeat(crate::MAX_AUTHENTICATION_DESTINATION_TEXT_BYTES + 1)

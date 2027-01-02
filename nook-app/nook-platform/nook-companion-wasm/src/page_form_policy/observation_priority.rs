@@ -1,5 +1,6 @@
 //! Typed observation priority projections.
 
+use crate::WasmValueError;
 use nook_companion_core::{
     AuthenticationFormObservationPriority, AuthenticationPageObservation,
     AuthenticationPageObservationFacts,
@@ -15,12 +16,10 @@ use wasm_bindgen::{JsError, prelude::wasm_bindgen};
 pub fn authentication_form_observation_priority(
     observation: &Ts<AuthenticationPageObservation>,
 ) -> Result<Ts<AuthenticationFormObservationPriority>, JsError> {
-    let observation = observation
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let observation = observation.to_rust().map_err(WasmValueError::decode)?;
     AuthenticationFormObservationPriority::from(observation)
         .into_ts()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))
+        .map_err(WasmValueError::encode)
 }
 
 #[wasm_bindgen]
@@ -31,12 +30,10 @@ pub fn authentication_form_observation_priority(
 pub fn authentication_page_observation_facts_priority(
     facts: &Ts<AuthenticationPageObservationFacts>,
 ) -> Result<Ts<AuthenticationFormObservationPriority>, JsError> {
-    let facts = facts
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let facts = facts.to_rust().map_err(WasmValueError::decode)?;
     AuthenticationFormObservationPriority::from(facts)
         .into_ts()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))
+        .map_err(WasmValueError::encode)
 }
 
 #[cfg(all(test, target_arch = "wasm32"))]
@@ -48,7 +45,10 @@ mod tests {
     fn priority_exports_preserve_the_existing_numeric_browser_contract() -> Result<(), JsError> {
         let empty = AuthenticationPageObservation::default();
         assert_eq!(
-            authentication_form_observation_priority(&empty.into_ts()?)?.js_value(),
+            authentication_form_observation_priority(
+                &empty.into_ts().map_err(WasmValueError::encode)?
+            )?
+            .js_value(),
             1
         );
         let login = AuthenticationPageObservation {
@@ -56,12 +56,18 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            authentication_form_observation_priority(&login.into_ts()?)?.js_value(),
+            authentication_form_observation_priority(
+                &login.into_ts().map_err(WasmValueError::encode)?
+            )?
+            .js_value(),
             4
         );
         let facts = AuthenticationPageObservationFacts::default();
         assert_eq!(
-            authentication_page_observation_facts_priority(&facts.into_ts()?)?.js_value(),
+            authentication_page_observation_facts_priority(
+                &facts.into_ts().map_err(WasmValueError::encode)?
+            )?
+            .js_value(),
             1
         );
         Ok(())

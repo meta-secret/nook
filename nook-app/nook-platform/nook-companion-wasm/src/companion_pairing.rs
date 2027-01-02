@@ -1,9 +1,11 @@
+use crate::WasmValueError;
 use nook_companion_core::{
     AdmittedCompanionPairingApproval, CompanionExtensionPairingEndpoint,
-    CompanionPairingApprovalAttempt, CompanionPairingProviderManifestDigest,
-    CompanionPairingRequest, CompanionPairingRequestObservation,
-    CompanionPairingWebsiteAuthorization, CompanionPairingWebsiteAuthorizationOutcome,
-    CompanionWebsitePairingEndpoint, ConsumedCompanionPairingAuthority,
+    CompanionPairingApprovalAttempt, CompanionPairingFailure,
+    CompanionPairingProviderManifestDigest, CompanionPairingRequest,
+    CompanionPairingRequestObservation, CompanionPairingWebsiteAuthorization,
+    CompanionPairingWebsiteAuthorizationOutcome, CompanionWebsitePairingEndpoint,
+    ConsumedCompanionPairingAuthority,
 };
 use tsify::Tsify;
 use wasm_bindgen::{JsError, prelude::wasm_bindgen};
@@ -20,19 +22,16 @@ impl NookCompanionPairingExtensionProtocol {
     pub fn new(
         request: &tsify::Ts<CompanionPairingRequest>,
     ) -> Result<Self, wasm_bindgen::JsError> {
-        let request = request
-            .to_rust()
-            .map_err(|_| JsError::new("Invalid typed WASM input."))?;
+        let request = request.to_rust().map_err(WasmValueError::input)?;
 
         Ok(Self {
-            inner: CompanionExtensionPairingEndpoint::issue(request)
-                .map_err(|error| JsError::new(&error.to_string()))?,
+            inner: CompanionExtensionPairingEndpoint::issue(request)?,
         })
     }
 
     pub fn request(&self) -> Result<tsify::Ts<CompanionPairingRequest>, wasm_bindgen::JsError> {
         let result = self.inner.request();
-        Tsify::into_ts(result).map_err(|_| JsError::new("Typed WASM output could not be encoded."))
+        Tsify::into_ts(result).map_err(WasmValueError::output)
     }
 
     /// Request authority cannot be taken from a consumed protocol handle.
@@ -62,14 +61,12 @@ impl NookCompanionPairingApprovalAuthority {
         self,
         attempt: &tsify::Ts<CompanionPairingApprovalAttempt>,
     ) -> Result<NookAdmittedCompanionPairingApproval, wasm_bindgen::JsError> {
-        let attempt = attempt
-            .to_rust()
-            .map_err(|_| JsError::new("Invalid typed WASM input."))?;
+        let attempt = attempt.to_rust().map_err(WasmValueError::input)?;
 
-        let authorized = self
-            .inner
-            .authorize_approval(attempt)
-            .map_err(|failure| JsError::new(&format!("{failure:?}")))?;
+        let authorized = self.inner.authorize_approval(attempt).map_err(|error| {
+            let failure = CompanionPairingFailure::from(error);
+            JsError::new(&format!("{failure:?}"))
+        })?;
         Ok(NookAdmittedCompanionPairingApproval {
             inner: authorized.admit(),
         })
@@ -95,19 +92,16 @@ impl NookCompanionPairingWebsiteProtocol {
     pub fn new(
         observation: &tsify::Ts<CompanionPairingRequestObservation>,
     ) -> Result<Self, wasm_bindgen::JsError> {
-        let observation = observation
-            .to_rust()
-            .map_err(|_| JsError::new("Invalid typed WASM input."))?;
+        let observation = observation.to_rust().map_err(WasmValueError::input)?;
 
         Ok(Self {
-            inner: CompanionWebsitePairingEndpoint::try_from(observation)
-                .map_err(|error| JsError::new(&error.to_string()))?,
+            inner: CompanionWebsitePairingEndpoint::try_from(observation)?,
         })
     }
 
     pub fn request(&self) -> Result<tsify::Ts<CompanionPairingRequest>, wasm_bindgen::JsError> {
         let result = self.inner.request();
-        Tsify::into_ts(result).map_err(|_| JsError::new("Typed WASM output could not be encoded."))
+        Tsify::into_ts(result).map_err(WasmValueError::output)
     }
 
     #[allow(clippy::needless_pass_by_value)]
@@ -116,12 +110,10 @@ impl NookCompanionPairingWebsiteProtocol {
         authorization: &tsify::Ts<CompanionPairingWebsiteAuthorization>,
         provider_manifest_digest: &tsify::Ts<CompanionPairingProviderManifestDigest>,
     ) -> Result<tsify::Ts<CompanionPairingWebsiteAuthorizationOutcome>, wasm_bindgen::JsError> {
-        let authorization = authorization
-            .to_rust()
-            .map_err(|_| JsError::new("Invalid typed WASM input."))?;
+        let authorization = authorization.to_rust().map_err(WasmValueError::input)?;
         let provider_manifest_digest = provider_manifest_digest
             .to_rust()
-            .map_err(|_| JsError::new("Invalid typed WASM input."))?;
+            .map_err(WasmValueError::input)?;
         let result = {
             match self.inner.authorize(authorization) {
                 Ok(authorized) => CompanionPairingWebsiteAuthorizationOutcome::Approved {
@@ -132,7 +124,7 @@ impl NookCompanionPairingWebsiteProtocol {
                 },
             }
         };
-        Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM output could not be encoded."))
+        Tsify::into_ts(&result).map_err(WasmValueError::output)
     }
 }
 
@@ -151,19 +143,17 @@ mod tests {
 
     struct PairingProtocolFixture;
     impl PairingProtocolFixture {
-        fn epoch(value: &str) -> Result<CompanionPairingEpochMilliseconds, JsError> {
+        fn epoch(value: &str) -> serde_json::Result<CompanionPairingEpochMilliseconds> {
             serde_json::from_str(value)
-                .map_err(|_| JsError::new("Pairing fixture could not be decoded."))
         }
 
         fn approval_timestamp(
             value: &str,
-        ) -> Result<ExtensionPairingApprovalEpochMilliseconds, JsError> {
+        ) -> serde_json::Result<ExtensionPairingApprovalEpochMilliseconds> {
             serde_json::from_str(value)
-                .map_err(|_| JsError::new("Pairing fixture could not be decoded."))
         }
 
-        fn request() -> Result<CompanionPairingRequest, JsError> {
+        fn request() -> serde_json::Result<CompanionPairingRequest> {
             Ok(CompanionPairingRequest {
                 request_id: "request-1".to_owned(),
                 nonce: "nonce-1".to_owned(),
@@ -181,7 +171,7 @@ mod tests {
             })
         }
 
-        fn approval() -> Result<CompanionPairingApproval, JsError> {
+        fn approval() -> Result<CompanionPairingApproval, crate::BridgeTestError> {
             Ok(CompanionPairingApproval {
                 request: Self::request()?,
                 vault_store_id: StoreId::before_genesis_placeholder(),
@@ -189,18 +179,17 @@ mod tests {
                 approved_at: Self::approval_timestamp("100")?,
                 provider_manifest_digest: CompanionPairingProviderManifestDigest::try_from(
                     "a".repeat(64),
-                )
-                .map_err(|_| JsError::new("Pairing fixture could not be decoded."))?,
+                )?,
             })
         }
     }
 
     impl PairingProtocolFixture {
-        fn malformed<T: Tsify>() -> Result<Ts<T>, JsError> {
+        fn malformed<T: Tsify>() -> Result<Ts<T>, crate::WasmValueError> {
             Ok(Ts::new_unchecked(
                 serde_json::json!({"unexpected":true})
                     .serialize(&Serializer::json_compatible())
-                    .map_err(|_| JsError::new("Malformed pairing fixture could not be encoded."))?,
+                    .map_err(WasmValueError::serialize)?,
             ))
         }
     }
@@ -209,48 +198,33 @@ mod tests {
     fn pairing_rejection_preserves_borrowed_request_and_observation() -> Result<(), JsError> {
         let mut expired = PairingProtocolFixture::request()?;
         expired.expires_at = PairingProtocolFixture::epoch("100")?;
-        let expired_wire = expired
-            .into_ts()
-            .map_err(|_| JsError::new("Request could not be encoded."))?;
+        let expired_wire = expired.into_ts().map_err(WasmValueError::encode)?;
         assert!(NookCompanionPairingExtensionProtocol::new(&expired_wire).is_err());
         assert_eq!(
-            expired_wire
-                .to_rust()
-                .map_err(|_| JsError::new("Request could not be decoded."))?,
+            expired_wire.to_rust().map_err(WasmValueError::decode)?,
             expired
         );
         let observation = CompanionPairingRequestObservation {
             request: PairingProtocolFixture::request()?,
             observed_at: PairingProtocolFixture::epoch("201")?,
         };
-        let observation_wire = observation
-            .into_ts()
-            .map_err(|_| JsError::new("Observation could not be encoded."))?;
+        let observation_wire = observation.into_ts().map_err(WasmValueError::encode)?;
         assert!(NookCompanionPairingWebsiteProtocol::new(&observation_wire).is_err());
         assert_eq!(
-            observation_wire
-                .to_rust()
-                .map_err(|_| JsError::new("Observation could not be decoded."))?,
+            observation_wire.to_rust().map_err(WasmValueError::decode)?,
             observation
         );
         let valid = PairingProtocolFixture::request()?;
-        let valid_wire = valid
-            .into_ts()
-            .map_err(|_| JsError::new("Request could not be encoded."))?;
+        let valid_wire = valid.into_ts().map_err(WasmValueError::encode)?;
         let protocol = NookCompanionPairingExtensionProtocol::new(&valid_wire)?;
         assert_eq!(
             protocol
                 .request()?
                 .to_rust()
-                .map_err(|_| JsError::new("Request could not be decoded."))?,
+                .map_err(WasmValueError::decode)?,
             valid
         );
-        assert_eq!(
-            valid_wire
-                .to_rust()
-                .map_err(|_| JsError::new("Request could not be decoded."))?,
-            valid
-        );
+        assert_eq!(valid_wire.to_rust().map_err(WasmValueError::decode)?, valid);
         Ok(())
     }
 
@@ -266,7 +240,7 @@ mod tests {
         );
         let request = PairingProtocolFixture::request()?
             .into_ts()
-            .map_err(|_| JsError::new("Request could not be encoded."))?;
+            .map_err(WasmValueError::encode)?;
         let authority = NookCompanionPairingExtensionProtocol::new(&request)?.take_authority()?;
         assert!(
             authority
@@ -278,10 +252,10 @@ mod tests {
             observed_at: PairingProtocolFixture::epoch("150")?,
         }
         .into_ts()
-        .map_err(|_| JsError::new("Observation could not be encoded."))?;
+        .map_err(WasmValueError::encode)?;
         let digest = CompanionPairingProviderManifestDigest::try_from("b".repeat(64))?
             .into_ts()
-            .map_err(|_| JsError::new("Digest could not be encoded."))?;
+            .map_err(WasmValueError::encode)?;
         let website = NookCompanionPairingWebsiteProtocol::new(&observation)?;
         assert!(
             website
@@ -296,16 +270,14 @@ mod tests {
             approved_at: PairingProtocolFixture::approval_timestamp("175")?,
         }
         .into_ts()
-        .map_err(|_| JsError::new("Authorization could not be encoded."))?;
+        .map_err(WasmValueError::encode)?;
         let website = NookCompanionPairingWebsiteProtocol::new(&observation)?;
         assert!(
             website
                 .authorize(&authorization, &PairingProtocolFixture::malformed()?)
                 .is_err()
         );
-        let authorization_after = authorization
-            .to_rust()
-            .map_err(|_| JsError::new("Authorization could not be decoded."))?;
+        let authorization_after = authorization.to_rust().map_err(WasmValueError::decode)?;
         assert_eq!(
             authorization_after.request,
             PairingProtocolFixture::request()?
@@ -318,7 +290,7 @@ mod tests {
         let protocol = NookCompanionPairingExtensionProtocol::new(
             &(PairingProtocolFixture::request()?)
                 .into_ts()
-                .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
+                .map_err(WasmValueError::encode)?,
         )?;
         let authority = protocol.take_authority()?;
         let admission = authority.admit(
@@ -327,7 +299,7 @@ mod tests {
                 observed_at: PairingProtocolFixture::epoch("150")?,
             })
             .into_ts()
-            .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
+            .map_err(WasmValueError::encode)?,
         )?;
         drop(admission);
         Ok(())
@@ -340,13 +312,13 @@ mod tests {
         let extension = NookCompanionPairingExtensionProtocol::new(
             &(request.clone())
                 .into_ts()
-                .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
+                .map_err(WasmValueError::encode)?,
         )?;
         assert_eq!(
             extension
                 .request()?
                 .to_rust()
-                .map_err(|_| JsError::new("Typed test output could not be decoded."))?
+                .map_err(WasmValueError::decode)?
                 .request_id,
             request.request_id
         );
@@ -357,13 +329,13 @@ mod tests {
                 observed_at: PairingProtocolFixture::epoch("150")?,
             })
             .into_ts()
-            .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
+            .map_err(WasmValueError::encode)?,
         )?;
         assert_eq!(
             website
                 .request()?
                 .to_rust()
-                .map_err(|_| JsError::new("Typed test output could not be decoded."))?
+                .map_err(WasmValueError::decode)?
                 .nonce,
             request.nonce
         );
@@ -377,15 +349,13 @@ mod tests {
                     approved_at: PairingProtocolFixture::approval_timestamp("175")?,
                 })
                 .into_ts()
-                .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
-                &(CompanionPairingProviderManifestDigest::try_from("b".repeat(64))
-                    .map_err(|_| JsError::new("Pairing fixture could not be decoded."))?)
-                .into_ts()
-                .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
-            )
-            .map_err(|_| JsError::new("Typed test operation failed."))?
+                .map_err(WasmValueError::encode)?,
+                &(CompanionPairingProviderManifestDigest::try_from("b".repeat(64))?)
+                    .into_ts()
+                    .map_err(WasmValueError::encode)?,
+            )?
             .to_rust()
-            .map_err(|_| JsError::new("Typed test output could not be decoded."))?;
+            .map_err(WasmValueError::decode)?;
         assert!(matches!(
             outcome,
             CompanionPairingWebsiteAuthorizationOutcome::Approved { .. }
@@ -400,7 +370,7 @@ mod tests {
                     observed_at: PairingProtocolFixture::epoch("150")?,
                 })
                 .into_ts()
-                .map_err(|_| JsError::new("Typed test input could not be encoded."))?
+                .map_err(WasmValueError::encode)?
             )
             .is_err()
         );
@@ -411,7 +381,7 @@ mod tests {
                 observed_at: PairingProtocolFixture::epoch("150")?,
             })
             .into_ts()
-            .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
+            .map_err(WasmValueError::encode)?,
         )?;
         let rejected = rejected_website
             .authorize(
@@ -423,15 +393,13 @@ mod tests {
                     approved_at: PairingProtocolFixture::approval_timestamp("149")?,
                 })
                 .into_ts()
-                .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
-                &(CompanionPairingProviderManifestDigest::try_from("b".repeat(64))
-                    .map_err(|_| JsError::new("Pairing fixture could not be decoded."))?)
-                .into_ts()
-                .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
-            )
-            .map_err(|_| JsError::new("Typed test operation failed."))?
+                .map_err(WasmValueError::encode)?,
+                &(CompanionPairingProviderManifestDigest::try_from("b".repeat(64))?)
+                    .into_ts()
+                    .map_err(WasmValueError::encode)?,
+            )?
             .to_rust()
-            .map_err(|_| JsError::new("Typed test output could not be decoded."))?;
+            .map_err(WasmValueError::decode)?;
         assert!(matches!(
             rejected,
             CompanionPairingWebsiteAuthorizationOutcome::Rejected { .. }
@@ -440,7 +408,7 @@ mod tests {
         let protocol = NookCompanionPairingExtensionProtocol::new(
             &(PairingProtocolFixture::request()?)
                 .into_ts()
-                .map_err(|_| JsError::new("Typed test input could not be encoded."))?,
+                .map_err(WasmValueError::encode)?,
         )?;
         let authority = protocol.take_authority()?;
         let mut invalid_approval = PairingProtocolFixture::approval()?;
@@ -453,7 +421,7 @@ mod tests {
                         observed_at: PairingProtocolFixture::epoch("150")?,
                     })
                     .into_ts()
-                    .map_err(|_| JsError::new("Typed test input could not be encoded."))?
+                    .map_err(WasmValueError::encode)?
                 )
                 .is_err()
         );

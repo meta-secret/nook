@@ -10,9 +10,14 @@ use zeroize::Zeroizing;
 #[tsify(type = "string")]
 pub struct AuthenticationObservationBindingToken(Zeroizing<String>);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 #[error("authentication observation facts cannot be bound")]
-pub struct AuthenticationObservationBindingError;
+pub enum AuthenticationObservationBindingError {
+    Rejected,
+    /// Only serializing the bounded typed facts can create this error.
+    #[non_exhaustive]
+    Encode(#[source] serde_json::Error),
+}
 
 impl TryFrom<&AuthenticationPageObservationFactsBatch> for AuthenticationObservationBindingToken {
     type Error = AuthenticationObservationBindingError;
@@ -28,7 +33,7 @@ impl TryFrom<BoundedFacts<'_>> for AuthenticationObservationBindingToken {
     fn try_from(facts: BoundedFacts<'_>) -> Result<Self, Self::Error> {
         const OBSERVATION_BINDING_VERSION: &str = "nook-auth-observation-v1:";
         let canonical = Zeroizing::new(
-            serde_json::to_string(&facts).map_err(|_| AuthenticationObservationBindingError)?,
+            serde_json::to_string(&facts).map_err(AuthenticationObservationBindingError::Encode)?,
         );
         let mut binding = Zeroizing::new(String::with_capacity(
             OBSERVATION_BINDING_VERSION.len() + canonical.len(),

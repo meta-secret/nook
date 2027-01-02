@@ -1,3 +1,4 @@
+use crate::WasmValueError;
 use nook_companion_core::{
     BrowserOAuthLocation, BrowserOAuthLocationEvidence, ExtensionIdentityScope,
     ExtensionMetadataFileName, ExtensionPackageDistribution, ExtensionPackageHost,
@@ -6,7 +7,7 @@ use nook_companion_core::{
     VaultHostPolicy,
 };
 use tsify::{Ts, Tsify};
-use wasm_bindgen::{JsError, prelude::wasm_bindgen};
+use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
 #[must_use]
@@ -117,7 +118,7 @@ pub fn resolve_simple_vault_target(
 ) -> Result<Ts<SimpleVaultBaseUrl>, wasm_bindgen::JsError> {
     SimpleVaultBaseUrl::try_from(input.parse::<SimpleVaultTarget>()?)?
         .into_ts()
-        .map_err(|_| JsError::new("Vault base URL could not be encoded."))
+        .map_err(|_: tsify::Error| WasmValueError::VaultUrl.into())
 }
 
 /// Download file-name suffix for a build's vault target (`""` or `"-<name>"`).
@@ -145,7 +146,7 @@ pub fn simple_vault_target_extension_identity(
 ) -> Result<Ts<ExtensionIdentityScope>, wasm_bindgen::JsError> {
     ExtensionIdentityScope::from(&input.parse::<SimpleVaultTarget>()?)
         .into_ts()
-        .map_err(|_| wasm_bindgen::JsError::new("Extension identity could not be encoded."))
+        .map_err(|_: tsify::Error| WasmValueError::ExtensionIdentity.into())
 }
 
 /// Deployment metadata file name a build for this vault target publishes.
@@ -210,7 +211,7 @@ pub fn normalize_simple_vault_base_url(
 ) -> Result<Ts<SimpleVaultBaseUrl>, wasm_bindgen::JsError> {
     SimpleVaultBaseUrl::try_from(value)?
         .into_ts()
-        .map_err(|_| JsError::new("Vault base URL could not be encoded."))
+        .map_err(|_: tsify::Error| WasmValueError::VaultUrl.into())
 }
 
 #[wasm_bindgen]
@@ -334,7 +335,8 @@ mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
-    fn vault_target_exports_resolve_names_and_explicit_urls() -> Result<(), String> {
+    fn vault_target_exports_resolve_names_and_explicit_urls() -> Result<(), crate::BridgeTestError>
+    {
         assert_eq!(default_simple_vault_target_name(), "nokey");
         for (input, expected) in [
             ("nokey", "https://simple.nokey.sh/"),
@@ -346,24 +348,15 @@ mod tests {
             ),
         ] {
             #[cfg(target_arch = "wasm32")]
-            let base = resolve_simple_vault_target(input)
-                .map_err(|_| format!("{input} failed"))?
-                .js_value();
+            let base = resolve_simple_vault_target(input)?.js_value();
             #[cfg(not(target_arch = "wasm32"))]
-            let base = serde_json::to_value(
-                SimpleVaultBaseUrl::try_from(
-                    input
-                        .parse::<SimpleVaultTarget>()
-                        .map_err(|error| error.to_string())?,
-                )
-                .map_err(|error| error.to_string())?,
-            )
-            .map_err(|error| error.to_string())?;
+            let base = serde_json::to_value(SimpleVaultBaseUrl::try_from(
+                input.parse::<SimpleVaultTarget>()?,
+            )?)?;
             assert_eq!(base, expected);
         }
         assert_eq!(
-            matching_sentinel_vault_base_url("https://simple.meta-secret.io/")
-                .map_err(|_| "sentinel failed".to_owned())?,
+            matching_sentinel_vault_base_url("https://simple.meta-secret.io/")?,
             "https://sentinel.nokey.sh/"
         );
         #[cfg(target_arch = "wasm32")]
@@ -379,7 +372,7 @@ mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
-    fn vault_target_exports_name_downloads_and_distribution() -> Result<(), String> {
+    fn vault_target_exports_name_downloads_and_distribution() -> Result<(), wasm_bindgen::JsError> {
         for DownloadsCase {
             input,
             suffix,
@@ -406,14 +399,9 @@ mod tests {
                 distribution: ExtensionPackageDistribution::StoreOnProductionChannel,
             },
         ] {
+            assert_eq!(simple_vault_target_downloads_suffix(input)?, suffix);
             assert_eq!(
-                simple_vault_target_downloads_suffix(input)
-                    .map_err(|_| format!("{input} suffix failed"))?,
-                suffix
-            );
-            assert_eq!(
-                simple_vault_target_package_distribution(input)
-                    .map_err(|_| format!("{input} distribution failed"))?,
+                simple_vault_target_package_distribution(input)?,
                 distribution
             );
         }
@@ -437,7 +425,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     fn vault_target_exports_name_the_package_host_and_admit_named_vaults_for_production()
-    -> Result<(), String> {
+    -> Result<(), wasm_bindgen::JsError> {
         for PackageHostCase {
             input,
             package_host,
@@ -455,17 +443,11 @@ mod tests {
                 package_host: ExtensionPackageHost::SimpleVault,
             },
         ] {
-            assert_eq!(
-                simple_vault_target_package_host(input)
-                    .map_err(|_| format!("{input} package host failed"))?,
-                package_host
-            );
-            admit_simple_vault_target_for_production(input)
-                .map_err(|_| format!("{input} must be admitted for production"))?;
+            assert_eq!(simple_vault_target_package_host(input)?, package_host);
+            admit_simple_vault_target_for_production(input)?;
         }
         assert_eq!(
-            simple_vault_target_package_host("https://pr-12.nokey-simple.pages.dev/")
-                .map_err(|_| "preview package host failed".to_owned())?,
+            simple_vault_target_package_host("https://pr-12.nokey-simple.pages.dev/")?,
             ExtensionPackageHost::Site
         );
         #[cfg(target_arch = "wasm32")]
@@ -478,7 +460,8 @@ mod tests {
 
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     #[cfg_attr(not(target_arch = "wasm32"), test)]
-    fn vault_target_exports_name_the_metadata_file_the_vault_host_offers() -> Result<(), String> {
+    fn vault_target_exports_name_the_metadata_file_the_vault_host_offers()
+    -> Result<(), wasm_bindgen::JsError> {
         for MetadataCase { input, metadata } in [
             MetadataCase {
                 input: "nokey",
@@ -502,8 +485,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                simple_vault_target_extension_metadata_file_name(input)
-                    .map_err(|_| format!("{input} metadata failed"))?,
+                simple_vault_target_extension_metadata_file_name(input)?,
                 metadata
             );
         }
@@ -516,11 +498,13 @@ mod tests {
     -> Result<(), wasm_bindgen::JsError> {
         let nokey: serde_json::Value = serde_wasm_bindgen::from_value(
             simple_vault_target_extension_identity("nokey")?.js_value(),
-        )?;
+        )
+        .map_err(WasmValueError::deserialize)?;
         assert_eq!(nokey, serde_json::json!({ "kind": "channelIdentity" }));
         let meta_secret: serde_json::Value = serde_wasm_bindgen::from_value(
             simple_vault_target_extension_identity("meta-secret")?.js_value(),
-        )?;
+        )
+        .map_err(WasmValueError::deserialize)?;
         assert_eq!(
             meta_secret,
             serde_json::json!({

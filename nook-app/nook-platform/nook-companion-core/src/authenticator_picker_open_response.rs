@@ -158,18 +158,30 @@ mod tests {
     }
 
     #[test]
-    fn rejects_contradictory_and_foreign_picker_fields() {
+    fn rejects_contradictory_and_foreign_picker_fields() -> serde_json::Result<()> {
         for serialized in [
             r#"{"ok":true,"status":"ready","requestId":"request","expiresAt":42,"reason":"picker-failed"}"#,
-            r#"{"ok":true,"status":"ready","requestId":" ","expiresAt":42}"#,
             r#"{"ok":true,"status":"ready","requestId":"request","expiresAt":null}"#,
-            r#"{"ok":false,"reason":" "}"#,
             r#"{"ok":false,"status":"locked","reason":"picker-failed"}"#,
         ] {
-            let decoded = serde_json::from_str::<AuthenticatorPickerOpenResponseWire>(serialized)
-                .map_err(|_| AuthenticatorPickerOpenResponseDecodeError)
-                .and_then(AuthenticatorPickerOpenResponse::try_from);
-            assert!(decoded.is_err(), "accepted {serialized}");
+            assert!(
+                serde_json::from_str::<AuthenticatorPickerOpenResponseWire>(serialized).is_err(),
+                "accepted {serialized}"
+            );
         }
+        for serialized in [
+            r#"{"ok":true,"status":"ready","requestId":" ","expiresAt":42}"#,
+            r#"{"ok":false,"reason":" "}"#,
+        ] {
+            let wire = serde_json::from_str::<AuthenticatorPickerOpenResponseWire>(serialized)?;
+            assert!(
+                matches!(
+                    AuthenticatorPickerOpenResponse::try_from(wire),
+                    Err(AuthenticatorPickerOpenResponseDecodeError)
+                ),
+                "accepted {serialized}"
+            );
+        }
+        Ok(())
     }
 }

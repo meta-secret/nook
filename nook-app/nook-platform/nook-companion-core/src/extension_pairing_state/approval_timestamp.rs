@@ -26,9 +26,7 @@ impl TryFrom<f64> for ExtensionPairingApprovalEpochMilliseconds {
         match value {
             1.0..=MAX_SAFE_INTEGER if value.fract() == 0.0 => {
                 // All JavaScript-safe positive integers fit exactly in u64.
-                let millis = format!("{value:.0}")
-                    .parse()
-                    .map_err(|_| ExtensionPairingStateError::InvalidGrant)?;
+                let millis = format!("{value:.0}").parse()?;
                 Ok(Self(millis))
             }
             _ => Err(ExtensionPairingStateError::InvalidGrant),

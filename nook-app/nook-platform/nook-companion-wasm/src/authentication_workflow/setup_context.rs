@@ -1,4 +1,5 @@
 //! Thin generated class boundary for pre-consent, non-secret setup observations.
+use crate::WasmValueError;
 use nook_companion_core::{
     AuthenticationAuthenticatorSetupBatch, AuthenticationAuthenticatorSetupEvidence,
     AuthenticationAuthenticatorSetupObservation,
@@ -25,11 +26,7 @@ impl AuthenticationAuthenticatorSetupRequest {
         visible_context_copy: &str,
         qr_media: AuthenticationQrMediaObservation,
     ) -> Result<Self, JsError> {
-        let visible_context_copy = visible_context_copy.to_owned().try_into().map_err(
-            |error: nook_companion_core::AuthenticationAuthenticatorSetupCopyError| {
-                JsError::new(&error.to_string())
-            },
-        )?;
+        let visible_context_copy = visible_context_copy.to_owned().try_into()?;
         Ok(Self {
             evidence: AuthenticationAuthenticatorSetupEvidence {
                 visible_context_copy,
@@ -42,7 +39,7 @@ impl AuthenticationAuthenticatorSetupRequest {
         &self,
     ) -> Result<tsify::Ts<AuthenticationAuthenticatorSetupObservation>, wasm_bindgen::JsError> {
         let result = { AuthenticationAuthenticatorSetupObservation::from(&self.evidence) };
-        Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM output could not be encoded."))
+        Tsify::into_ts(&result).map_err(WasmValueError::output)
     }
 }
 
@@ -121,17 +118,19 @@ mod wasm_tests {
                 visible_instruction_copies: copies,
                 qr_media: media,
             };
-            let value = serde_wasm_bindgen::to_value(&fixture)?;
+            let value =
+                serde_wasm_bindgen::to_value(&fixture).map_err(WasmValueError::serialize)?;
             let result =
                 classify_authentication_authenticator_setup_batch(&Ts::new_unchecked(value))?;
-            assert_eq!(result.to_rust()?, expected);
+            assert_eq!(result.to_rust().map_err(WasmValueError::decode)?, expected);
         }
         for copies in [vec![bounded; 9], vec!["é".repeat(257)]] {
             let fixture = SetupBatchFixture {
                 visible_instruction_copies: copies,
                 qr_media: "present",
             };
-            let value = serde_wasm_bindgen::to_value(&fixture)?;
+            let value =
+                serde_wasm_bindgen::to_value(&fixture).map_err(WasmValueError::serialize)?;
             assert!(
                 classify_authentication_authenticator_setup_batch(&Ts::new_unchecked(value))
                     .is_err()
@@ -157,9 +156,7 @@ mod wasm_tests {
 pub fn classify_authentication_authenticator_setup_batch(
     input: &tsify::Ts<AuthenticationAuthenticatorSetupBatch>,
 ) -> Result<tsify::Ts<AuthenticationAuthenticatorSetupObservation>, wasm_bindgen::JsError> {
-    let input = input
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let input = input.to_rust().map_err(WasmValueError::decode)?;
     let result = { input.classify() };
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM value could not be converted."))
+    Tsify::into_ts(&result).map_err(WasmValueError::encode)
 }

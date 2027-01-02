@@ -1,5 +1,6 @@
 //! Typed admission for paired-vault encrypted event delivery.
 
+use crate::WasmValueError;
 use nook_companion_core::ExtensionVaultEventLogResponse;
 pub use nook_companion_core::{
     ExtensionVaultEventLogResponseAdmission, ExtensionVaultEventLogResponseDecodeRequest,
@@ -17,10 +18,9 @@ pub fn decode_extension_vault_event_log_response(
 ) -> Result<Ts<ExtensionVaultEventLogResponse>, JsError> {
     let request = request
         .to_rust()
-        .map_err(|_| JsError::new("Invalid extension event-log response."))?;
-    let result = ExtensionVaultEventLogResponse::try_from(request)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM output could not be encoded."))
+        .map_err(|_: tsify::Error| WasmValueError::EventLogResponse)?;
+    let result = ExtensionVaultEventLogResponse::try_from(request)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::output)
 }
 
 #[wasm_bindgen]
@@ -33,10 +33,9 @@ pub fn decode_extension_vault_event_log_grant(
 ) -> Result<Ts<nook_companion_core::ExtensionVaultEventLogGrantDecision>, JsError> {
     let request = request
         .to_rust()
-        .map_err(|_| JsError::new("Invalid extension grant response."))?;
-    let result = nook_companion_core::ExtensionVaultEventLogGrantDecision::try_from(request)
-        .map_err(|error| JsError::new(&error.to_string()))?;
-    Tsify::into_ts(&result).map_err(|_| JsError::new("Typed WASM output could not be encoded."))
+        .map_err(|_: tsify::Error| WasmValueError::GrantResponse)?;
+    let result = nook_companion_core::ExtensionVaultEventLogGrantDecision::try_from(request)?;
+    Tsify::into_ts(&result).map_err(WasmValueError::output)
 }
 
 #[cfg(all(test, target_arch = "wasm32"))]
@@ -54,11 +53,13 @@ mod tests {
     }
 
     impl TryFrom<ResponseFixture> for Ts<ExtensionVaultEventLogResponseDecodeRequest> {
-        type Error = JsError;
+        type Error = WasmValueError;
 
         fn try_from(fixture: ResponseFixture) -> Result<Self, Self::Error> {
             Ok(Ts::new_unchecked(
-                fixture.serialize(&Serializer::json_compatible())?,
+                fixture
+                    .serialize(&Serializer::json_compatible())
+                    .map_err(WasmValueError::serialize)?,
             ))
         }
     }
@@ -76,7 +77,9 @@ mod tests {
                 vault_store_id: StoreId::before_genesis_placeholder(),
             };
             assert_eq!(
-                decode_extension_vault_event_log_response(&Ts::try_from(fixture)?)?.to_rust()?,
+                decode_extension_vault_event_log_response(&Ts::try_from(fixture)?)?
+                    .to_rust()
+                    .map_err(WasmValueError::decode)?,
                 response
             );
         }
@@ -87,8 +90,7 @@ mod tests {
     fn exported_decoder_rejects_foreign_vault_and_malformed_response() -> Result<(), JsError> {
         let fixture = ResponseFixture {
             response: ExtensionVaultEventLogResponse::Exported {
-                vault_store_id: StoreId::parse("store_lmnopqrstuv")
-                    .map_err(|error| JsError::new(&error.to_string()))?,
+                vault_store_id: StoreId::parse("store_lmnopqrstuv")?,
                 event_log_records: Vec::new(),
             },
             vault_store_id: StoreId::before_genesis_placeholder(),
@@ -96,7 +98,7 @@ mod tests {
         assert!(decode_extension_vault_event_log_response(&Ts::try_from(fixture)?).is_err());
         assert!(
             decode_extension_vault_event_log_response(&Ts::new_unchecked(
-                serde_wasm_bindgen::to_value(&())?
+                serde_wasm_bindgen::to_value(&()).map_err(WasmValueError::serialize)?
             ))
             .is_err()
         );
@@ -121,10 +123,15 @@ mod tests {
                 authority_response: serde_json::to_string(&authority)?.into(),
                 vault_store_id: StoreId::before_genesis_placeholder(),
             };
-            let request = Ts::new_unchecked(fixture.serialize(&Serializer::json_compatible())?);
+            let request = Ts::new_unchecked(
+                fixture
+                    .serialize(&Serializer::json_compatible())
+                    .map_err(WasmValueError::serialize)?,
+            );
             let actual = decode_extension_vault_event_log_grant(&request)?;
             assert_eq!(
-                serde_wasm_bindgen::from_value::<serde_json::Value>(actual.js_value())?,
+                serde_wasm_bindgen::from_value::<serde_json::Value>(actual.js_value())
+                    .map_err(WasmValueError::deserialize)?,
                 serde_json::to_value(ExtensionVaultEventLogGrantDecision::from(authority))?
             );
         }

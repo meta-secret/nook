@@ -1,6 +1,6 @@
 //! Typed WASM exports for extension persistence layout policy.
 
-use wasm_bindgen::JsError;
+use crate::WasmValueError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -28,9 +28,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 pub fn classify_extension_persistence_databases(
     input: &tsify::Ts<nook_companion_core::ExtensionPersistenceObservation>,
 ) -> Result<nook_companion_core::ExtensionPersistenceDatabaseState, wasm_bindgen::JsError> {
-    let input = input
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let input = input.to_rust().map_err(WasmValueError::decode)?;
     let result = { input.area.classify_database_names(&input.observed_names) };
     Ok(result)
 }
@@ -44,9 +42,7 @@ pub fn classify_extension_persistence_databases(
 pub fn classify_extension_persistence_stores(
     input: &tsify::Ts<nook_companion_core::ExtensionPersistenceObservation>,
 ) -> Result<nook_companion_core::ExtensionPersistenceStoreState, wasm_bindgen::JsError> {
-    let input = input
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let input = input.to_rust().map_err(WasmValueError::decode)?;
     let result = { input.area.classify_store_names(&input.observed_names) };
     Ok(result)
 }
@@ -60,9 +56,7 @@ pub fn classify_extension_persistence_stores(
 pub fn matching_extension_persistence_stores(
     input: &tsify::Ts<nook_companion_core::ExtensionPersistenceObservation>,
 ) -> Result<Vec<String>, wasm_bindgen::JsError> {
-    let input = input
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let input = input.to_rust().map_err(WasmValueError::decode)?;
     let result = { input.area.matching_store_names(&input.observed_names) };
     Ok(result)
 }
@@ -124,7 +118,8 @@ mod tests {
             area: ExtensionPersistenceArea::EventLog,
             observed_names: vec!["nook_db".to_owned(), "unrelated".to_owned()],
         }
-        .into_ts()?;
+        .into_ts()
+        .map_err(WasmValueError::encode)?;
         assert_eq!(
             classify_extension_persistence_databases(&databases)?,
             ExtensionPersistenceDatabaseState::Present
@@ -133,7 +128,8 @@ mod tests {
             area: ExtensionPersistenceArea::EventLog,
             observed_names: vec!["events".to_owned(), "unrelated".to_owned()],
         }
-        .into_ts()?;
+        .into_ts()
+        .map_err(WasmValueError::encode)?;
         assert_eq!(
             classify_extension_persistence_stores(&stores)?,
             ExtensionPersistenceStoreState::Present
@@ -146,7 +142,8 @@ mod tests {
             area: ExtensionPersistenceArea::Pairing,
             observed_names: vec!["unrelated".to_owned()],
         }
-        .into_ts()?;
+        .into_ts()
+        .map_err(WasmValueError::encode)?;
         assert_eq!(
             classify_extension_persistence_databases(&absent)?,
             ExtensionPersistenceDatabaseState::Absent

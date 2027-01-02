@@ -8,7 +8,9 @@
 //! Typed runtime response boundary for website-login options.
 
 use crate::WebsiteLoginMatchAvailability;
+use nook_auth2::JsonInputError;
 use serde::{Deserialize, Serialize};
+use std::num::TryFromIntError;
 use tsify::Tsify;
 use wasm_bindgen::prelude::wasm_bindgen;
 use zeroize::Zeroizing;
@@ -122,10 +124,12 @@ impl Serialize for WebsiteLoginOptionsKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
+#[error("website login options response is malformed")]
 pub enum WebsiteLoginOptionsDecodeError {
-    #[error("website login options response is malformed")]
     Malformed,
+    Decode(#[from] JsonInputError),
+    AccountCount(#[from] TryFromIntError),
 }
 
 impl TryFrom<&str> for WebsiteLoginOptions {
@@ -133,7 +137,7 @@ impl TryFrom<&str> for WebsiteLoginOptions {
 
     fn try_from(serialized: &str) -> Result<Self, Self::Error> {
         let wire = serde_json::from_str::<WebsiteLoginOptionsWireValue>(serialized)
-            .map_err(|_| WebsiteLoginOptionsDecodeError::Malformed)?;
+            .map_err(JsonInputError::from)?;
         Self::try_from(wire)
     }
 }
@@ -196,9 +200,7 @@ impl TryFrom<WebsiteLoginOptions> for WebsiteLoginMatchAvailability {
     fn try_from(options: WebsiteLoginOptions) -> Result<Self, Self::Error> {
         Ok(match options {
             WebsiteLoginOptions::Ready { accounts, .. } => Self::Ready {
-                count: u32::try_from(accounts.len())
-                    .map_err(|_| WebsiteLoginOptionsDecodeError::Malformed)?
-                    .into(),
+                count: u32::try_from(accounts.len())?.into(),
             },
             WebsiteLoginOptions::Locked { .. } => Self::Locked,
             WebsiteLoginOptions::Unavailable { .. } | WebsiteLoginOptions::Rejected { .. } => {
@@ -245,6 +247,38 @@ mod tests {
         ] {
             assert!(WebsiteLoginOptions::try_from(malformed).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_options_preserve_syntax_causes_but_never_input_values() -> anyhow::Result<()> {
+        use nook_auth2::JsonFailure;
+        use std::error::Error;
+
+        for invalid in ["{", "{!"] {
+            let Err(error) = WebsiteLoginOptions::try_from(invalid) else {
+                anyhow::bail!("malformed options accepted");
+            };
+            let Some(reason) = error.source() else {
+                anyhow::bail!("missing JSON classification");
+            };
+            assert!(
+                reason
+                    .source()
+                    .is_some_and(|cause| cause.is::<serde_json::Error>())
+            );
+        }
+        let Err(error) = WebsiteLoginOptions::try_from(r#"{"status":"private-marker"}"#) else {
+            anyhow::bail!("unknown login status accepted");
+        };
+        assert!(!format!("{error} {error:?}").contains("private-marker"));
+        assert!(matches!(
+            error
+                .source()
+                .and_then(|reason| reason.source())
+                .and_then(|cause| cause.downcast_ref::<JsonFailure>()),
+            Some(JsonFailure::Data)
+        ));
         Ok(())
     }
 

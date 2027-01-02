@@ -1,6 +1,6 @@
 //! Typed WASM exports for authentication control actuation policy.
 
-use wasm_bindgen::JsError;
+use crate::WasmValueError;
 use wasm_bindgen::prelude::wasm_bindgen;
 
 #[wasm_bindgen]
@@ -12,9 +12,7 @@ use wasm_bindgen::prelude::wasm_bindgen;
 pub fn authentication_implicit_submit_actuation_is_safe(
     observation: &tsify::Ts<nook_companion_core::AuthenticationImplicitSubmitActuationObservation>,
 ) -> Result<bool, wasm_bindgen::JsError> {
-    let observation = observation
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let observation = observation.to_rust().map_err(WasmValueError::decode)?;
     let result = { observation.is_safe() };
     Ok(result)
 }
@@ -28,9 +26,7 @@ pub fn authentication_implicit_submit_actuation_is_safe(
 pub fn authentication_advance_control_is_safe(
     observation: &tsify::Ts<nook_companion_core::AuthenticationAdvanceControlObservation>,
 ) -> Result<bool, wasm_bindgen::JsError> {
-    let observation = observation
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let observation = observation.to_rust().map_err(WasmValueError::decode)?;
     let result = { observation.authentication_advance_control_is_safe() };
     Ok(result)
 }
@@ -44,9 +40,7 @@ pub fn authentication_advance_control_is_safe(
 pub fn authentication_advance_control_allows_password_disclosure_planning(
     observation: &tsify::Ts<nook_companion_core::AuthenticationAdvanceControlObservation>,
 ) -> Result<bool, wasm_bindgen::JsError> {
-    let observation = observation
-        .to_rust()
-        .map_err(|_| JsError::new("Typed WASM value could not be converted."))?;
+    let observation = observation.to_rust().map_err(WasmValueError::decode)?;
     let result = { observation.allows_tesla_password_disclosure_planning() };
     Ok(result)
 }
@@ -60,6 +54,7 @@ mod tests {
         PageControlSemantics, PageControlSubmissionDestinationSource, PageControlSubmissionMethod,
     };
     use tsify::{Ts, Tsify};
+    use wasm_bindgen::JsError;
     use wasm_bindgen::JsValue;
     use wasm_bindgen_test::wasm_bindgen_test;
     #[wasm_bindgen_test]
@@ -82,15 +77,17 @@ mod tests {
             submission_method: PageControlSubmissionMethod::Post,
             submission_destination_source: PageControlSubmissionDestinationSource::Authored,
         };
-        assert!(authentication_advance_control_is_safe(&control.into_ts()?)?);
+        assert!(authentication_advance_control_is_safe(
+            &control.into_ts().map_err(WasmValueError::encode)?
+        )?);
         assert!(
             !authentication_advance_control_allows_password_disclosure_planning(
-                &control.into_ts()?
+                &control.into_ts().map_err(WasmValueError::encode)?
             )?
         );
         control.actionability = PageControlActionability::Inert;
         assert!(!authentication_advance_control_is_safe(
-            &control.into_ts()?
+            &control.into_ts().map_err(WasmValueError::encode)?
         )?);
         let implicit = AuthenticationImplicitSubmitActuationObservation {
             fields: Default::default(),
@@ -99,7 +96,7 @@ mod tests {
             control_machine_identity: String::new(),
         };
         assert!(!authentication_implicit_submit_actuation_is_safe(
-            &implicit.into_ts()?
+            &implicit.into_ts().map_err(WasmValueError::encode)?
         )?);
         Ok(())
     }

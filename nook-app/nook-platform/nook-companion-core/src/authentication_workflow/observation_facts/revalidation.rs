@@ -68,7 +68,7 @@ impl AdmittedRevalidation {
                     .authentication_passkey_control_evidence_is_safe(),
             );
             authenticator.matching_passkey_account_count = match (approved_passkey, live_passkey) {
-                (Absent, Present) => return Err(AuthenticationObservationBindingError),
+                (Absent, Present) => return Err(AuthenticationObservationBindingError::Rejected),
                 (Present, Present) => accounts.matching_passkey_account_count,
                 (Absent | Present, Absent) => 0_u32.into(),
             };
@@ -88,9 +88,10 @@ impl ApprovedAuthenticationWorkflowRevalidation {
             Ok(observation_index) => {
                 ApprovedAuthenticationWorkflowDecision::Matched { observation_index }
             }
-            Err(AuthenticationObservationBindingError) => {
-                ApprovedAuthenticationWorkflowDecision::Rejected
-            }
+            Err(
+                AuthenticationObservationBindingError::Rejected
+                | AuthenticationObservationBindingError::Encode(_),
+            ) => ApprovedAuthenticationWorkflowDecision::Rejected,
         }
     }
 }

@@ -159,9 +159,10 @@ pub use browser_tab_target::{
 pub use companion_pairing::{
     AdmittedCompanionPairingApproval, AuthorizedCompanionPairingApproval,
     AuthorizedCompanionWebsitePairing, CompanionExtensionPairingEndpoint, CompanionPairingApproval,
-    CompanionPairingApprovalAttempt, CompanionPairingEpochMilliseconds, CompanionPairingError,
-    CompanionPairingErrorKind, CompanionPairingFailure, CompanionPairingInstallation,
-    CompanionPairingIssue, CompanionPairingProviderManifestDigest, CompanionPairingRequest,
+    CompanionPairingApprovalAttempt, CompanionPairingDigestError,
+    CompanionPairingEpochMilliseconds, CompanionPairingError, CompanionPairingErrorKind,
+    CompanionPairingFailure, CompanionPairingInstallation, CompanionPairingIssue,
+    CompanionPairingProviderManifestDigest, CompanionPairingRequest,
     CompanionPairingRequestObservation, CompanionPairingWebsiteAuthorization,
     CompanionPairingWebsiteAuthorizationOutcome, CompanionWebsitePairingEndpoint,
     ConsumedCompanionPairingAuthority,
@@ -172,7 +173,7 @@ pub use domain_numbers::{
     AuthenticationSavedLoginAccountCount, AuthenticationSemanticSubmitControlCount,
     AuthenticationWorkflowCurrentStep, AuthenticationWorkflowObservationIndex,
     AuthenticationWorkflowTotalSteps, CompanionEpochMilliseconds, ExtensionEventCount,
-    ExtensionSyncProviderCount,
+    ExtensionSyncProviderCount, InvalidCompanionEpochMilliseconds,
 };
 pub use extension_consent::{
     ExtensionConsentApprovalAvailability, ExtensionConsentEvent, ExtensionConsentObservation,
@@ -190,9 +191,9 @@ pub use extension_pairing_state::{
     ExtensionReadySetup, ExtensionReadySetupStatus, ExtensionSetupAfterRemoval,
     ExtensionVaultConnection, GrantAuthorityResponseError, GrantAuthorityResponseJson,
     ImportedExtensionEventLog, ImportedExtensionEventLogReceipt, PairingDirectory,
-    PairingStorageJson, RefreshExtensionPairingGrantInput, SelectedExtensionPairingGrant,
-    StoredExtensionKeyring, StoredExtensionPairingGrant, UnknownExtensionConnectScope,
-    UnknownExtensionPairingVaultType,
+    PairingRecordDecodeError, PairingStorageJson, RefreshExtensionPairingGrantInput,
+    SelectedExtensionPairingGrant, StoredExtensionKeyring, StoredExtensionPairingGrant,
+    UnknownExtensionConnectScope, UnknownExtensionPairingVaultType,
 };
 pub use extension_persistence::{
     ExtensionPersistenceArea, ExtensionPersistenceDatabaseState, ExtensionPersistenceObservation,
@@ -249,7 +250,7 @@ pub use simple_vault_target::{
     SimpleVaultTarget, SimpleVaultTargetError, SimpleVaultTargetInput,
 };
 pub use vault_host_policy::{
-    DEFAULT_SIMPLE_VAULT_URL, VaultHostPolicyError, VaultHostPolicyErrorKind,
+    DEFAULT_SIMPLE_VAULT_URL, VaultHostPolicyError, VaultHostPolicyErrorKind, VaultSchemeError,
 };
 pub use website_login_options_response::{
     WebsiteLoginAccountOption, WebsiteLoginOptions, WebsiteLoginOptionsDecodeError,
