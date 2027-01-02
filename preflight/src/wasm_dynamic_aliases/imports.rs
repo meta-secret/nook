@@ -4,7 +4,7 @@ use crate::typescript_runtime::TypeScriptRuntimeNode;
 use crate::wasm_direct_aliases::{
     DirectAliasInventory, DirectWasmAliases, ImportOrigin, NamedSpecifier, Specifier, SpecifierName,
 };
-use crate::wasm_module_sources::{ExportResolutionFailure, SymbolQuery};
+use crate::wasm_module_sources::{ExportResolutionFailure, ModuleResolutionFailure, SymbolQuery};
 
 impl DirectAliasInventory {
     #[must_use]
@@ -135,11 +135,21 @@ impl DirectAliasInventory {
                     self.wasm_class_bindings
                         .insert(specifier.local().clone(), class);
                 }
-                Err(ExportResolutionFailure::Read(_) | ExportResolutionFailure::Module(_)) => {
-                    return self;
-                }
                 Err(
-                    ExportResolutionFailure::RepeatedExport
+                    ExportResolutionFailure::Read(_)
+                    | ExportResolutionFailure::Module(
+                        ModuleResolutionFailure::Unreadable(_)
+                        | ModuleResolutionFailure::ParentlessSource,
+                    ),
+                ) => return self,
+                // A wildcard that supplies no class can still have a sibling
+                // exporting a namespace under that name.
+                Err(
+                    ExportResolutionFailure::Module(
+                        ModuleResolutionFailure::Resolve(_)
+                        | ModuleResolutionFailure::OutsideRepository,
+                    )
+                    | ExportResolutionFailure::RepeatedExport
                     | ExportResolutionFailure::NoMatchingFactory
                     | ExportResolutionFailure::NoMatchingExport,
                 ) => {}
