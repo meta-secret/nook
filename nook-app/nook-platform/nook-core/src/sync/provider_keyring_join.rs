@@ -107,13 +107,22 @@ impl TryFrom<SignedJoin<'_>> for AppliedKeyringWrite {
                 event_id,
                 bytes,
             }),
-            KeyringEventInsertStatus::Pending { .. }
-            | KeyringEventInsertStatus::Quarantined { .. }
-            | KeyringEventInsertStatus::Duplicate => Err(EventError::from(match publisher {
-                JoinPublisher::Member(_) => KeyringControlError::AdditionNotApplied,
-                JoinPublisher::Applicant(_) => KeyringControlError::JoinRequestNotApplied,
-            })
-            .into()),
+            KeyringEventInsertStatus::Quarantined { reason } => {
+                Err(EventError::from(match publisher {
+                    JoinPublisher::Member(_) => KeyringControlError::AdditionQuarantined(reason),
+                    JoinPublisher::Applicant(_) => {
+                        KeyringControlError::JoinRequestQuarantined(reason)
+                    }
+                })
+                .into())
+            }
+            KeyringEventInsertStatus::Pending { .. } | KeyringEventInsertStatus::Duplicate => {
+                Err(EventError::from(match publisher {
+                    JoinPublisher::Member(_) => KeyringControlError::AdditionNotApplied,
+                    JoinPublisher::Applicant(_) => KeyringControlError::JoinRequestNotApplied,
+                })
+                .into())
+            }
         }
     }
 }
@@ -258,8 +267,10 @@ impl EligibleApplicant<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AppKey, KeyringGenesisRequest};
+    use crate::{AppKey, KeyringGenesisRequest, MemberDevice};
     use nook_auth2::MemberLabel;
+    use nook_event_log::{KeyringEventRejection, KeyringQuarantineReason};
+    use std::error::Error;
 
     struct Device {
         app: AppKey,
@@ -391,6 +402,45 @@ mod tests {
         }
         .plan();
         assert!(missing.is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn an_outsiders_self_approval_retains_the_quarantine_reason() -> anyhow::Result<()> {
+        let provider = ProviderLog::founded()?;
+        let outsider = Device::new()?;
+        let event = provider.log.build_append(
+            vec![KeyringControlOperation::MemberApproved {
+                member: outsider.keys(),
+                vault_deks: Vec::new(),
+                device: MemberDevice::Own,
+            }],
+            &KeyringEventSigning {
+                signing_key: outsider.signer.signing_key(),
+                created_at: &provider.at,
+            },
+        )?;
+        let Err(VaultError::Event(EventError::KeyringControlInvalid(refusal))) =
+            AppliedKeyringWrite::try_from(SignedJoin {
+                log: provider.log,
+                event,
+                publisher: JoinPublisher::Member(outsider.app.app_id()),
+            })
+        else {
+            anyhow::bail!("a non-member cannot publish its own approval");
+        };
+        assert!(matches!(
+            refusal,
+            KeyringControlError::AdditionQuarantined(_)
+        ));
+        assert!(matches!(
+            refusal
+                .source()
+                .and_then(|cause| cause.downcast_ref::<KeyringQuarantineReason>()),
+            Some(KeyringQuarantineReason::Policy(
+                KeyringEventRejection::NonMember(_)
+            ))
+        ));
         Ok(())
     }
 

@@ -643,7 +643,7 @@ mod tests {
             }
             .add(),
             Err(VaultError::MultiDevice(
-                crate::MultiDeviceError::AppKeyNotKeyringMember { .. }
+                crate::MultiDeviceError::AppKeyNotKeyringMember
             ))
         ));
         assert!(
