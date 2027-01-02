@@ -1,0 +1,370 @@
+use super::bindings::{
+    BindingOrigin, Declarator, DeclaratorTarget, ImportOrigin, Initializer, MemberOrigin,
+    ModuleBindings, ModuleSyntax, Specifier,
+};
+use super::{ForwardedExport, ModuleSpecifier};
+use crate::javascript_references::{ExportOrigin, JavaScriptName, ReferenceName};
+use tree_sitter::Node;
+
+pub(super) struct ExportCollector<'scan, 'tree> {
+    pub(super) bindings: &'scan ModuleBindings<'tree>,
+    pub(super) exports: Vec<ForwardedExport>,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ExportForm<'tree> {
+    Default(Node<'tree>),
+    Declaration(Node<'tree>),
+    Assignment(Node<'tree>),
+    Clause(Node<'tree>),
+    Namespace(Node<'tree>),
+    Wildcard,
+    Other,
+    Incomplete,
+}
+
+impl<'tree> From<Node<'tree>> for ExportForm<'tree> {
+    fn from(node: Node<'tree>) -> Self {
+        let mut cursor = node.walk();
+        for token in node.children(&mut cursor) {
+            match token.kind() {
+                "default" => return Self::default_value(node),
+                "=" => return Self::assignment(node),
+                "export_clause" => return Self::Clause(token),
+                "namespace_export" => return Self::Namespace(token),
+                "*" => return Self::Wildcard,
+                _ => {}
+            }
+        }
+        match node.child_by_field_name("declaration") {
+            Some(declaration) => Self::Declaration(declaration),
+            None if node.has_error() => Self::Incomplete,
+            None => Self::Other,
+        }
+    }
+}
+
+impl<'tree> ExportForm<'tree> {
+    fn default_value(node: Node<'tree>) -> Self {
+        match node
+            .child_by_field_name("value")
+            .or_else(|| node.child_by_field_name("declaration"))
+        {
+            Some(value) if !value.is_missing() => Self::Default(value),
+            Some(_) | None => Self::Incomplete,
+        }
+    }
+
+    fn assignment(node: Node<'tree>) -> Self {
+        let mut cursor = node.walk();
+        match node
+            .named_children(&mut cursor)
+            .find(|child| !child.is_extra())
+        {
+            Some(value) if !value.is_missing() => Self::Assignment(value),
+            Some(_) | None => Self::Incomplete,
+        }
+    }
+}
+
+enum DeclarationExport<'tree> {
+    NamedFunction(JavaScriptName),
+    NamedClass(JavaScriptName),
+    AnonymousDefault,
+    Variables(Node<'tree>),
+    Other,
+    Incomplete,
+}
+
+impl<'tree> From<ModuleSyntax<'tree>> for DeclarationExport<'tree> {
+    fn from(syntax: ModuleSyntax<'tree>) -> Self {
+        let ModuleSyntax { node, source } = syntax;
+        let kind = match node.kind() {
+            "function_declaration" | "generator_function_declaration" => Self::NamedFunction,
+            "class_declaration" => Self::NamedClass,
+            "lexical_declaration" | "variable_declaration" => return Self::Variables(node),
+            "function_expression" | "generator_function" | "class" => {
+                return Self::AnonymousDefault;
+            }
+            _ => return Self::Other,
+        };
+        match node.child_by_field_name("name") {
+            Some(name) => match source.name(name) {
+                ReferenceName::Static(name) => kind(name),
+                ReferenceName::Incomplete | ReferenceName::Unsupported | ReferenceName::Dynamic => {
+                    Self::Incomplete
+                }
+            },
+            None => Self::Incomplete,
+        }
+    }
+}
+
+enum DefaultTarget {
+    Identifier(BindingOrigin),
+    Member(MemberOrigin),
+    Other,
+    Incomplete,
+}
+
+enum VariableExport {
+    Forwarded(ForwardedExport),
+    Local(JavaScriptName),
+    Pattern,
+    Incomplete,
+}
+
+impl From<&Declarator> for VariableExport {
+    fn from(declarator: &Declarator) -> Self {
+        let local = match &declarator.target {
+            DeclaratorTarget::Identifier { local, .. } => local,
+            DeclaratorTarget::Pattern => return Self::Pattern,
+            DeclaratorTarget::Incomplete => return Self::Incomplete,
+        };
+        match &declarator.initializer {
+            Initializer::NamespaceMember(MemberOrigin::Imported(member)) => {
+                Self::Forwarded(ImportOrigin::Named(member.clone()).forward_as(local.clone()))
+            }
+            Initializer::Missing
+            | Initializer::Incomplete
+            | Initializer::NamespaceMember(MemberOrigin::Incomplete) => Self::Incomplete,
+            Initializer::Local
+            | Initializer::Require(_)
+            | Initializer::ShadowedRequire
+            | Initializer::DynamicLoad
+            | Initializer::NamespaceMember(
+                MemberOrigin::Required(_)
+                | MemberOrigin::Shadowed
+                | MemberOrigin::NotNamespace
+                | MemberOrigin::Unbound
+                | MemberOrigin::Dynamic
+                | MemberOrigin::Other,
+            ) => Self::Local(local.clone()),
+        }
+    }
+}
+
+enum ClauseOrigin {
+    Local,
+    ReExport(ModuleSpecifier),
+}
+
+struct NamespaceExport<'tree> {
+    node: Node<'tree>,
+    module: ModuleSpecifier,
+}
+
+struct LocalExport {
+    name: JavaScriptName,
+    exported: JavaScriptName,
+}
+
+struct ExportClause<'tree> {
+    node: Node<'tree>,
+    origin: ClauseOrigin,
+}
+
+impl<'tree> ExportCollector<'_, 'tree> {
+    #[must_use]
+    pub(super) fn collect(mut self, node: Node<'tree>) -> Self {
+        match node.kind() {
+            "export_statement" => return self.statement(node),
+            "assignment_expression" => return self.common_js(node),
+            _ => {}
+        }
+        let mut cursor = node.walk();
+        for child in node.named_children(&mut cursor) {
+            self = self.collect(child);
+        }
+        self
+    }
+
+    #[must_use]
+    fn statement(mut self, node: Node<'tree>) -> Self {
+        let origin = self.bindings.source.export_origin(node);
+        match origin {
+            ExportOrigin::Incomplete => self,
+            ExportOrigin::Local => self.local(ExportForm::from(node)),
+            ExportOrigin::ReExport(module) => {
+                match ExportForm::from(node) {
+                    ExportForm::Clause(node) => {
+                        return self.clause(ExportClause {
+                            node,
+                            origin: ClauseOrigin::ReExport(module),
+                        });
+                    }
+                    ExportForm::Namespace(node) => {
+                        return self.namespace(NamespaceExport { node, module });
+                    }
+                    ExportForm::Wildcard => self.exports.push(ForwardedExport::All { module }),
+                    ExportForm::Assignment(_)
+                    | ExportForm::Declaration(_)
+                    | ExportForm::Default(_)
+                    | ExportForm::Incomplete
+                    | ExportForm::Other => {}
+                }
+                self
+            }
+        }
+    }
+
+    #[must_use]
+    fn namespace(mut self, namespace: NamespaceExport<'tree>) -> Self {
+        let NamespaceExport { node, module } = namespace;
+        let mut cursor = node.walk();
+        let Some(alias) = node
+            .named_children(&mut cursor)
+            .find(|child| matches!(child.kind(), "identifier" | "string"))
+        else {
+            return self;
+        };
+        if let ReferenceName::Static(exported) = self.bindings.source.name(alias) {
+            self.exports
+                .push(ForwardedExport::Namespace { exported, module });
+        }
+        self
+    }
+
+    #[must_use]
+    fn local(mut self, form: ExportForm<'tree>) -> Self {
+        let source = self.bindings.source;
+        match form {
+            ExportForm::Clause(node) => {
+                return self.clause(ExportClause {
+                    node,
+                    origin: ClauseOrigin::Local,
+                });
+            }
+            ExportForm::Assignment(value) => {
+                if let BindingOrigin::Imported(ImportOrigin::Namespace(module)) =
+                    self.bindings.binding_origin(value)
+                {
+                    self.exports.push(ForwardedExport::CommonJs { module });
+                }
+            }
+            ExportForm::Declaration(node) => {
+                match DeclarationExport::from(ModuleSyntax { node, source }) {
+                    DeclarationExport::NamedClass(exported)
+                    | DeclarationExport::NamedFunction(exported) => {
+                        self.exports.push(ForwardedExport::Local { exported });
+                    }
+                    DeclarationExport::Variables(variables) => return self.variables(variables),
+                    DeclarationExport::AnonymousDefault
+                    | DeclarationExport::Other
+                    | DeclarationExport::Incomplete => {}
+                }
+            }
+            ExportForm::Default(value) => return self.default_export(value),
+            ExportForm::Other
+            | ExportForm::Incomplete
+            | ExportForm::Namespace(_)
+            | ExportForm::Wildcard => {}
+        }
+        self
+    }
+
+    #[must_use]
+    fn clause(mut self, clause: ExportClause<'tree>) -> Self {
+        let mut cursor = clause.node.walk();
+        for node in clause.node.named_children(&mut cursor) {
+            let "export_specifier" = node.kind() else {
+                continue;
+            };
+            let Specifier::Complete { name, spelling } = Specifier::from(ModuleSyntax {
+                node,
+                source: self.bindings.source,
+            }) else {
+                continue;
+            };
+            let exported = spelling.apply(&name);
+            let entry = match &clause.origin {
+                ClauseOrigin::ReExport(module) => ForwardedExport::Named {
+                    exported,
+                    imported: name,
+                    module: module.clone(),
+                },
+                ClauseOrigin::Local => self.bindings.forward_local(LocalExport { name, exported }),
+            };
+            self.exports.push(entry);
+        }
+        self
+    }
+
+    #[must_use]
+    fn variables(mut self, variables: Node<'tree>) -> Self {
+        let mut cursor = variables.walk();
+        for node in variables.named_children(&mut cursor) {
+            let Some(declarator) = self.bindings.declarations.get(&node) else {
+                continue;
+            };
+            match VariableExport::from(declarator) {
+                VariableExport::Forwarded(export) => self.exports.push(export),
+                VariableExport::Local(exported) => {
+                    self.exports.push(ForwardedExport::Local { exported })
+                }
+                VariableExport::Pattern | VariableExport::Incomplete => {}
+            }
+        }
+        self
+    }
+
+    #[must_use]
+    fn default_export(mut self, value: Node<'tree>) -> Self {
+        let exported = JavaScriptName::from("default");
+        let entry = match self.bindings.default_target(value) {
+            DefaultTarget::Identifier(BindingOrigin::Imported(origin)) => {
+                origin.forward_as(exported)
+            }
+            DefaultTarget::Member(MemberOrigin::Imported(member)) => {
+                ImportOrigin::Named(member).forward_as(exported)
+            }
+            DefaultTarget::Incomplete
+            | DefaultTarget::Identifier(BindingOrigin::Incomplete)
+            | DefaultTarget::Member(MemberOrigin::Incomplete) => return self,
+            DefaultTarget::Identifier(
+                BindingOrigin::Unbound | BindingOrigin::Shadowed | BindingOrigin::Other,
+            )
+            | DefaultTarget::Member(
+                MemberOrigin::Shadowed
+                | MemberOrigin::Unbound
+                | MemberOrigin::Required(_)
+                | MemberOrigin::NotNamespace
+                | MemberOrigin::Dynamic
+                | MemberOrigin::Other,
+            )
+            | DefaultTarget::Other => ForwardedExport::Local { exported },
+        };
+        self.exports.push(entry);
+        self
+    }
+}
+
+impl ModuleBindings<'_> {
+    fn forward_local(&self, local: LocalExport) -> ForwardedExport {
+        let LocalExport { name, exported } = local;
+        match self.imports.get(&name) {
+            Some(origin) => origin.clone().forward_as(exported),
+            None => ForwardedExport::Local { exported },
+        }
+    }
+
+    fn default_target(&self, node: Node<'_>) -> DefaultTarget {
+        match node.kind() {
+            "identifier" => DefaultTarget::Identifier(self.binding_origin(node)),
+            "member_expression" | "subscript_expression" => {
+                DefaultTarget::Member(self.member_origin(node))
+            }
+            _ => match DeclarationExport::from(ModuleSyntax {
+                node,
+                source: self.source,
+            }) {
+                DeclarationExport::Incomplete => DefaultTarget::Incomplete,
+                DeclarationExport::NamedFunction(_)
+                | DeclarationExport::NamedClass(_)
+                | DeclarationExport::AnonymousDefault
+                | DeclarationExport::Variables(_)
+                | DeclarationExport::Other => DefaultTarget::Other,
+            },
+        }
+    }
+}
