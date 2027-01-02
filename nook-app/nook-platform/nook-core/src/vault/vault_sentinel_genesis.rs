@@ -299,7 +299,8 @@ mod tests {
         }
         output
             .architecture
-            .validate_records(&output.stored_records)?;
+            .validate_records(&output.stored_records)
+            .map_err(VaultFormatError::from)?;
         Ok(())
     }
 }
