@@ -1,5 +1,6 @@
 use crate::javascript_references::{
     CheckedSource, JavaScriptName, ModuleSpecifier, NamespaceImport, ReferenceName, Specifier,
+    VariableTarget,
 };
 use crate::typescript_runtime::{ImportUse, TypeScriptRuntimeNode};
 use tree_sitter::Node;
@@ -513,26 +514,39 @@ impl BindingQuery<'_> {
     }
 }
 
+pub(crate) enum VarScope {
+    Program,
+    Local,
+    Inherited,
+}
+
+impl From<Node<'_>> for VarScope {
+    fn from(node: Node<'_>) -> Self {
+        match node.kind() {
+            "program" => Self::Program,
+            "function_declaration"
+            | "function_expression"
+            | "generator_function_declaration"
+            | "generator_function"
+            | "arrow_function"
+            | "method_definition"
+            | "class_static_block"
+            | "internal_module"
+            | "module" => Self::Local,
+            _ => Self::Inherited,
+        }
+    }
+}
+
 impl ScopedBinding {
     fn scope_declares_var(
         scope: tree_sitter::Node<'_>,
         name: &JavaScriptName,
         source: &CheckedSource,
     ) -> bool {
-        if !matches!(
-            scope.kind(),
-            "function_declaration"
-                | "function_expression"
-                | "generator_function_declaration"
-                | "generator_function"
-                | "arrow_function"
-                | "method_definition"
-                | "class_static_block"
-                | "internal_module"
-                | "module"
-        ) {
+        let VarScope::Local = VarScope::from(scope) else {
             return false;
-        }
+        };
         scope
             .child_by_field_name("body")
             .is_some_and(|body| ScopedBinding::subtree_declares_var(body, name, source))
@@ -559,16 +573,8 @@ impl ScopedBinding {
             {
                 return true;
             }
-            "function_declaration"
-            | "function_expression"
-            | "generator_function_declaration"
-            | "generator_function"
-            | "arrow_function"
-            | "class_declaration"
-            | "class"
-            | "method_definition"
-            | "internal_module"
-            | "module" => return false,
+            "class_declaration" | "class" => return false,
+            _ if matches!(VarScope::from(node), VarScope::Local) => return false,
             _ => {}
         }
         let mut cursor = node.walk();
@@ -624,12 +630,14 @@ impl ScopedBinding {
     ) -> bool {
         let mut cursor = declaration.walk();
         declaration.named_children(&mut cursor).any(|declarator| {
-            declarator.kind() == "variable_declarator"
-                && declarator
-                    .child_by_field_name("name")
-                    .is_some_and(|binding| {
-                        ScopedBinding::binding_pattern_declares(binding, name, source)
-                    })
+            match source.variable_target(declarator) {
+                VariableTarget::Declared(binding) => {
+                    ScopedBinding::binding_pattern_declares(binding, name, source)
+                }
+                VariableTarget::WrapperParameter
+                | VariableTarget::Incomplete
+                | VariableTarget::Unrelated => false,
+            }
         })
     }
 }

@@ -1,5 +1,5 @@
 use crate::javascript_literals::{JavaScriptLiteral, JavaScriptLiteralFailure, ModuleArgument};
-use crate::javascript_scopes::{BindingQuery, BindingVisibility, GlobalOrigin};
+use crate::javascript_scopes::{BindingQuery, BindingVisibility, GlobalOrigin, VarScope};
 use crate::typescript_runtime::{ImportUse, TypeScriptRuntimeNode};
 pub(crate) use crate::wasm_module_sources::ModuleSpecifier;
 use std::collections::HashMap;
@@ -228,9 +228,67 @@ impl From<Node<'_>> for ReferenceId {
     }
 }
 
+pub(crate) enum ScriptEnvironment {
+    CommonJs,
+    Script,
+}
+
+pub(crate) struct ScriptRoot<'tree> {
+    pub(crate) root: JavaScriptLiteral<'tree>,
+    pub(crate) environment: ScriptEnvironment,
+}
+
+pub(crate) enum VariableTarget<'tree> {
+    Declared(Node<'tree>),
+    WrapperParameter,
+    Incomplete,
+    Unrelated,
+}
+
+impl CheckedSource {
+    pub(crate) fn variable_target<'tree>(&self, node: Node<'tree>) -> VariableTarget<'tree> {
+        let "variable_declarator" = node.kind() else {
+            return VariableTarget::Unrelated;
+        };
+        let Some(binding) = node.child_by_field_name("name") else {
+            return VariableTarget::Incomplete;
+        };
+        // A bare program var in a .cjs wrapper redeclares the parameter
+        // without replacing its value. Function-local vars still shadow it.
+        match self.environment {
+            ScriptEnvironment::CommonJs
+                if binding.kind() == "identifier"
+                    && node.child_by_field_name("value").is_none()
+                    && node
+                        .parent()
+                        .is_some_and(|parent| parent.kind() == "variable_declaration") => {}
+            ScriptEnvironment::Script | ScriptEnvironment::CommonJs => {
+                return VariableTarget::Declared(binding);
+            }
+        }
+        match self.name(binding) {
+            ReferenceName::Static(name)
+                if name == "require" || name == "module" || name == "exports" => {}
+            ReferenceName::Static(_) | ReferenceName::Dynamic | ReferenceName::Unsupported => {
+                return VariableTarget::Declared(binding);
+            }
+            ReferenceName::Incomplete => return VariableTarget::Incomplete,
+        }
+        for scope in iter::successors(node.parent(), Node::parent) {
+            match VarScope::from(scope) {
+                VarScope::Program => return VariableTarget::WrapperParameter,
+                VarScope::Local => return VariableTarget::Declared(binding),
+                VarScope::Inherited => {}
+            }
+        }
+        VariableTarget::Incomplete
+    }
+}
+
 /// Tree-sitter node identities are stable for the lifetime of one parsed tree.
 /// No borrowed node outlives the tree and no consumer can decode a token again.
 pub(crate) struct CheckedSource {
+    environment: ScriptEnvironment,
     names: HashMap<ReferenceId, ReferenceName>,
     specifiers: HashMap<ReferenceId, Specifier>,
     imports: HashMap<ReferenceId, ImportStatement>,
@@ -256,16 +314,30 @@ enum Loader {
     Require,
 }
 
+#[cfg(test)]
 impl TryFrom<JavaScriptLiteral<'_>> for CheckedSource {
     type Error = JavaScriptLiteralFailure;
 
     fn try_from(root: JavaScriptLiteral<'_>) -> Result<Self, Self::Error> {
+        Self::try_from(ScriptRoot {
+            root,
+            environment: ScriptEnvironment::Script,
+        })
+    }
+}
+
+impl TryFrom<ScriptRoot<'_>> for CheckedSource {
+    type Error = JavaScriptLiteralFailure;
+
+    fn try_from(input: ScriptRoot<'_>) -> Result<Self, Self::Error> {
+        let ScriptRoot { root, environment } = input;
         let program = root.node;
         let Admission {
             mut checked,
             requires,
         } = Admission {
             checked: Self {
+                environment,
                 names: HashMap::new(),
                 specifiers: HashMap::new(),
                 imports: HashMap::new(),

@@ -382,6 +382,13 @@ const unrelated = "private-value\uD800";"#,
         fs::write(rust.join("lib.rs"), "#[wasm_bindgen] pub fn connect() {}")?;
         for (file, binding) in [
             ("ambient.ts", ""),
+            ("bare.cjs", "var require;"),
+            ("bare.ts", "var require;"),
+            (
+                "block.cjs",
+                r#"{ var r\u0065quire; } function inner() { var require; require("private-module\uD800"); }"#,
+            ),
+            ("initialized.cjs", "var require = local;"),
             (
                 "class-static.ts",
                 r#"class C { static { for (var require of loaders) { require("private-module\uD800"); } } }"#,
@@ -424,6 +431,8 @@ const unrelated = "private-value\uD800";"#,
             violations,
             [
                 "ambient.ts",
+                "bare.cjs",
+                "block.cjs",
                 "class-static.ts",
                 "default-use.ts",
                 "namespace-body.ts",
@@ -673,7 +682,7 @@ const ignored = OnlyTypes.generate_secret_id;"#;
             root.join("nook-app/later.ts"),
             r#"export * from "$app-wasm"; await (import("private-module\uD800"));"#,
         )?;
-        for source in [
+        for (file, source) in [
             r#"const [load = require] = []; require("private-module\uD800");"#,
             r#"import { require /* alias */ as } from "external"; require("private-module\uD800");"#,
             r#"namespace Library { var require = local; } require("private-module\uD800");"#,
@@ -690,8 +699,13 @@ import("private-module\uD800").then(({ second: alias }) => alias());"#,
             r#"import * as api from "$app-wasm"; const renamed = api["private-module\uD800"];"#,
             r#"import * as api from "$app-wasm"; const exports = { "private-module\uD800": api.generate_secret_id };"#,
             r#"const { "private-module\uD800": alias } = await import("$app-wasm");"#,
-        ] {
-            fs::write(web.join("consumer.ts"), source)?;
+        ]
+        .into_iter()
+        .map(|source| ("consumer.ts", source))
+        .chain([("consumer.cjs", r#"var require; require("private-module\uD800");"#)])
+        {
+            let consumer = web.join(file);
+            fs::write(&consumer, source)?;
             let Err(error) = (RustWasmNames { root }).rust_wasm_callable_name_overrides() else {
                 anyhow::bail!("a failed static reference must not publish findings");
             };
@@ -709,8 +723,8 @@ import("private-module\uD800").then(({ second: alias }) => alias());"#,
                     .is_some_and(<dyn Error>::is::<serde_json::Error>)
             );
             assert!(!format!("{error:?}").contains("private-module"));
+            fs::remove_file(consumer)?;
         }
-        fs::remove_file(web.join("consumer.ts"))?;
         let component = web.join("Consumer.svelte");
         fs::write(
             &component,
