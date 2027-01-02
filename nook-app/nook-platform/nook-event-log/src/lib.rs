@@ -54,7 +54,7 @@ pub use epoch_vault_name::{EpochVaultName, EpochVaultNameV1, EpochVaultNameVersi
 pub use errors::{
     ActorKeyError, Base64EncodingError, ConflictProjectionError, DocumentError,
     EpochCheckpointIssue, EventDigestError, EventError, EventErrorKind, EventResult,
-    EventStorageError, HexEncodingError, KeyringControlError, ManifestError,
+    EventStorageError, HexEncodingError, KeyringControlError, KeyringDeviceError, ManifestError,
 };
 pub use event::{
     EncryptedSecretPayload, EpochCheckpointRequirement, GenesisImportContents,

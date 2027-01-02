@@ -21,9 +21,9 @@ use super::wire::{
     KeyringEventSchemaVersion, KeyringEventV2, KeyringInvite, KeyringInviteProof,
     KeyringMemberKeys, KeyringVaultDekGrant, MemberDevice, MemberSealedName, MemberVaultDek,
 };
-use crate::KeyringControlError;
 use crate::signing::SigningIdentity;
 use crate::{EventError, EventId, EventResult};
+use crate::{KeyringControlError, KeyringDeviceError};
 
 /// Named values required to sign one keyring control event.
 pub struct KeyringEventSigning<'a> {
@@ -90,7 +90,8 @@ impl KeyringResealing<'_> {
             app_id: keys.app_id.clone(),
             name_ciphertext: name
                 .seal_for(&keys.encryption_public_key)
-                .map_err(KeyringControlError::SealName)?,
+                .map_err(Box::new)
+                .map_err(KeyringDeviceError::SealName)?,
         })
     }
 }
@@ -216,7 +217,8 @@ impl KeyringMemberKeys {
     pub(super) fn wrap_vault_keys(&self, keys: &VaultKeys) -> EventResult<MemberVaultDek> {
         let seal = |key: &SymmetricKey| {
             key.seal_for(&self.encryption_public_key)
-                .map_err(KeyringControlError::SealVaultKey)
+                .map_err(Box::new)
+                .map_err(KeyringDeviceError::SealVaultKey)
         };
         Ok(MemberVaultDek {
             app_id: self.app_id.clone(),

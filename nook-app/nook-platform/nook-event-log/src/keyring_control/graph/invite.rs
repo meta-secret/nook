@@ -215,7 +215,7 @@ mod tests {
         };
         assert!(
             successors(reason.source(), |&cause| cause.source())
-                .any(|cause| cause.is::<SignatureError>())
+                .any(<dyn Error>::is::<SignatureError>)
         );
         assert!(
             KeyringControlState::project(&inserted.log)?

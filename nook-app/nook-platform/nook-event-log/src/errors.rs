@@ -7,7 +7,7 @@ mod manifest;
 pub use encoding::{
     ActorKeyError, Base64EncodingError, EventDigestError, EventStorageError, HexEncodingError,
 };
-pub use keyring::KeyringControlError;
+pub use keyring::{KeyringControlError, KeyringDeviceError};
 pub use manifest::{ConflictProjectionError, DocumentError, ManifestError};
 
 use ed25519_dalek::SignatureError;

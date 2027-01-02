@@ -9,7 +9,7 @@ mod storage;
 
 pub use storage::KeyringEventMigration;
 
-use crate::KeyringControlError;
+use crate::{KeyringControlError, KeyringDeviceError};
 use std::fmt;
 
 use ed25519_dalek::{SigningKey, VerifyingKey};
@@ -74,7 +74,9 @@ pub struct ProviderMountId(String);
 
 impl ProviderMountId {
     pub fn generate() -> EventResult<Self> {
-        let token = CompactToken::generate().map_err(KeyringControlError::GenerateMount)?;
+        let token = CompactToken::generate()
+            .map_err(Box::new)
+            .map_err(KeyringDeviceError::GenerateMount)?;
         Ok(Self(format!(
             "{PROVIDER_MOUNT_ID_PREFIX}{}",
             token.as_str()
@@ -133,7 +135,8 @@ impl KeyringMemberKeys {
         let derived = self
             .encryption_public_key
             .try_app_id()
-            .map_err(KeyringControlError::MemberKey)?;
+            .map_err(Box::new)
+            .map_err(KeyringDeviceError::MemberKey)?;
         if derived != self.app_id {
             return Err(KeyringControlError::AppIdMismatch(self.app_id.clone()).into());
         }
@@ -567,11 +570,7 @@ impl KeyringEventV2 {
         let body = &self.body;
         body.schema_version.require_supported()?;
         if &body.keyring_id != expected {
-            return Err(KeyringControlError::KeyringMismatch {
-                actual: body.keyring_id.clone(),
-                expected: expected.clone(),
-            }
-            .into());
+            return Err(KeyringControlError::KeyringMismatch.into());
         }
         if body.operations.is_empty() {
             return Err(KeyringControlError::MissingOperation.into());
@@ -741,8 +740,10 @@ impl KeyringEventV2 {
 mod tests {
     #![allow(clippy::too_many_lines)]
 
+    use crate::KeyringControlError;
     use crate::keyring_control::test_fixtures::*;
     use nook_auth2::{PublicKeyringLabel, S3KeyPrefix};
+    use std::error::Error;
     use std::str;
 
     #[test]
@@ -843,6 +844,32 @@ mod tests {
             fixture.log.insert(restored)?.status,
             KeyringEventInsertStatus::Applied
         );
+        Ok(())
+    }
+
+    #[test]
+    fn unverified_keyring_id_is_absent_from_rejection_and_sources() -> anyhow::Result<()> {
+        let fixture = Fixture::new()?;
+        let signed = fixture.log.build_append(
+            vec![rename(fixture.founder.app.app_id(), "Renamed")],
+            &fixture.founder.signing(&fixture.at),
+        )?;
+        let marker = "untrusted-keyring-marker";
+        let wire = String::from_utf8(Vec::from(signed.serialize_storage_yaml()?))?
+            .replace(fixture.keyring_id.as_str(), marker);
+        let altered = KeyringEvent::parse_storage_bytes(&wire.into_bytes().into())?;
+        let Err(rejected) = fixture.log.insert(altered) else {
+            anyhow::bail!("a foreign keyring event was admitted");
+        };
+        let Some(cause) = rejected.cause.source() else {
+            anyhow::bail!("missing keyring rejection cause");
+        };
+        assert!(matches!(
+            cause.downcast_ref::<KeyringControlError>(),
+            Some(KeyringControlError::KeyringMismatch)
+        ));
+        assert!(cause.source().is_none());
+        assert!(!format!("{rejected} {rejected:?} {cause} {cause:?}").contains(marker));
         Ok(())
     }
 
