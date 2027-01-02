@@ -1,22 +1,24 @@
-use crate::javascript_references::{
-    CheckedSource, JavaScriptName, ModuleLoad, ModuleSpecifier, ReferenceName,
-};
-use crate::javascript_scopes::{BindingInvalidation, BindingProvenance, ScopeAdmissionFailure};
+use crate::javascript_references::{CheckedSource, JavaScriptName, ModuleSpecifier, ReferenceName};
+use crate::javascript_scopes::{Assignment, BindingInvalidation, ScopeAdmissionFailure};
 use crate::typescript_runtime::TypeScriptRuntimeNode;
+mod classes;
+mod factory_members;
 mod resolution;
-pub struct DynamicWasmAliases<'scan> {
-    pub node: tree_sitter::Node<'scan>,
-    pub source: &'scan CheckedSource,
-    pub source_path: &'scan ModuleSource<'scan>,
-    pub module: &'scan ModuleSpecifier,
-    pub wasm_namespace_bindings: HashMap<JavaScriptName, ModuleSpecifier>,
+use factory_members::{FactoryMember, RuntimeReceivers};
+use resolution::DefaultCallable;
+
+#[derive(Clone, Copy)]
+pub(super) struct DynamicWasmAliases<'scan> {
+    pub(super) site: DirectWasmAliases<'scan>,
+    pub(super) module: &'scan ModuleSpecifier,
+    pub(super) origin: ImportOrigin,
 }
 use crate::wasm_module_sources::inputs::ModuleSource;
 use std::collections::{HashMap, HashSet};
 
 use crate::javascript_scopes::ScopedBinding;
 use crate::rust_wasm_names::IndexedExports;
-use crate::wasm_direct_aliases::{DirectAliasInventory, DirectWasmAliases};
+use crate::wasm_direct_aliases::{DirectAliasInventory, DirectWasmAliases, ImportOrigin};
 use crate::wasm_dynamic_callables::{DynamicWasmCallables, ScopedCallableInventory};
 use crate::wasm_factories::WasmInstanceFactories;
 use crate::wasm_inventory::WasmTypeInventory;
@@ -25,52 +27,7 @@ use crate::wasm_member_aliases::{AliasDescent, CallableAliasInventory, WasmMembe
 use crate::wasm_module_sources::WasmModuleSources;
 use tree_sitter::Tree;
 
-const WASM_MANAGER_ACCESSOR: &str = "requireManager";
-const WASM_RUNTIME_RECEIVER_PROPERTY: &str = "__nookVault";
-
 mod imports;
-
-impl DynamicWasmAliases<'_> {
-    fn collect_wasm_runtime_receivers(
-        node: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-        mut receivers: Vec<ScopedBinding>,
-    ) -> Vec<ScopedBinding> {
-        if node.kind() == "variable_declarator"
-            && let (Some(binding), Some(value)) = (
-                node.child_by_field_name("name"),
-                node.child_by_field_name("value"),
-            )
-            && binding.kind() == "identifier"
-            && DynamicWasmAliases::trusted_runtime_receiver(value, source)
-            && let Ok(receiver) =
-                ScopedBinding::from_declaration(binding, source, BindingProvenance::Callable)
-        {
-            receivers.push(receiver);
-        }
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            receivers =
-                DynamicWasmAliases::collect_wasm_runtime_receivers(child, source, receivers);
-        }
-        receivers
-    }
-}
-
-impl DynamicWasmAliases<'_> {
-    fn trusted_runtime_receiver(node: tree_sitter::Node<'_>, source: &CheckedSource) -> bool {
-        let node = node.runtime_expression();
-        if matches!(node.kind(), "member_expression" | "subscript_expression") {
-            let Some(object) = node.child_by_field_name("object") else {
-                return false;
-            };
-            let object = object.runtime_expression();
-            return matches!(source.name(object), ReferenceName::Static(owner) if owner == "window" || owner == "globalThis")
-                && matches!(source.member_name(node), ReferenceName::Static(property) if property == WASM_RUNTIME_RECEIVER_PROPERTY);
-        }
-        false
-    }
-}
 
 pub(super) struct WasmScript<'a> {
     pub(super) source: &'a CheckedSource,
@@ -99,19 +56,12 @@ impl WasmScript<'_> {
 
 impl<'a> WasmScript<'a> {
     fn imports(self) -> ImportedScript<'a> {
-        let imports = DirectWasmAliases {
+        let imports = DirectAliasInventory::default().collect(DirectWasmAliases {
             node: self.tree.root_node(),
             source: self.source,
             source_path: self.source_path,
-            first_line: 1,
-            callable_names: &self.exports.inventory.callable_names,
-            wasm_type_names: &self.exports.inventory.type_names,
-            wasm_namespace_bindings: HashMap::new(),
-            wasm_class_bindings: HashMap::new(),
-            imported_callable_bindings: HashSet::new(),
-            lines: Vec::new(),
-        }
-        .collect_direct_wasm_aliases_and_bindings();
+            inventory: &self.exports.inventory,
+        });
         ImportedScript {
             parsed: self,
             imports,
@@ -163,27 +113,27 @@ impl<'a> ImportedScript<'a> {
                 &called_bindings,
                 HashMap::new(),
             );
-        let scoped_wasm_runtime_receivers =
-            DynamicWasmAliases::collect_wasm_runtime_receivers(node, source, Vec::new());
+        let scoped_wasm_runtime_receivers = RuntimeReceivers::default().collect(Assignment {
+            reference: node,
+            source,
+        });
         let scoped_wasm_instances = WasmInstanceFactories::collect_typed_wasm_instances(
             node,
             source,
             &wasm_class_bindings,
             Vec::new(),
         );
-        let scoped_callables = DynamicWasmCallables {
+        let scoped_callables = ScopedCallableInventory {
+            lines,
+            ..Default::default()
+        }
+        .collect(DynamicWasmCallables {
             node,
             source,
             source_path,
             callable_names: &inventory.callable_names,
             wasm_namespace_bindings: &wasm_namespace_bindings,
-            state: ScopedCallableInventory {
-                lines,
-                ..Default::default()
-            },
-            first_line: 1,
-        }
-        .collect_scoped_dynamic_callable_bindings();
+        });
         let scope = DynamicScopeInventory {
             namespaces: scoped_callables.scoped_wasm_namespaces,
             instances: scoped_wasm_instances,
@@ -384,11 +334,12 @@ impl DynamicScopeInventory {
         }
         self
     }
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one recursive alias observation keeps scope transitions local"
-    )]
     fn observe(mut self, request: BindingAliasObservation<'_>) -> (Self, AliasDescent) {
+        let request = BindingAliasObservation {
+            binding: request.binding.runtime_expression(),
+            value: request.value.runtime_expression(),
+            ..request
+        };
         let BindingAliasObservation {
             binding,
             value,
@@ -401,58 +352,16 @@ impl DynamicScopeInventory {
             wasm_namespace_bindings,
             wasm_class_bindings,
             wasm_instance_bindings,
-            wasm_instance_factories,
-            scoped_wasm_factories,
-            scoped_wasm_runtime_receivers,
+            ..
         } = request;
-        let binding = binding.runtime_expression();
-        let value = value.runtime_expression();
-        if binding.kind() == "identifier"
-            && let ModuleLoad::StaticImport(module) | ModuleLoad::StaticRequire(module) =
-                source.module_load(value)
-            && WasmModuleSources::is_wasm_callable_export(&module, &"default".into(), source_path)
-            && let ReferenceName::Static(name) = source.name(binding)
-        {
+        if let DefaultCallable::Bound(scoped) = request.default_callable() {
             self.callable
                 .lines
                 .push(first_line + binding.start_position().row);
-            if let Ok(scoped) =
-                ScopedBinding::from_declaration(binding, source, BindingProvenance::Callable)
-            {
-                self.callable.callables.push(scoped);
-            } else {
-                self.callable.imported.insert(name);
-            }
+            self.callable.callables.push(scoped);
             return (self, AliasDescent::Complete);
         }
-        if let Ok(namespace) = DynamicWasmAliases::dynamic_namespace_binding(
-            binding,
-            value,
-            source,
-            source_path,
-            wasm_namespace_bindings,
-            &self.namespaces,
-        ) {
-            self.namespaces.push(namespace);
-        }
-        if let Ok(instance) = DynamicWasmAliases::wasm_instance_binding(
-            binding,
-            value,
-            source,
-            source_path,
-            wasm_types,
-            wasm_class_bindings,
-            wasm_namespace_bindings,
-            &self.namespaces,
-            wasm_type_names,
-            wasm_instance_factories,
-            scoped_wasm_factories,
-            scoped_wasm_runtime_receivers,
-            wasm_instance_bindings,
-            &self.instances,
-        ) {
-            self.instances.push(instance);
-        }
+        self = self.collect_bindings(request);
         let descent;
         (self.callable, descent) = (WasmMemberAliases {
             binding,
@@ -471,21 +380,20 @@ impl DynamicScopeInventory {
             inventory: self.callable,
         })
         .collect_destructuring_aliases();
-        if matches!(descent, AliasDescent::Complete) {
+        if let AliasDescent::Complete = descent {
             return (self, descent);
         }
-        let descent;
-        (self.callable, descent) = self.callable.collect_factory_result_member_alias(
-            binding,
-            value,
-            source,
-            first_line,
-            wasm_types,
-            wasm_instance_factories,
-            scoped_wasm_factories,
-        );
-        if matches!(descent, AliasDescent::Complete) {
-            return (self, descent);
+        match request.factory_member() {
+            FactoryMember::Known(alias) => {
+                self.callable = self.callable.register_factory_method(alias);
+                return (self, AliasDescent::Complete);
+            }
+            FactoryMember::Unknown
+            | FactoryMember::Dynamic
+            | FactoryMember::Incomplete
+            | FactoryMember::Unrelated
+            | FactoryMember::OutsideScope
+            | FactoryMember::DifferentBinding => {}
         }
         self.callable = self.callable.collect_namespace_member_alias(
             binding,
@@ -522,94 +430,7 @@ struct DynamicAliasTraversal<'a> {
     wasm_instance_bindings: &'a HashMap<JavaScriptName, JavaScriptName>,
     wasm_instance_factories: &'a HashMap<JavaScriptName, JavaScriptName>,
     scoped_wasm_factories: &'a [ScopedBinding],
-    scoped_wasm_runtime_receivers: &'a [ScopedBinding],
-}
-
-#[allow(clippy::too_many_arguments)]
-#[rustfmt::skip]
-impl CallableAliasInventory {
-fn collect_factory_result_member_alias(mut self, binding: tree_sitter::Node<'_>, value: tree_sitter::Node<'_>, source: &CheckedSource, first_line: usize, wasm_types: &WasmTypeInventory, factories: &HashMap<JavaScriptName, JavaScriptName>, scoped_factories: &[ScopedBinding],) -> (Self, AliasDescent) {
-    if !matches!(value.kind(), "member_expression" | "subscript_expression") {
-        return (self, AliasDescent::Descend);
-    }
-    let Some(receiver) = value.child_by_field_name("object") else {
-        return (self, AliasDescent::Descend);
-    };
-    let receiver = receiver.runtime_expression();
-    if receiver.kind() != "call_expression" {
-        return (self, AliasDescent::Descend);
-    }
-    let Some(function) = receiver.child_by_field_name("function") else {
-        return (self, AliasDescent::Descend);
-    };
-    let ReferenceName::Static(factory_name) = source.callable_name(function) else {
-        return (self, AliasDescent::Descend);
-    };
-    let wasm_type = match source.name(function) {
-        ReferenceName::Static(name) if DynamicWasmAliases::callable_binding_is_visible(function, source) => factories.get(&name),
-        _ => None,
-    };
-    let owner = match wasm_type {
-       Some(name)=> name.clone(),
-       None=> match DynamicWasmAliases::scoped_wasm_type_visible(function, &factory_name, source, scoped_factories) {
-        Ok(name)=> name,
-        Err(_) => return (self,AliasDescent::Descend),
-       },
-    };
-    let ReferenceName::Static(callable)=source.member_name(value) else {return (self, AliasDescent::Descend);};
-    if !wasm_types.methods.get(&owner).is_some_and(|methods| methods.contains(&callable)) {return (self,AliasDescent::Descend);}
-    let binding_node = binding.child_by_field_name("property").or_else(|| binding.child_by_field_name("index")).unwrap_or(binding);
-    let ReferenceName::Static(binding_name) = source.name(binding_node) else {
-        return (self, AliasDescent::Descend);
-    };
-    if binding_name != callable {
-        self.lines.push(first_line + binding_node.start_position().row);
-    }
-    if let Ok(scoped) = ScopedBinding::from_declaration(binding_node, source, BindingProvenance::Callable) {
-        self.callables.push(scoped);
-    } else {
-        self.imported.insert(binding_name);
-    }
-    (self, AliasDescent::Complete)
-}
-}
-
-impl DynamicWasmAliases<'_> {
-    fn wasm_runtime_accessor_receiver_is_visible(
-        function: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-        scoped_wasm_runtime_receivers: &[ScopedBinding],
-    ) -> bool {
-        let Some(receiver) = function.child_by_field_name("object") else {
-            return false;
-        };
-        if DynamicWasmAliases::trusted_runtime_receiver(receiver, source) {
-            return true;
-        }
-        matches!(source.name(receiver), ReferenceName::Static(name) if ScopedBinding::scoped_binding_is_visible(receiver,&name,source,scoped_wasm_runtime_receivers))
-    }
-}
-
-impl DynamicWasmAliases<'_> {
-    fn callable_binding_is_visible(
-        function: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-    ) -> bool {
-        let binding = if function.kind() == "identifier" {
-            function
-        } else if matches!(
-            function.kind(),
-            "member_expression" | "subscript_expression"
-        ) {
-            let Some(object) = function.child_by_field_name("object") else {
-                return false;
-            };
-            object
-        } else {
-            return false;
-        };
-        matches!(source.name(binding),ReferenceName::Static(name) if ScopedBinding::root_binding_is_visible(binding,&name,source))
-    }
+    scoped_wasm_runtime_receivers: &'a RuntimeReceivers,
 }
 
 impl CallableAliasInventory {
@@ -661,7 +482,7 @@ struct BindingAliasObservation<'a> {
     wasm_instance_bindings: &'a HashMap<JavaScriptName, JavaScriptName>,
     wasm_instance_factories: &'a HashMap<JavaScriptName, JavaScriptName>,
     scoped_wasm_factories: &'a [ScopedBinding],
-    scoped_wasm_runtime_receivers: &'a [ScopedBinding],
+    scoped_wasm_runtime_receivers: &'a RuntimeReceivers,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -686,4 +507,201 @@ pub(super) enum AliasResolutionFailure {
     WrongBindingProvenance,
     #[error("{0}")]
     Scope(#[from] ScopeAdmissionFailure),
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::javascript_literals::JavaScriptLiteralFailure;
+    use crate::{RustWasmNames, Violation};
+    use std::error::Error;
+    use std::{fs, io};
+    use tempfile::TempDir;
+
+    struct AliasScript<'a>(&'a str);
+
+    impl AliasScript<'_> {
+        fn prepare(&self) -> io::Result<TempDir> {
+            let Self(script) = self;
+            let checkout = tempfile::tempdir()?;
+            let root = checkout.path();
+            let web = root.join("nook-app/nook-web");
+            let rust = root.join("nook-app/nook-platform/nook-wasm/src");
+            fs::create_dir_all(&rust)?;
+            fs::create_dir_all(&web)?;
+            fs::write(
+                rust.join("lib.rs"),
+                r"#[wasm_bindgen] pub fn first() {}
+#[wasm_bindgen] pub fn second() {}
+#[wasm_bindgen] pub fn third() {}
+#[wasm_bindgen] pub struct NookVaultManager;
+#[wasm_bindgen] impl NookVaultManager { pub fn connect(&self) {} }
+#[wasm_bindgen] pub struct Other;
+#[wasm_bindgen] impl Other { pub fn inspect(&self) {} }",
+            )?;
+            fs::write(web.join("consumer.ts"), script)?;
+            Ok(checkout)
+        }
+
+        fn scan(&self) -> io::Result<Vec<Violation>> {
+            let checkout = self.prepare()?;
+            RustWasmNames {
+                root: checkout.path(),
+            }
+            .rust_wasm_callable_name_overrides()
+        }
+
+        fn assert_lines(&self, expected: &[usize]) -> io::Result<()> {
+            let violations = self.scan()?;
+            let lines = violations.iter().map(|v| v.line).collect::<Vec<_>>();
+            assert_eq!(lines, expected);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn named_specifiers_register_original_repeated_and_renamed_locals() -> io::Result<()> {
+        AliasScript(
+            r#"import { first,
+    second as s\u0065cond,
+    third as local } from "$app-wasm";
+const a = first;
+const b = second;
+const c = local;
+const noBinding = third;
+export { first as exported } from "$app-wasm";
+const noImport = exported;"#,
+        )
+        .assert_lines(&[3, 4, 5, 6, 8])
+    }
+
+    #[test]
+    fn an_incomplete_alias_does_not_register_the_imported_name() -> io::Result<()> {
+        AliasScript(
+            r#"import { first /* alias */ as } from "$app-wasm";
+const ignored = first;
+import { second as valid } from "$app-wasm";
+const copied = valid;"#,
+        )
+        .assert_lines(&[3, 4])
+    }
+
+    #[test]
+    fn copied_classes_respect_the_declaration_and_assignment_ranges() -> io::Result<()> {
+        AliasScript(
+            r#"import * as wasm from "$app-wasm";
+import { NookVaultManager as Original } from "$app-wasm";
+const tooEarly = new Inside().connect;
+{
+  const { unrelated, [key]: Dynamic, Other: { nested }, NookVaultManager: Inside } = wasm;
+  const valid = new Inside().connect;
+  const unknown = new Dynamic().connect;
+}
+const outside = new Inside().connect;
+let Assigned;
+const before = new Assigned().connect;
+Assigned = Original;
+const after = new Assigned().connect;
+function local(Original: Foreign) {
+  const Copied = Original;
+  const hidden = new Copied().connect;
+}"#,
+        )
+        .assert_lines(&[6, 13])
+    }
+
+    #[test]
+    fn factory_aliases_require_a_known_method_and_a_static_target() -> io::Result<()> {
+        AliasScript(
+            r#"import type * /* name */ as api from "$app-wasm";
+function make(): api.NookVaultManager { throw new Error(); }
+const direct = make().connect;
+const wrongClass = make().inspect;
+const unknown = make()[key];
+target[key] = make().connect;
+target["visible"] = make()["con\u006eect"];
+const connect = make().connect;
+const copy = connect;
+function local(make: OtherFactory) { const hidden = make().connect; }"#,
+        )
+        .assert_lines(&[3, 7, 9])
+    }
+
+    #[test]
+    fn namespace_factory_takes_precedence_over_a_local_factory_with_the_same_name() -> io::Result<()>
+    {
+        let checkout = AliasScript(
+            r#"import * as factory from "./factory";
+import type { Other } from "$app-wasm";
+function create(): Other { throw new Error(); }
+const fromImport = factory.create().connect;
+const wrongClass = factory.create().inspect;
+const fromScope = create().inspect;"#,
+        )
+        .prepare()?;
+        let root = checkout.path();
+        fs::write(
+            root.join("nook-app/nook-web/factory.ts"),
+            r#"import { NookVaultManager } from "$app-wasm";
+export function create(): NookVaultManager { throw new Error(); }"#,
+        )?;
+        let violations = RustWasmNames { root }.rust_wasm_callable_name_overrides()?;
+        assert_eq!(
+            violations.iter().map(|v| v.line).collect::<Vec<_>>(),
+            [4, 6]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn runtime_receivers_require_a_checked_global_property() -> io::Result<()> {
+        AliasScript(
+            r#"const runtime = window["__nook\u0056ault"];
+const firstManager = runtime.requireManager();
+const connected = firstManager.connect;
+const secondManager = globalThis.__nookVault.requireManager();
+const copied = secondManager.connect;
+const dynamic = window[__nookVault].requireManager();
+const ignored = dynamic.connect;
+const foreign = sdk.__nookVault.requireManager();
+const unrelated = foreign.connect;"#,
+        )
+        .assert_lines(&[3, 5])
+    }
+
+    #[test]
+    fn callback_bindings_only_follow_visible_static_wasm_loads() -> io::Result<()> {
+        AliasScript(
+            r#"import("$app-wasm").then(({ first: a }) => a());
+require("nook-wasm")["then"](({ second: b }) => b());
+import(path).then(({ first: c }) => c());
+import().then(({ first: d }) => d());
+other("$app-wasm").then(({ first: e }) => e());
+function local(require: Loader) { require("nook-wasm").then(({ first: f }) => f()); }
+import("third-party").then(({ first: g }) => g());
+import("$app-wasm")[then](({ first: h }) => h());
+import("$app-wasm").then((api) => { const actual = api.first; });
+const unrelated = api.first;"#,
+        )
+        .assert_lines(&[1, 2, 9])
+    }
+
+    #[test]
+    fn malformed_callback_module_rejects_the_scan_before_alias_publication() -> anyhow::Result<()> {
+        let script = AliasScript(
+            r#"import { first as renamed } from "$app-wasm";
+import("private-module\uD800").then(({ second: alias }) => alias());"#,
+        );
+        let Err(error) = script.scan() else {
+            anyhow::bail!("malformed static import must reject the scan");
+        };
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(matches!(
+            error
+                .source()
+                .and_then(<dyn Error>::downcast_ref::<JavaScriptLiteralFailure>),
+            Some(JavaScriptLiteralFailure::QuotedLiteral(_))
+        ));
+        assert!(!format!("{error:?}").contains("private-module"));
+        Ok(())
+    }
 }

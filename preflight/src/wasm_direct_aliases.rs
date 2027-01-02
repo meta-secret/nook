@@ -3,324 +3,20 @@ use crate::javascript_references::{
     ReferenceName,
 };
 use crate::typescript_runtime::TypeScriptRuntimeNode;
-pub struct DirectWasmAliases<'scan> {
-    pub node: tree_sitter::Node<'scan>,
-    pub source: &'scan CheckedSource,
-    pub source_path: &'scan ModuleSource<'scan>,
-    pub first_line: usize,
-    pub callable_names: &'scan HashSet<JavaScriptName>,
-    pub wasm_type_names: &'scan HashSet<JavaScriptName>,
-    pub wasm_namespace_bindings: HashMap<JavaScriptName, ModuleSpecifier>,
-    pub wasm_class_bindings: HashMap<JavaScriptName, JavaScriptName>,
-    pub imported_callable_bindings: HashSet<JavaScriptName>,
-    pub lines: Vec<usize>,
-}
+use crate::wasm_dynamic_aliases::DynamicWasmAliases;
+use crate::wasm_inventory::WasmInventory;
 use crate::wasm_module_sources::inputs::ModuleSource;
+use crate::wasm_module_sources::{ExportResolutionFailure, WasmModuleSources};
 use std::collections::{HashMap, HashSet};
+use std::iter;
 use tree_sitter::Node;
 
-use crate::wasm_dynamic_aliases::DynamicWasmAliases;
-use crate::wasm_module_sources::WasmModuleSources;
-
-#[allow(clippy::too_many_arguments)]
-impl DirectWasmAliases<'_> {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one syntax-tree traversal owns direct alias classification"
-    )]
-    pub fn collect_direct_wasm_aliases_and_bindings(self) -> DirectAliasInventory {
-        let Self {
-            node,
-            source,
-            source_path,
-            first_line,
-            callable_names,
-            wasm_type_names,
-            mut wasm_namespace_bindings,
-            mut wasm_class_bindings,
-            mut imported_callable_bindings,
-            mut lines,
-        } = self;
-        if (node.kind() == "import_statement"
-            || (node.kind() == "call_expression" && node.has_error()))
-            && let Ok(ImportEqualsBinding { binding, module }) =
-                DirectWasmAliases::import_equals_binding(node, source)
-            && (WasmModuleSources {
-                module: &module,
-                source_path,
-            })
-            .is_wasm_callable_source()
-        {
-            wasm_namespace_bindings.insert(binding, module);
-            return DirectAliasInventory {
-                wasm_namespace_bindings,
-                wasm_class_bindings,
-                imported_callable_bindings,
-                lines,
-            };
-        }
-        if matches!(node.kind(), "import_statement" | "export_statement") {
-            if let Ok(module) = DirectWasmAliases::module_specifier(node, source) {
-                if node.kind() == "import_statement"
-                    && (WasmModuleSources {
-                        module: &module,
-                        source_path,
-                    })
-                    .is_wasm_callable_source()
-                {
-                    wasm_namespace_bindings = (DynamicWasmAliases {
-                        node,
-                        source,
-                        source_path,
-                        module: &module,
-                        wasm_namespace_bindings,
-                    })
-                    .collect_namespace_import_bindings();
-                    (imported_callable_bindings, lines) =
-                        DirectWasmAliases::collect_default_callable_import(
-                            node,
-                            source,
-                            source_path,
-                            &module,
-                            first_line,
-                            callable_names,
-                            imported_callable_bindings,
-                            lines,
-                        );
-                    wasm_class_bindings = DynamicWasmAliases::collect_wasm_type_import_bindings(
-                        node,
-                        source,
-                        source_path,
-                        &module,
-                        wasm_type_names,
-                        wasm_class_bindings,
-                    );
-                }
-                (imported_callable_bindings, lines) =
-                    DirectWasmAliases::collect_callable_alias_specifiers(
-                        node,
-                        source,
-                        source_path,
-                        &module,
-                        first_line,
-                        callable_names,
-                        imported_callable_bindings,
-                        lines,
-                    );
-            }
-            return DirectAliasInventory {
-                wasm_namespace_bindings,
-                wasm_class_bindings,
-                imported_callable_bindings,
-                lines,
-            };
-        }
-
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            DirectAliasInventory {
-                wasm_namespace_bindings,
-                wasm_class_bindings,
-                imported_callable_bindings,
-                lines,
-            } = (DirectWasmAliases {
-                node: child,
-                source,
-                source_path,
-                first_line,
-                callable_names,
-                wasm_type_names,
-                wasm_namespace_bindings,
-                wasm_class_bindings,
-                imported_callable_bindings,
-                lines,
-            })
-            .collect_direct_wasm_aliases_and_bindings();
-        }
-        DirectAliasInventory {
-            wasm_namespace_bindings,
-            wasm_class_bindings,
-            imported_callable_bindings,
-            lines,
-        }
-    }
-}
-
-impl DirectWasmAliases<'_> {
-    fn import_equals_binding(
-        node: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-    ) -> Result<ImportEqualsBinding, ImportSyntaxFailure> {
-        if node.kind() == "call_expression" {
-            return Self::recovered_type_import(node, source);
-        }
-        let mut cursor = node.walk();
-        // The modifier is a token on the statement, outside the require clause.
-        let clause = node
-            .children(&mut cursor)
-            .take_while(|child| !matches!(child.kind(), "type" | "typeof"))
-            .find(|child| child.kind() == "import_require_clause")
-            .ok_or(ImportSyntaxFailure::NotRequire)?;
-        let ReferenceName::Static(binding) = source.identifier_child(clause) else {
-            return Err(ImportSyntaxFailure::MissingAssignment);
-        };
-        let module = Self::module_specifier(clause, source)?;
-        Ok(ImportEqualsBinding { binding, module })
-    }
-
-    // The TypeScript grammar represents `import type = require("...")`
-    // as a call with the three assignment tokens inside one ERROR node.
-    fn recovered_type_import(
-        node: Node<'_>,
-        source: &CheckedSource,
-    ) -> Result<ImportEqualsBinding, ImportSyntaxFailure> {
-        let statement = node
-            .parent()
-            .filter(|parent| parent.kind() == "expression_statement");
-        if statement
-            .and_then(|parent| parent.parent())
-            .is_none_or(|scope| scope.kind() != "program")
-            || node
-                .child_by_field_name("function")
-                .is_none_or(|function| function.kind() != "import")
-        {
-            return Err(ImportSyntaxFailure::NotRequire);
-        }
-        let assignment = node
-            .named_child(1)
-            .filter(Node::is_error)
-            .ok_or(ImportSyntaxFailure::MissingAssignment)?;
-        let mut cursor = assignment.walk();
-        if !assignment
-            .children(&mut cursor)
-            .map(|token| token.kind())
-            .eq(["type", "=", "require"])
-        {
-            return Err(ImportSyntaxFailure::NotRequire);
-        }
-        node.child_by_field_name("arguments")
-            .filter(|arguments| arguments.named_child_count() == 1)
-            .and_then(|arguments| arguments.named_child(0))
-            .filter(|argument| argument.kind() == "string")
-            .ok_or(ImportSyntaxFailure::MissingModule)?;
-        let ModuleLoad::StaticImport(module) = source.module_load(node) else {
-            return Err(ImportSyntaxFailure::MissingModule);
-        };
-        Ok(ImportEqualsBinding {
-            binding: "type".into(),
-            module,
-        })
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-impl DirectWasmAliases<'_> {
-    fn collect_default_callable_import(
-        node: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-        source_path: &ModuleSource<'_>,
-        module: &ModuleSpecifier,
-        first_line: usize,
-        callable_names: &HashSet<JavaScriptName>,
-        mut bindings: HashSet<JavaScriptName>,
-        mut lines: Vec<usize>,
-    ) -> (HashSet<JavaScriptName>, Vec<usize>) {
-        let Ok(authored_name) = WasmModuleSources::wasm_callable_export_name(
-            module,
-            &"default".into(),
-            source_path,
-            callable_names,
-        ) else {
-            return (bindings, lines);
-        };
-        let ReferenceName::Static(binding) = source.default_import(node) else {
-            return (bindings, lines);
-        };
-        if node.is_type_only_import() {
-            return (bindings, lines);
-        }
-        bindings.insert(binding.to_owned());
-        if binding != authored_name {
-            lines.push(first_line + node.start_position().row);
-        }
-        (bindings, lines)
-    }
-}
-
-impl DirectWasmAliases<'_> {
-    fn module_specifier(
-        node: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-    ) -> Result<ModuleSpecifier, ImportSyntaxFailure> {
-        match node.kind() {
-            "export_statement" => match source.export_origin(node) {
-                ExportOrigin::ReExport(module) => Ok(module),
-                ExportOrigin::Local | ExportOrigin::Incomplete => {
-                    Err(ImportSyntaxFailure::MissingModule)
-                }
-            },
-            _ => match source.import_statement(node) {
-                ImportStatement::Static(import) => Ok(import.into()),
-                ImportStatement::RequireClause | ImportStatement::Incomplete => {
-                    Err(ImportSyntaxFailure::MissingModule)
-                }
-            },
-        }
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-impl DirectWasmAliases<'_> {
-    fn collect_callable_alias_specifiers(
-        node: tree_sitter::Node<'_>,
-        source: &CheckedSource,
-        source_path: &ModuleSource<'_>,
-        module: &ModuleSpecifier,
-        first_line: usize,
-        callable_names: &HashSet<JavaScriptName>,
-        mut imported_callable_bindings: HashSet<JavaScriptName>,
-        mut lines: Vec<usize>,
-    ) -> (HashSet<JavaScriptName>, Vec<usize>) {
-        if matches!(node.kind(), "import_specifier" | "export_specifier")
-            && let Some(authored_name_node) = node.child_by_field_name("name")
-            && let ReferenceName::Static(authored_name) = source.name(authored_name_node)
-            && callable_names.contains(&authored_name)
-            && WasmModuleSources::is_wasm_callable_export(module, &authored_name, source_path)
-        {
-            let local = match node.child_by_field_name("alias") {
-                None => authored_name.clone(),
-                Some(alias) => match source.name(alias) {
-                    ReferenceName::Static(local) => local,
-                    ReferenceName::Incomplete
-                    | ReferenceName::Unsupported
-                    | ReferenceName::Dynamic => return (imported_callable_bindings, lines),
-                },
-            };
-            if local != authored_name {
-                lines.push(first_line + authored_name_node.start_position().row);
-            }
-            if node.kind() == "import_specifier" {
-                imported_callable_bindings.insert(local);
-            }
-            return (imported_callable_bindings, lines);
-        }
-
-        let mut cursor = node.walk();
-        for child in node.children(&mut cursor) {
-            (imported_callable_bindings, lines) =
-                DirectWasmAliases::collect_callable_alias_specifiers(
-                    child,
-                    source,
-                    source_path,
-                    module,
-                    first_line,
-                    callable_names,
-                    imported_callable_bindings,
-                    lines,
-                );
-        }
-        (imported_callable_bindings, lines)
-    }
+#[derive(Clone, Copy)]
+pub(super) struct DirectWasmAliases<'scan> {
+    pub(super) node: Node<'scan>,
+    pub(super) source: &'scan CheckedSource,
+    pub(super) source_path: &'scan ModuleSource<'scan>,
+    pub(super) inventory: &'scan WasmInventory,
 }
 
 #[derive(Default)]
@@ -331,16 +27,348 @@ pub(super) struct DirectAliasInventory {
     pub(super) lines: Vec<usize>,
 }
 
-struct ImportEqualsBinding {
-    binding: JavaScriptName,
-    module: ModuleSpecifier,
+enum Directive {
+    Specifiers {
+        module: ModuleSpecifier,
+        origin: ImportOrigin,
+    },
+    ImportEquals {
+        binding: JavaScriptName,
+        module: ModuleSpecifier,
+    },
+    LocalExport,
+    TypeOnlyAssignment,
+    Incomplete,
+    Unrelated,
 }
-#[derive(Debug, thiserror::Error)]
-enum ImportSyntaxFailure {
-    #[error("missing import assignment")]
-    MissingAssignment,
-    #[error("not a require call")]
-    NotRequire,
-    #[error("missing module")]
-    MissingModule,
+
+impl From<DirectWasmAliases<'_>> for Directive {
+    fn from(site: DirectWasmAliases<'_>) -> Self {
+        let DirectWasmAliases { node, source, .. } = site;
+        match node.kind() {
+            "import_statement" => match source.import_statement(node) {
+                ImportStatement::Static(import) => {
+                    let module = ModuleSpecifier::from(import);
+                    let origin = ImportOrigin::from(&WasmModuleSources {
+                        module: &module,
+                        source_path: site.source_path,
+                    });
+                    Self::Specifiers { module, origin }
+                }
+                ImportStatement::RequireClause => site.import_equals(),
+                ImportStatement::Incomplete => Self::Incomplete,
+            },
+            "export_statement" => match source.export_origin(node) {
+                ExportOrigin::ReExport(module) => Self::Specifiers {
+                    module,
+                    origin: ImportOrigin::ReExport,
+                },
+                ExportOrigin::Local => Self::LocalExport,
+                ExportOrigin::Incomplete => Self::Incomplete,
+            },
+            "call_expression" if node.has_error() => site.recovered_type_import(),
+            _ => Self::Unrelated,
+        }
+    }
+}
+
+impl DirectWasmAliases<'_> {
+    fn import_equals(self) -> Directive {
+        let mut cursor = self.node.walk();
+        // The modifier belongs to the statement, outside the require clause.
+        let clause = match self
+            .node
+            .children(&mut cursor)
+            .find(|child| matches!(child.kind(), "type" | "typeof" | "import_require_clause"))
+        {
+            Some(child) if child.kind() == "import_require_clause" => child,
+            Some(_) => return Directive::TypeOnlyAssignment,
+            None => return Directive::Incomplete,
+        };
+        let ReferenceName::Static(binding) = self.source.identifier_child(clause) else {
+            return Directive::Incomplete;
+        };
+        match self.source.import_statement(clause) {
+            ImportStatement::Static(import) => Directive::ImportEquals {
+                binding,
+                module: import.into(),
+            },
+            ImportStatement::Incomplete | ImportStatement::RequireClause => Directive::Incomplete,
+        }
+    }
+
+    // The grammar represents "import type = require(...)" as a top-level
+    // import call with the assignment tokens inside a single ERROR node.
+    fn recovered_type_import(self) -> Directive {
+        let node = self.node;
+        let Some(statement) = node
+            .parent()
+            .filter(|node| node.kind() == "expression_statement")
+        else {
+            return Directive::Unrelated;
+        };
+        let Some("program") = statement.parent().map(|scope| scope.kind()) else {
+            return Directive::Unrelated;
+        };
+        let Some("import") = node
+            .child_by_field_name("function")
+            .map(|callee| callee.kind())
+        else {
+            return Directive::Unrelated;
+        };
+        let Some(assignment) = node.named_child(1).filter(Node::is_error) else {
+            return Directive::Unrelated;
+        };
+        let mut cursor = assignment.walk();
+        let Some(arguments) = node.child_by_field_name("arguments") else {
+            return Directive::Incomplete;
+        };
+        let Some("string") = arguments.named_child(0).map(|argument| argument.kind()) else {
+            return Directive::Incomplete;
+        };
+        match self.source.module_load(node) {
+            ModuleLoad::StaticImport(module)
+                if arguments.named_child_count() == 1
+                    && assignment
+                        .children(&mut cursor)
+                        .map(|token| token.kind())
+                        .eq(["type", "=", "require"]) =>
+            {
+                Directive::ImportEquals {
+                    binding: "type".into(),
+                    module,
+                }
+            }
+            ModuleLoad::StaticImport(_) | ModuleLoad::Incomplete | ModuleLoad::Dynamic => {
+                Directive::Incomplete
+            }
+            ModuleLoad::StaticRequire(_) | ModuleLoad::ShadowedRequire | ModuleLoad::OtherCall => {
+                Directive::Unrelated
+            }
+        }
+    }
+}
+
+impl DirectAliasInventory {
+    #[must_use]
+    pub(super) fn collect(mut self, site: DirectWasmAliases<'_>) -> Self {
+        match Directive::from(site) {
+            Directive::Specifiers { module, origin } => {
+                let aliases = DynamicWasmAliases {
+                    site,
+                    module: &module,
+                    origin,
+                };
+                self.collect_default_import(aliases)
+                    .collect_specifiers(aliases)
+            }
+            Directive::ImportEquals { binding, module } => {
+                let origin = WasmModuleSources {
+                    module: &module,
+                    source_path: site.source_path,
+                };
+                if let ImportOrigin::Wasm = ImportOrigin::from(&origin) {
+                    self.wasm_namespace_bindings.insert(binding, module);
+                }
+                self
+            }
+            Directive::LocalExport | Directive::TypeOnlyAssignment | Directive::Incomplete => self,
+            Directive::Unrelated => {
+                let mut cursor = site.node.walk();
+                for node in site.node.named_children(&mut cursor) {
+                    self = self.collect(DirectWasmAliases { node, ..site });
+                }
+                self
+            }
+        }
+    }
+
+    #[must_use]
+    fn collect_default_import(mut self, aliases: DynamicWasmAliases<'_>) -> Self {
+        let DynamicWasmAliases {
+            site,
+            module,
+            origin,
+        } = aliases;
+        let ImportOrigin::Wasm = origin else {
+            return self;
+        };
+        let binding = match site.source.default_import(site.node) {
+            ReferenceName::Static(binding) if !site.node.is_type_only_import() => binding,
+            ReferenceName::Static(_)
+            | ReferenceName::Unsupported
+            | ReferenceName::Dynamic
+            | ReferenceName::Incomplete => return self,
+        };
+        match WasmModuleSources::wasm_callable_export_name(
+            module,
+            &"default".into(),
+            site.source_path,
+            &site.inventory.callable_names,
+        ) {
+            Ok(authored) => {
+                match SpecifierName::from(ExplicitSpecifier {
+                    imported: &authored,
+                    local: binding,
+                }) {
+                    SpecifierName::Renamed(local) => {
+                        self.lines.push(1 + site.node.start_position().row);
+                        self.imported_callable_bindings.insert(local);
+                    }
+                    SpecifierName::Repeated | SpecifierName::Original => {
+                        self.imported_callable_bindings.insert(authored);
+                    }
+                }
+            }
+            // The module owner retains read/resolution failures for finish().
+            Err(ExportResolutionFailure::Read(_) | ExportResolutionFailure::Module(_)) => {
+                return self;
+            }
+            Err(_miss) => {}
+        }
+        self
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ImportOrigin {
+    Wasm,
+    Other,
+    ReExport,
+}
+
+impl From<&WasmModuleSources<'_>> for ImportOrigin {
+    fn from(source: &WasmModuleSources<'_>) -> Self {
+        match source.is_wasm_callable_source() {
+            true => Self::Wasm,
+            false => Self::Other,
+        }
+    }
+}
+
+pub(super) enum SpecifierName {
+    Original,
+    Repeated,
+    Renamed(JavaScriptName),
+}
+
+struct ExplicitSpecifier<'a> {
+    imported: &'a JavaScriptName,
+    local: JavaScriptName,
+}
+
+impl From<ExplicitSpecifier<'_>> for SpecifierName {
+    fn from(ExplicitSpecifier { imported, local }: ExplicitSpecifier<'_>) -> Self {
+        match imported == &local {
+            true => Self::Repeated,
+            false => Self::Renamed(local),
+        }
+    }
+}
+
+pub(super) struct NamedSpecifier<'tree> {
+    pub(super) imported: JavaScriptName,
+    pub(super) spelling: SpecifierName,
+    pub(super) name: Node<'tree>,
+}
+
+impl NamedSpecifier<'_> {
+    pub(super) fn local(&self) -> &JavaScriptName {
+        match &self.spelling {
+            SpecifierName::Original | SpecifierName::Repeated => &self.imported,
+            SpecifierName::Renamed(local) => local,
+        }
+    }
+}
+
+pub(super) enum Specifier<'tree> {
+    Named(NamedSpecifier<'tree>),
+    Dynamic,
+    Incomplete,
+    Unsupported,
+}
+
+impl CheckedSource {
+    pub(super) fn specifier<'tree>(&self, node: Node<'tree>) -> Specifier<'tree> {
+        let Some(name) = node.child_by_field_name("name") else {
+            return Specifier::Incomplete;
+        };
+        let imported = match self.name(name) {
+            ReferenceName::Static(imported) => imported,
+            ReferenceName::Incomplete => return Specifier::Incomplete,
+            ReferenceName::Dynamic => return Specifier::Dynamic,
+            ReferenceName::Unsupported => return Specifier::Unsupported,
+        };
+        let spelling = match node.child_by_field_name("alias") {
+            // In an unfinished "name as", the grammar may place ERROR
+            // beside the specifier after intervening comments. A comma
+            // terminates this specifier and protects its valid siblings.
+            None if node.has_error() => return Specifier::Incomplete,
+            None => match iter::successors(node.next_sibling(), Node::next_sibling)
+                .find(|sibling| sibling.kind() != "comment")
+            {
+                Some(sibling) if sibling.is_error() => return Specifier::Incomplete,
+                Some(_) | None => SpecifierName::Original,
+            },
+            Some(alias) => match self.name(alias) {
+                ReferenceName::Static(local) => SpecifierName::from(ExplicitSpecifier {
+                    imported: &imported,
+                    local,
+                }),
+                ReferenceName::Incomplete => return Specifier::Incomplete,
+                ReferenceName::Dynamic => return Specifier::Dynamic,
+                ReferenceName::Unsupported => return Specifier::Unsupported,
+            },
+        };
+        Specifier::Named(NamedSpecifier {
+            name,
+            imported,
+            spelling,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CheckedSource, NamedSpecifier, Specifier, SpecifierName};
+    use crate::javascript_literals::JavaScriptLiteral;
+    use anyhow::Context;
+    use tree_sitter::Parser;
+
+    #[test]
+    fn a_recovered_alias_keeps_its_own_spelling_separate_from_the_previous_specifiers()
+    -> anyhow::Result<()> {
+        let source = r"export { first, second as s\u0065cond, third /* name */ as };";
+        let mut parser = Parser::new();
+        parser.set_language(&tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into())?;
+        let tree = parser.parse(source, None).context("TypeScript fixture")?;
+        let node = tree.root_node();
+        let checked = CheckedSource::try_from(JavaScriptLiteral { node, source })?;
+        let clause = node
+            .named_child(0)
+            .context("export")?
+            .named_child(0)
+            .context("clause")?;
+        let mut cursor = clause.walk();
+        let mut specifiers = clause
+            .named_children(&mut cursor)
+            .filter(|node| node.kind() == "export_specifier")
+            .map(|node| checked.specifier(node));
+        assert!(matches!(
+            specifiers.next(),
+            Some(Specifier::Named(NamedSpecifier {
+                spelling: SpecifierName::Original,
+                ..
+            }))
+        ));
+        assert!(matches!(
+            specifiers.next(),
+            Some(Specifier::Named(NamedSpecifier {
+                spelling: SpecifierName::Repeated,
+                ..
+            }))
+        ));
+        assert!(matches!(specifiers.next(), Some(Specifier::Incomplete)));
+        Ok(())
+    }
 }
