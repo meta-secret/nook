@@ -6,7 +6,8 @@ mod generation;
 use std::{collections::BTreeMap, fs, path::Path};
 
 use crate::CheckpointField;
-use generation::{GenerationState, StaticCodec};
+use generation::GenerationState;
+pub use generation::StaticCodec;
 use nook_app_common::ObjectVersion;
 use quote::ToTokens;
 use serde_json::{Value, json};
@@ -65,7 +66,7 @@ pub enum CodecError {
     MissingDatabaseName,
     #[error("unsupported static string codec for {owner}")]
     UnsupportedStaticNames {
-        owner: &'static str,
+        owner: StaticCodec,
         source: StaticNameError,
     },
     #[error("missing state variant")]
@@ -797,7 +798,10 @@ mod tests {
         fs::write(&target, &source)?;
         assert!(matches!(
             wire(scratch.path(), stores),
-            Err(CodecError::UnsupportedStaticNames { .. })
+            Err(error @ CodecError::UnsupportedStaticNames {
+                owner: StaticCodec::VaultGenerationStoreV1,
+                source: StaticNameError::StoreMismatch,
+            }) if error.to_string() == "unsupported static string codec for VaultGenerationStoreV1"
         ));
         fs::write(&connection, opened)?;
         for invalid in [
@@ -811,7 +815,10 @@ mod tests {
             fs::write(&target, invalid)?;
             assert!(matches!(
                 wire(scratch.path(), stores),
-                Err(CodecError::UnsupportedStaticNames { .. })
+                Err(CodecError::UnsupportedStaticNames {
+                    owner: StaticCodec::VaultGenerationStoreV1,
+                    ..
+                })
             ));
         }
         Ok(())

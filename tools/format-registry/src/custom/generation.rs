@@ -23,23 +23,26 @@ enum Casing {
 #[serde(transparent)]
 pub(super) struct StaticNames(BTreeMap<String, String>);
 
-pub(super) enum StaticCodec {
+/// The declaration name used for both compiler lookup and codec diagnostics.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, strum::EnumString, strum::Display)]
+pub enum StaticCodec {
     VaultGenerationStoreV1,
     Marker,
 }
 
 impl StaticCodec {
     pub(super) fn read(self, file: &syn::File) -> Result<StaticNames> {
-        let owner = match self {
-            Self::VaultGenerationStoreV1 => "VaultGenerationStoreV1",
-            Self::Marker => "Marker",
+        let unsupported = |source| CodecError::UnsupportedStaticNames {
+            owner: self,
+            source,
         };
-        let unsupported = |source| CodecError::UnsupportedStaticNames { owner, source };
         let model = file
             .items
             .iter()
             .find_map(|item| match item {
-                Item::Enum(model) if model.ident == owner => Some(model),
+                Item::Enum(model) if model.ident.to_string().parse::<Self>() == Ok(self) => {
+                    Some(model)
+                }
                 _ => None,
             })
             .ok_or_else(|| unsupported(StaticNameError::MissingEnum))?;
@@ -92,7 +95,7 @@ impl StaticNames {
     /// with the unit variants accepted by the store parser.
     pub(super) fn verify_stores(&self, storage: &syn::File) -> Result<()> {
         let unsupported = |source| CodecError::UnsupportedStaticNames {
-            owner: "VaultGenerationStoreV1",
+            owner: StaticCodec::VaultGenerationStoreV1,
             source,
         };
         let mut declarations = storage.items.iter().filter_map(|item| match item {
@@ -255,13 +258,14 @@ mod tests {
     #[test]
     fn unknown_naming_rule_keeps_its_parse_error() {
         let file = parse_quote! {
+            enum marker { Unrelated }
             #[derive(strum::EnumString)]
             #[strum(serialize_all = "camelCase")]
             enum Marker { Retained }
         };
         assert!(matches!(
             StaticCodec::Marker.read(&file),
-            Err(error @ CodecError::UnsupportedStaticNames { .. })
+            Err(error @ CodecError::UnsupportedStaticNames { owner: StaticCodec::Marker, .. })
                 if error.to_string() == "unsupported static string codec for Marker"
                     && error.source().and_then(Error::source).is_some_and(|cause| cause.is::<strum::ParseError>())
         ));
