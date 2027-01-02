@@ -3,7 +3,6 @@ use super::{
     CsvExportColumn, CsvHeaders, ImportItemDisposition, ImportSkipReason,
     SecretImportSourceRecordCount, SecretImportUnsupportedRecordCount,
 };
-use crate::secrets::lastpass_import::LastPassPasswordHeader;
 use crate::{
     AuthenticatorIssuerHostsError, AuthenticatorSecret, LoginSecret, SecretValue, ValidationError,
 };
@@ -19,7 +18,7 @@ pub(crate) struct BoundedCsv<'a> {
 
 #[derive(Debug, Error)]
 #[error("CSV exceeds the import byte limit")]
-pub(crate) struct CsvTooLarge;
+pub struct CsvTooLarge;
 
 impl<'a> TryFrom<&'a str> for BoundedCsv<'a> {
     type Error = CsvTooLarge;
@@ -177,16 +176,21 @@ impl RequiredPasswordHeader<'_> {
     }
 }
 
-#[derive(Debug, Error)]
-#[error("missing exported password column")]
-pub(crate) struct MissingPasswordColumn;
-
 #[derive(Clone, Copy)]
 pub(crate) struct RequiredPasswordColumn(usize);
-impl TryFrom<RequiredPasswordHeader<'_>> for RequiredPasswordColumn {
-    type Error = MissingPasswordColumn;
-    fn try_from(header: RequiredPasswordHeader<'_>) -> Result<Self, Self::Error> {
-        header.find().required(MissingPasswordColumn).map(Self)
+impl CsvExportColumn {
+    pub(crate) fn require_password<E>(self, missing: E) -> Result<RequiredPasswordColumn, E> {
+        match self {
+            Self::Exported(index) => Ok(RequiredPasswordColumn(index)),
+            Self::NotExported => Err(missing),
+        }
+    }
+
+    pub(crate) fn allow_empty_password<E>(self, missing: E) -> Result<OptionalPasswordColumn, E> {
+        match self {
+            Self::Exported(index) => Ok(OptionalPasswordColumn(index)),
+            Self::NotExported => Err(missing),
+        }
     }
 }
 impl RequiredPasswordColumn {
@@ -227,21 +231,6 @@ impl NonemptyPassword<'_> {
 /// Keeper, `KeePass` and `LastPass` require the column but permit empty values.
 #[derive(Clone, Copy)]
 pub(crate) struct OptionalPasswordColumn(usize);
-impl TryFrom<&CsvHeaders> for OptionalPasswordColumn {
-    type Error = MissingPasswordColumn;
-    fn try_from(headers: &CsvHeaders) -> Result<Self, Self::Error> {
-        RequiredPasswordHeader::Standard(headers)
-            .find()
-            .required(MissingPasswordColumn)
-            .map(Self)
-    }
-}
-impl TryFrom<LastPassPasswordHeader<'_>> for OptionalPasswordColumn {
-    type Error = MissingPasswordColumn;
-    fn try_from(header: LastPassPasswordHeader<'_>) -> Result<Self, Self::Error> {
-        header.find().required(MissingPasswordColumn).map(Self)
-    }
-}
 impl OptionalPasswordColumn {
     pub(crate) fn read(self, record: &StringRecord) -> OptionalPassword<'_> {
         let Self(index) = self;
@@ -305,23 +294,32 @@ pub(crate) enum ExportedOtp {
     Imported(AuthenticatorSecret),
 }
 
+#[derive(Debug, Error)]
+pub enum CsvIssuerError {
+    #[error("{0}")]
+    Inference(#[from] AuthenticatorIssuerHostsError),
+    #[error("{catalog}")]
+    Validation {
+        catalog: AuthenticatorIssuerHostsError,
+        #[source]
+        source: ValidationError,
+    },
+}
+
 impl TryFrom<Result<AuthenticatorSecret, ValidationError>> for ExportedOtp {
-    type Error = AuthenticatorIssuerHostsError;
+    type Error = CsvIssuerError;
     fn try_from(otp: Result<AuthenticatorSecret, ValidationError>) -> Result<Self, Self::Error> {
         match otp {
             Ok(authenticator) => Ok(Self::Imported(authenticator)),
-            Err(ValidationError::AuthenticatorIssuerCatalogInvalid) => {
-                Err(AuthenticatorIssuerHostsError::InvalidBundledCatalog)
+            Err(source @ ValidationError::AuthenticatorIssuerCatalogInvalid(catalog)) => {
+                Err(CsvIssuerError::Validation { catalog, source })
             }
             Err(_) => Ok(Self::Unsupported),
         }
     }
 }
 impl CsvCredential<'_> {
-    pub(crate) fn with_otp(
-        self,
-        otp: ExportedOtp,
-    ) -> Result<CsvRow, AuthenticatorIssuerHostsError> {
+    pub(crate) fn with_otp(self, otp: ExportedOtp) -> Result<CsvRow, CsvIssuerError> {
         let Self { fields, password } = self;
         // Complete all fallible catalog work before taking an owned copy of the password.
         let authenticator = match otp {

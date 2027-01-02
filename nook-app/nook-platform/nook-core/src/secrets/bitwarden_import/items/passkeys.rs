@@ -5,10 +5,13 @@
 
 use super::BitwardenItemsWire;
 use crate::PasskeySecret;
-use crate::secrets::passkey_import::{ImportedEs256Key, PasskeyImport};
+use crate::secrets::passkey_import::{ImportedEs256Key, PasskeyImport, PasskeyImportRejection};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use nook_auth2::Base64Failure;
 use serde::{Deserialize, de::IgnoredAny};
 use std::fmt;
+use std::num::ParseIntError;
+use thiserror::Error;
 use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 #[derive(Deserialize)]
@@ -93,6 +96,38 @@ pub(super) struct ConvertedCredentials {
     pub(super) skipped: usize,
 }
 
+#[derive(Debug, Error)]
+enum CredentialRejection {
+    #[error("malformed credential")]
+    Malformed,
+    #[error("unsupported credential type")]
+    Unsupported,
+    #[error("invalid credential identifier")]
+    Identifier,
+    #[error("invalid hexadecimal identifier")]
+    InvalidHex,
+    #[error("invalid credential key encoding")]
+    Encoding(#[from] Base64Failure),
+    #[error("non-decimal signature counter")]
+    CounterFormat,
+    #[error("invalid signature counter")]
+    Counter(#[from] ParseIntError),
+    #[error("invalid credential")]
+    Record(#[from] PasskeyImportRejection),
+}
+
+impl From<hex::FromHexError> for CredentialRejection {
+    fn from(error: hex::FromHexError) -> Self {
+        // The UUID groups have fixed widths. Never keep an offending character.
+        match error {
+            hex::FromHexError::InvalidHexCharacter { .. } => Self::InvalidHex,
+            hex::FromHexError::OddLength | hex::FromHexError::InvalidStringLength => {
+                Self::Identifier
+            }
+        }
+    }
+}
+
 impl BitwardenPasskeys {
     pub(super) fn convert(self, username: &str) -> ConvertedCredentials {
         let mut result = ConvertedCredentials::default();
@@ -107,11 +142,12 @@ impl BitwardenPasskeys {
         for entry in entries {
             let record = match entry {
                 CredentialEntry::Credential(credential) => credential.convert(username),
-                CredentialEntry::Malformed(_) => None,
+                CredentialEntry::Malformed(_) => Err(CredentialRejection::Malformed),
             };
             match record {
-                Some(key) => result.records.push(key),
-                None => result.skipped += 1,
+                Ok(key) => result.records.push(key),
+                // The report includes a count only, never rejected credential data.
+                Err(_) => result.skipped += 1,
             }
         }
         result
@@ -119,27 +155,27 @@ impl BitwardenPasskeys {
 }
 
 impl ExportedCredential {
-    fn canonical_id(&self) -> Option<String> {
+    fn canonical_id(&self) -> Result<String, CredentialRejection> {
         if let Some(encoded) = self.credential_id.strip_prefix("b64.") {
-            return Some(encoded.to_owned());
+            return Ok(encoded.to_owned());
         }
         // UUID bytes are in network order. Reject misplaced separators.
         let mut parts = self.credential_id.split('-');
         let mut raw = String::with_capacity(32);
         for width in [8, 4, 4, 4, 12] {
-            let part = parts.next()?;
+            let part = parts.next().ok_or(CredentialRejection::Identifier)?;
             if part.len() != width {
-                return None;
+                return Err(CredentialRejection::Identifier);
             }
             raw.push_str(part);
         }
         if parts.next().is_some() {
-            return None;
+            return Err(CredentialRejection::Identifier);
         }
-        Some(URL_SAFE_NO_PAD.encode(hex::decode(raw).ok()?))
+        Ok(URL_SAFE_NO_PAD.encode(hex::decode(raw)?))
     }
 
-    fn convert(&self, login_name: &str) -> Option<PasskeySecret> {
+    fn convert(&self, login_name: &str) -> Result<PasskeySecret, CredentialRejection> {
         let Self {
             key_type: CredentialLabel::PublicKey,
             key_algorithm: CredentialLabel::Ecdsa,
@@ -148,15 +184,15 @@ impl ExportedCredential {
             ..
         } = self
         else {
-            return None;
+            return Err(CredentialRejection::Unsupported);
         };
         if !self.counter.bytes().all(|byte| byte.is_ascii_digit()) {
-            return None;
+            return Err(CredentialRejection::CounterFormat);
         }
         let mut pkcs8 = Zeroizing::new(Vec::new());
         URL_SAFE_NO_PAD
             .decode_vec(&self.key_value.0, &mut pkcs8)
-            .ok()?;
+            .map_err(Base64Failure::from)?;
         let username = if self.user_name.trim().is_empty() {
             login_name
         } else {
@@ -178,9 +214,9 @@ impl ExportedCredential {
                 &self.user_display_name
             },
             key: ImportedEs256Key::Pkcs8(&pkcs8),
-            signature_count: self.counter.parse().ok()?,
+            signature_count: self.counter.parse()?,
         })
-        .ok()
+        .map_err(CredentialRejection::from)
     }
 }
 
@@ -222,6 +258,35 @@ mod tests {
             }
             .plan()?)
         }
+    }
+
+    #[test]
+    fn rejected_credential_preserves_counter_cause_and_redacts_key_bytes() -> anyhow::Result<()> {
+        use std::error::Error as _;
+        let bad_counter = CREDENTIAL
+            .replace("KEY", "AQID")
+            .replace("\"13\"", "\"4294967296\"");
+        let credential: ExportedCredential = serde_json::from_str(&bad_counter)?;
+        let Err(error) = credential.convert("login") else {
+            anyhow::bail!("counter overflow was accepted");
+        };
+        assert!(
+            error
+                .source()
+                .is_some_and(|source| source.is::<ParseIntError>())
+        );
+        let credential: ExportedCredential =
+            serde_json::from_str(&CREDENTIAL.replace("KEY", "private-marker!"))?;
+        let Err(error) = credential.convert("login") else {
+            anyhow::bail!("malformed key was accepted");
+        };
+        assert!(
+            error
+                .source()
+                .is_some_and(|source| source.is::<Base64Failure>())
+        );
+        assert!(!format!("{error:?} {error}").contains("private-marker"));
+        Ok(())
     }
 
     #[test]

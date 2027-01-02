@@ -259,15 +259,14 @@ impl OnePasswordFieldValue<'_> {
                     "address",
                     "creditCardNumber",
                 ];
-                WRAPPED_VALUE_KEYS
+                Ok(WRAPPED_VALUE_KEYS
                     .iter()
                     .find_map(|key| {
                         values
                             .get(*key)
                             .and_then(|value| OnePasswordFieldValue { value }.text().ok())
                     })
-                    .or_else(|| serde_json::to_string(self.value).ok())
-                    .ok_or(ExportFieldExclusion::UnsupportedValue)
+                    .unwrap_or_else(|| self.value.to_string()))
             }
         }
     }
@@ -725,7 +724,8 @@ impl TryFrom<&str> for ExportData {
     type Error = OnePasswordImportError;
 
     fn try_from(json: &str) -> Result<Self, Self::Error> {
-        serde_json::from_str(json).map_err(|_| OnePasswordImportError::InvalidData)
+        serde_json::from_str(json)
+            .map_err(|error| OnePasswordImportError::InvalidData(error.into()))
     }
 }
 

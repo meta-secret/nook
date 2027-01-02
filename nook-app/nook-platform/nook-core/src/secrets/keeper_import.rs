@@ -8,7 +8,7 @@ mod columns;
 mod records;
 use crate::SecretValue;
 use crate::secrets::import_support::csv_reader::{
-    BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema, MissingPasswordColumn,
+    BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema, CsvTooLarge,
     RequiredPasswordHeader,
 };
 use crate::secrets::import_support::{CsvExportColumn, CsvHeaders, ImportItemDisposition};
@@ -55,19 +55,13 @@ impl KeeperColumn {
 #[derive(Debug, Error)]
 pub enum KeeperImportError {
     #[error("The Keeper CSV export is too large to import safely.")]
-    CsvTooLarge,
+    CsvTooLarge(#[from] CsvTooLarge),
     #[error("The Keeper CSV export contains too many rows to import safely.")]
     TooManyRecords,
     #[error("This is not a Keeper CSV export. The {0} column is missing.")]
     MissingColumn(KeeperColumn),
     #[error("The Keeper CSV export is invalid: {0}")]
     InvalidCsv(#[from] csv::Error),
-}
-
-impl From<MissingPasswordColumn> for KeeperImportError {
-    fn from(_: MissingPasswordColumn) -> Self {
-        Self::MissingColumn(KeeperColumn::Password)
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,7 +105,7 @@ impl<'a> KeeperCsvInput<'a> {
         self.check()?.collect()
     }
     fn check(self) -> Result<CheckedKeeperCsv<'a>, KeeperImportError> {
-        let csv = BoundedCsv::try_from(self.text).map_err(|_| KeeperImportError::CsvTooLarge)?;
+        let csv = BoundedCsv::try_from(self.text)?;
         let rows = csv.bind::<KeeperColumns>(())?;
         Ok(CheckedKeeperCsv { rows })
     }

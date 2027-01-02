@@ -19,7 +19,7 @@ use std::{
 };
 
 use crate::secrets::import_support::csv_reader::{
-    BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema,
+    BoundCsv, BoundedCsv, CsvAdmission, CsvRow, CsvRowPolicy, CsvSchema, CsvTooLarge,
 };
 use csv::StringRecord;
 use strum::IntoEnumIterator;
@@ -84,7 +84,7 @@ impl fmt::Display for LastPassHeaderError {
 #[derive(Debug, Error)]
 pub enum LastPassImportError {
     #[error("The LastPass CSV export is too large to import safely.")]
-    ExportTooLarge,
+    ExportTooLarge(#[from] CsvTooLarge),
     #[error("This is not a LastPass CSV export: {0}")]
     InvalidHeader(#[from] LastPassHeaderError),
     #[error("The LastPass CSV export is invalid: {0}")]
@@ -150,10 +150,9 @@ impl TryFrom<&StringRecord> for LastPassColumns {
         Ok(Self {
             url: required(LastPassColumn::Url)?,
             username: required(LastPassColumn::Username)?,
-            password: OptionalPasswordColumn::try_from(LastPassPasswordHeader {
-                indexes: &indexes,
-            })
-            .map_err(|_| missing(LastPassColumn::Password))?,
+            password: LastPassPasswordHeader { indexes: &indexes }
+                .find()
+                .allow_empty_password(missing(LastPassColumn::Password))?,
             extra: required(LastPassColumn::Extra)?,
             name: required(LastPassColumn::Name)?,
             grouping: required(LastPassColumn::Grouping)?,
@@ -348,8 +347,7 @@ impl<'a> LastPassCsvInput<'a> {
         self.check()?.collect()
     }
     fn check(self) -> Result<CheckedLastPassCsv<'a>, LastPassImportError> {
-        let csv =
-            BoundedCsv::try_from(self.text).map_err(|_| LastPassImportError::ExportTooLarge)?;
+        let csv = BoundedCsv::try_from(self.text)?;
         let rows = csv.bind::<LastPassColumns>(())?;
         Ok(CheckedLastPassCsv { rows })
     }

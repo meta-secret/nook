@@ -5,9 +5,7 @@
 )]
 //! Unique selected data is read only after checking for ambiguous entries.
 use super::{ArmoredProtonExport, PreparedExport, ProtonPassExportError, ProtonPassImportError};
-use crate::secrets::import_support::archive::{
-    ArchiveEntry, ArchiveIndex, EntryError, OpenedArchive,
-};
+use crate::secrets::import_support::archive::{ArchiveEntry, ArchiveIndex, OpenedArchive};
 use zeroize::Zeroizing;
 struct ProtonDataMember {
     index: ArchiveIndex,
@@ -39,15 +37,7 @@ impl ProtonPassArchive<'_> {
         }
         let ProtonDataMember { index, format } =
             selected.ok_or(ProtonPassImportError::MissingDataFile)?;
-        let text =
-            self.archive
-                .read(ArchiveEntry::ProtonData(index))
-                .map_err(|error| match error {
-                    EntryError::TooLarge => ProtonPassImportError::ExportTooLarge,
-                    EntryError::Invalid | EntryError::Missing(_) => {
-                        ProtonPassExportError::InvalidContents.into()
-                    }
-                })?;
+        let text = self.archive.read(ArchiveEntry::ProtonData(index))?;
         Ok(SelectedProtonPassData(match format {
             DataFormat::Json => SelectedContent::Json(text),
             DataFormat::Pgp => SelectedContent::Pgp(text),
@@ -130,7 +120,7 @@ mod tests {
         assert!(matches!(
             ProtonPassImportInput::from(bytes.as_slice()).plan(),
             Err(ProtonPassImportError::InvalidExport(
-                ProtonPassExportError::InvalidContents
+                ProtonPassExportError::Entry(_)
             ))
         ));
         Ok(())
@@ -179,7 +169,7 @@ mod tests {
         .build()?;
         assert!(matches!(
             ProtonPassImportInput::from(bytes.as_slice()).plan(),
-            Err(ProtonPassImportError::ExportTooLarge)
+            Err(ProtonPassImportError::EntryTooLarge(_))
         ));
         Ok(())
     }

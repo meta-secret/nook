@@ -40,7 +40,7 @@ impl AdmittedDatabase<'_> {
         let mut reader = Reader::from_reader(xml);
         let mut budget = XmlBudget::default();
         loop {
-            match reader.read_event().map_err(|_| ErrorKind::Invalid)? {
+            match reader.read_event()? {
                 Event::Start(element) => budget.enter(element.local_name().as_ref())?,
                 Event::End(_) => {
                     budget.depth = budget.depth.checked_sub(1).ok_or(ErrorKind::Invalid)?;
@@ -151,7 +151,7 @@ impl Entries {
             notes: entry.get(fields::NOTES).unwrap_or_default(),
             totp: entry.get(fields::OTP).unwrap_or_default(),
         };
-        let row = record.convert().map_err(|_| ErrorKind::Invalid)?;
+        let row = record.convert()?;
         self.skipped = self
             .skipped
             .plus(row.skipped)
@@ -166,6 +166,34 @@ mod tests {
     use super::*;
     use keepass::Database;
     #[test]
+    fn xml_failures_retain_syntax_but_exclude_element_names() -> anyhow::Result<()> {
+        use std::error::Error as _;
+        let Err(syntax) = AdmittedDatabase::check_xml(b"<tag") else {
+            anyhow::bail!("unclosed tag was accepted");
+        };
+        let cause = syntax
+            .source()
+            .ok_or_else(|| anyhow::anyhow!("missing XML cause"))?;
+        let safe = cause
+            .source()
+            .ok_or_else(|| anyhow::anyhow!("missing XML diagnostic"))?;
+        assert!(
+            safe.source()
+                .is_some_and(|source| source.is::<quick_xml::Error>())
+        );
+        let Err(mismatch) = AdmittedDatabase::check_xml(b"<private-marker></wrong>") else {
+            anyhow::bail!("mismatched tags were accepted");
+        };
+        assert!(!format!("{mismatch:?} {mismatch}").contains("private-marker"));
+        let cause = mismatch
+            .source()
+            .ok_or_else(|| anyhow::anyhow!("missing XML category"))?;
+        assert!(cause.source().is_none());
+        assert_eq!(mismatch.to_string(), "Invalid password manager export.");
+        Ok(())
+    }
+
+    #[test]
     fn repeated_group_names_are_charged_before_entry_conversion() {
         let mut database = Database::new();
         let mut group = database.root_mut();
@@ -175,28 +203,28 @@ mod tests {
             group_bytes: AdmittedDatabase::MAX_PROJECTED_BYTES - 5,
             ..Entries::default()
         };
-        assert_eq!(
+        assert!(matches!(
             entries.visit(GroupVisit {
                 group: database.root(),
                 recycle: None,
                 depth: 0
             }),
             Err(ErrorKind::TooLarge)
-        );
+        ));
         assert!(entries.items.is_empty());
     }
 
     #[test]
     fn rejects_nested_binary_streams_and_excessive_depth_before_deserialization() {
-        assert_eq!(
+        assert!(matches!(
             AdmittedDatabase::check_xml(
                 b"<Meta><Binaries><Binary Compressed=\"True\">invalid</Binary></Binaries></Meta>"
             ),
             Err(ErrorKind::Unsupported)
-        );
-        assert_eq!(
+        ));
+        assert!(matches!(
             AdmittedDatabase::check_xml("<Group>".repeat(65).as_bytes()),
             Err(ErrorKind::TooLarge)
-        );
+        ));
     }
 }

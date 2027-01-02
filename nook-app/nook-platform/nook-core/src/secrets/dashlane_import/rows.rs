@@ -5,6 +5,7 @@
 )]
 //! CSV schema admission and conversion bound to the original reader.
 mod personal;
+use super::super::import_support::archive::CsvExportError;
 use super::super::import_support::{
     CsvHeaders, CsvRecordFields, ImportItemDisposition, ImportMetadata, ImportMetadataEntry,
     ImportSkipReason, SourceLabelMetadata,
@@ -47,7 +48,7 @@ pub(super) struct DashlaneCsvInput<'a> {
 }
 impl<'a> DashlaneCsvInput<'a> {
     pub(super) fn check(self) -> Result<CheckedDashlaneCsv<'a>, DashlaneImportError> {
-        let csv = BoundedCsv::try_from(self.text).map_err(|_| DashlaneImportError::CsvTooLarge)?;
+        let csv = BoundedCsv::try_from(self.text).map_err(CsvExportError::from)?;
         let rows = csv.bind::<DashlaneColumns>(self.selection)?;
         Ok(CheckedDashlaneCsv { rows })
     }
@@ -198,7 +199,9 @@ impl TryFrom<&CsvHeaders> for CredentialColumns {
             username2: DashlaneOptionalColumn::Username2.find(headers),
             username3: DashlaneOptionalColumn::Username3.find(headers),
             title: DashlaneOptionalColumn::CredentialTitle.find(headers),
-            password: RequiredPasswordColumn::try_from(RequiredPasswordHeader::Standard(headers))?,
+            password: RequiredPasswordHeader::Standard(headers)
+                .find()
+                .require_password(DashlaneImportError::MissingColumn(DashlaneColumn::Password))?,
             note: DashlaneOptionalColumn::CredentialNote.find(headers),
             url: DashlaneOptionalColumn::Url.find(headers),
             category: DashlaneOptionalColumn::Category.find(headers),

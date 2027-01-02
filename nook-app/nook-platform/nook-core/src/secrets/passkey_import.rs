@@ -6,7 +6,8 @@
 //! Narrow adapter for discoverable, synced ES256 credentials in user-supplied exports.
 //! Providers own and wipe their decoded input. Only a validated vault payload escapes.
 
-use super::passkey_authenticator::encoding::CoseEncodedPoint;
+use super::passkey_authenticator::{PasskeyKeyError, encoding::CoseEncodedPoint};
+use crate::PasskeyAuthenticatorError;
 use crate::{
     PASSKEY_SECRET_VERSION, PasskeyCredentialKey, PasskeyPrivateKeyPkcs8, PasskeyPublicKeyCose,
     PasskeyRecordField, PasskeySecret, errors::SecretPayloadError,
@@ -14,9 +15,10 @@ use crate::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use p256::{
     SecretKey,
-    elliptic_curve::sec1::ToSec1Point,
-    pkcs8::{DecodePrivateKey, EncodePrivateKey},
+    elliptic_curve::{self, sec1::ToSec1Point},
+    pkcs8::{self, DecodePrivateKey, EncodePrivateKey},
 };
+use std::array::TryFromSliceError;
 
 pub(crate) enum ImportedEs256Key<'a> {
     Pkcs8(&'a [u8]),
@@ -39,34 +41,48 @@ pub(crate) struct PasskeyImport<'a> {
     pub(crate) signature_count: u32,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ImportedKeyError {
+    #[error("invalid imported private key")]
+    Decode(#[from] PasskeyKeyError),
+    #[error("invalid imported scalar length")]
+    ScalarLength(#[from] TryFromSliceError),
+    #[error("invalid imported scalar")]
+    Scalar(#[from] elliptic_curve::Error),
+    #[error("imported public coordinates do not match the key")]
+    Coordinates,
+    #[error("could not encode imported public key")]
+    PublicKey(#[from] PasskeyAuthenticatorError),
+    #[error("could not encode imported private key")]
+    PrivateKey(#[source] pkcs8::Error),
+    #[error("invalid imported key material")]
+    Material(#[from] SecretPayloadError),
+}
+
 impl TryFrom<ImportedEs256Key<'_>> for PasskeyCredentialKey {
-    type Error = SecretPayloadError;
+    type Error = ImportedKeyError;
 
     fn try_from(imported: ImportedEs256Key<'_>) -> Result<Self, Self::Error> {
         let secret = match imported {
             ImportedEs256Key::Pkcs8(der) => {
-                SecretKey::from_pkcs8_der(der).map_err(|_| ImportedEs256Key::invalid())?
+                SecretKey::from_pkcs8_der(der).map_err(PasskeyKeyError::from)?
             }
             ImportedEs256Key::Coordinates { scalar, x, y } => {
-                let bytes: &[u8; 32] =
-                    scalar.try_into().map_err(|_| ImportedEs256Key::invalid())?;
-                let secret =
-                    SecretKey::from_bytes(bytes.into()).map_err(|_| ImportedEs256Key::invalid())?;
+                let bytes: &[u8; 32] = scalar.try_into()?;
+                let secret = SecretKey::from_bytes(bytes.into())?;
                 let point = secret.public_key().to_sec1_point(false);
                 if point.x().is_none_or(|v| v.as_slice() != x)
                     || point.y().is_none_or(|v| v.as_slice() != y)
                 {
-                    return Err(ImportedEs256Key::invalid());
+                    return Err(ImportedKeyError::Coordinates);
                 }
                 secret
             }
         };
-        let cose = CoseEncodedPoint(&secret.public_key().to_sec1_point(false))
-            .encode()
-            .map_err(|_| ImportedEs256Key::invalid())?;
+        let cose = CoseEncodedPoint(&secret.public_key().to_sec1_point(false)).encode()?;
         let pkcs8 = secret
             .to_pkcs8_der()
-            .map_err(|_| ImportedEs256Key::invalid())?;
+            .map_err(ImportedKeyError::PrivateKey)?;
         Ok(Self::Es256 {
             private_key_pkcs8: PasskeyPrivateKeyPkcs8::try_from(
                 URL_SAFE_NO_PAD.encode(pkcs8.as_bytes()),
@@ -76,23 +92,19 @@ impl TryFrom<ImportedEs256Key<'_>> for PasskeyCredentialKey {
     }
 }
 
-impl ImportedEs256Key<'_> {
-    fn invalid() -> SecretPayloadError {
-        SecretPayloadError::InvalidPasskey {
-            reason: "invalid imported ES256 credential".into(),
-        }
-    }
-}
-
 /// Why the vault refuses an otherwise decoded provider credential.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub(crate) enum PasskeyImportRejection {
     #[error("imported signature counter exhausted")]
     CounterExhausted,
     #[error("invalid imported ES256 credential")]
-    InvalidKey,
-    #[error("imported passkey has an invalid {0:?}")]
-    InvalidRecord(PasskeyRecordField),
+    InvalidKey(#[from] ImportedKeyError),
+    #[error("imported passkey has an invalid {field:?}")]
+    InvalidRecord {
+        field: PasskeyRecordField,
+        #[source]
+        error: SecretPayloadError,
+    },
 }
 
 impl TryFrom<PasskeyImport<'_>> for PasskeySecret {
@@ -102,8 +114,7 @@ impl TryFrom<PasskeyImport<'_>> for PasskeySecret {
         if import.signature_count == u32::MAX {
             return Err(PasskeyImportRejection::CounterExhausted);
         }
-        let key = PasskeyCredentialKey::try_from(import.key)
-            .map_err(|_| PasskeyImportRejection::InvalidKey)?;
+        let key = PasskeyCredentialKey::try_from(import.key)?;
         let mut credential = Self {
             version: PASSKEY_SECRET_VERSION,
             rp_id: import.rp_id.to_ascii_lowercase(),
@@ -120,7 +131,10 @@ impl TryFrom<PasskeyImport<'_>> for PasskeySecret {
         };
         if let Err(rejection) = credential.check() {
             credential.zeroize_plaintext();
-            return Err(PasskeyImportRejection::InvalidRecord(rejection.field));
+            return Err(PasskeyImportRejection::InvalidRecord {
+                field: rejection.field,
+                error: rejection.error,
+            });
         }
         Ok(credential)
     }
@@ -193,6 +207,29 @@ mod tests {
     }
 
     #[test]
+    fn invalid_scalar_width_keeps_the_slice_error() -> anyhow::Result<()> {
+        use std::error::Error as _;
+
+        let key = ImportedEs256Key::Coordinates {
+            scalar: &[7; 31],
+            x: &[0; 32],
+            y: &[0; 32],
+        };
+        let Err(error) = PasskeySecret::try_from(PasskeyImport::from(key)) else {
+            anyhow::bail!("invalid scalar was accepted");
+        };
+        let cause = error
+            .source()
+            .ok_or_else(|| anyhow::anyhow!("missing key rejection"))?;
+        assert!(
+            cause
+                .source()
+                .is_some_and(|source| source.is::<TryFromSliceError>())
+        );
+        Ok(())
+    }
+
+    #[test]
     fn malformed_keys_and_mismatched_coordinates_fail_closed() {
         for key in [
             ImportedEs256Key::Pkcs8(b"invalid key material"),
@@ -212,10 +249,10 @@ mod tests {
                 y: &[0; 32],
             },
         ] {
-            assert_eq!(
-                PasskeySecret::try_from(PasskeyImport::from(key)).err(),
-                Some(PasskeyImportRejection::InvalidKey)
-            );
+            assert!(matches!(
+                PasskeySecret::try_from(PasskeyImport::from(key)),
+                Err(PasskeyImportRejection::InvalidKey(_))
+            ));
         }
     }
 
@@ -223,45 +260,46 @@ mod tests {
     fn imported_passkeys_require_usable_metadata_and_counter() -> anyhow::Result<()> {
         let der = ImportedEs256Key::synthetic_pkcs8()?;
         let fixture = || PasskeyImport::from(ImportedEs256Key::Pkcs8(&der));
-        for (record, rejection) in [
+        for (record, expected) in [
             (
                 PasskeyImport {
                     rp_id: "https://example.com",
                     ..fixture()
                 },
-                PasskeyImportRejection::InvalidRecord(PasskeyRecordField::RpId),
+                PasskeyRecordField::RpId,
             ),
             (
                 PasskeyImport {
                     user_handle: "",
                     ..fixture()
                 },
-                PasskeyImportRejection::InvalidRecord(PasskeyRecordField::UserHandle),
+                PasskeyRecordField::UserHandle,
             ),
             (
                 PasskeyImport {
                     credential_id: "AQID",
                     ..fixture()
                 },
-                PasskeyImportRejection::InvalidRecord(PasskeyRecordField::CredentialId),
+                PasskeyRecordField::CredentialId,
             ),
             (
                 PasskeyImport {
                     user_display_name: "",
                     ..fixture()
                 },
-                PasskeyImportRejection::InvalidRecord(PasskeyRecordField::UserDisplayName),
-            ),
-            (
-                PasskeyImport {
-                    signature_count: u32::MAX,
-                    ..fixture()
-                },
-                PasskeyImportRejection::CounterExhausted,
+                PasskeyRecordField::UserDisplayName,
             ),
         ] {
-            assert_eq!(PasskeySecret::try_from(record).err(), Some(rejection));
+            assert!(matches!(PasskeySecret::try_from(record),
+                Err(PasskeyImportRejection::InvalidRecord { field, .. }) if field == expected));
         }
+        assert!(matches!(
+            PasskeySecret::try_from(PasskeyImport {
+                signature_count: u32::MAX,
+                ..fixture()
+            }),
+            Err(PasskeyImportRejection::CounterExhausted)
+        ));
         Ok(())
     }
 }

@@ -6,11 +6,12 @@
 //! Dashlane CSV / CSV-ZIP conversion into Nook's typed plaintext secret model.
 mod archive;
 mod rows;
+use super::import_support::csv_reader::CsvIssuerError;
 use crate::SecretValue;
 use archive::DashlaneArchive;
 
-use super::import_support::archive::{ArchiveError, CsvExport, CsvExportError};
-use super::import_support::csv_reader::{MissingPasswordColumn, RequiredPasswordHeader};
+use super::import_support::archive::{ArchiveError, CsvExport, CsvExportError, EntryError};
+use super::import_support::csv_reader::RequiredPasswordHeader;
 use super::import_support::{CsvExportColumn, CsvHeaders};
 use thiserror::Error;
 
@@ -116,38 +117,32 @@ impl DashlaneOptionalColumn {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[derive(Debug, Error)]
 pub enum DashlaneArchiveError {
     #[error("expected UTF-8 CSV or a Dashlane CSV ZIP archive")]
-    InvalidText,
+    InvalidText(#[source] CsvExportError),
     #[error("invalid export contents")]
-    InvalidContents,
+    InvalidContents(#[source] CsvExportError),
 }
 
 #[derive(Debug, Error)]
 pub enum DashlaneImportError {
     #[error("The Dashlane export is too large to import safely.")]
-    ExportTooLarge,
+    ExportTooLarge(#[source] CsvExportError),
     #[error("The Dashlane CSV export is too large to import safely.")]
-    CsvTooLarge,
+    CsvTooLarge(#[source] CsvExportError),
     #[error("The Dashlane CSV contains too many rows to import safely.")]
     TooManyRecords,
     #[error("This Dashlane archive does not contain a supported CSV export.")]
     MissingSupportedCsv,
     #[error("This is not a valid Dashlane ZIP archive: {0}")]
-    InvalidArchive(DashlaneArchiveError),
+    InvalidArchive(#[from] DashlaneArchiveError),
     #[error("This is not a Dashlane CSV export. The {0} column is missing.")]
     MissingColumn(DashlaneColumn),
     #[error("The Dashlane CSV is invalid: {0}")]
     InvalidCsv(#[from] csv::Error),
     #[error("The bundled authenticator issuer catalog is invalid: {0}")]
-    InvalidIssuerCatalog(#[from] crate::AuthenticatorIssuerHostsError),
-}
-
-impl From<MissingPasswordColumn> for DashlaneImportError {
-    fn from(_: MissingPasswordColumn) -> Self {
-        Self::MissingColumn(DashlaneColumn::Password)
-    }
+    InvalidIssuerCatalog(#[from] CsvIssuerError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -195,17 +190,16 @@ impl DashlaneExport<'_> {
 impl From<CsvExportError> for DashlaneImportError {
     fn from(error: CsvExportError) -> Self {
         match error {
-            CsvExportError::Archive(error) => Self::from(error),
-            CsvExportError::InvalidText => Self::InvalidArchive(DashlaneArchiveError::InvalidText),
-            CsvExportError::CsvTooLarge => Self::CsvTooLarge,
-        }
-    }
-}
-impl From<ArchiveError> for DashlaneImportError {
-    fn from(error: ArchiveError) -> Self {
-        match error {
-            ArchiveError::TooLarge => Self::ExportTooLarge,
-            ArchiveError::Invalid => Self::InvalidArchive(DashlaneArchiveError::InvalidContents),
+            CsvExportError::Archive(ArchiveError::TooLarge) => Self::ExportTooLarge(error),
+            CsvExportError::CsvTooLarge(_)
+            | CsvExportError::Entry(EntryError::TooLarge | EntryError::Size(_)) => {
+                Self::CsvTooLarge(error)
+            }
+            CsvExportError::InvalidText(_) => DashlaneArchiveError::InvalidText(error).into(),
+            CsvExportError::Archive(ArchiveError::Invalid(_))
+            | CsvExportError::Entry(
+                EntryError::Invalid(_) | EntryError::Read(_) | EntryError::Missing { .. },
+            ) => DashlaneArchiveError::InvalidContents(error).into(),
         }
     }
 }
@@ -336,7 +330,7 @@ mod tests {
 
     #[test]
     fn invalid_utf8_and_zip_signatures_keep_distinct_error_paths() {
-        let Err(error @ DashlaneImportError::InvalidArchive(DashlaneArchiveError::InvalidText)) =
+        let Err(error @ DashlaneImportError::InvalidArchive(DashlaneArchiveError::InvalidText(_))) =
             DashlaneExport::from([0xff].as_slice()).plan()
         else {
             panic!("invalid UTF-8 must use the export decoding error")
@@ -347,7 +341,9 @@ mod tests {
         );
         for magic in [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"] {
             let Err(
-                error @ DashlaneImportError::InvalidArchive(DashlaneArchiveError::InvalidContents),
+                error @ DashlaneImportError::InvalidArchive(DashlaneArchiveError::InvalidContents(
+                    _,
+                )),
             ) = DashlaneExport::from(magic.as_slice()).plan()
             else {
                 panic!("invalid ZIP must use the archive contents error")

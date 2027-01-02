@@ -9,7 +9,7 @@ use super::{KeeperColumn, KeeperImportError};
 use crate::secrets::import_support::CsvExportColumn;
 use crate::secrets::import_support::csv_reader::OptionalPasswordColumn;
 use csv::StringRecord;
-use std::collections;
+use std::{collections, num::ParseIntError};
 
 #[derive(Clone, Copy, PartialEq, Eq, strum::EnumString)]
 #[strum(serialize_all = "lowercase")]
@@ -77,7 +77,9 @@ impl TryFrom<KeeperHeaders<'_>> for KeeperColumns {
         let folder = KeeperOptionalColumn::Folder.find(&input.headers);
         let title = KeeperColumn::Title.require(&input.headers)?;
         let login = KeeperColumn::Login.require(&input.headers)?;
-        let password = OptionalPasswordColumn::try_from(&input.headers)?;
+        let password = KeeperColumn::Password
+            .find(&input.headers)
+            .allow_empty_password(KeeperImportError::MissingColumn(KeeperColumn::Password))?;
         let website = KeeperColumn::WebsiteAddress.require(&input.headers)?;
         let notes = KeeperColumn::Notes.require(&input.headers)?;
         let shared_folder = KeeperOptionalColumn::SharedFolder.find(&input.headers);
@@ -189,7 +191,7 @@ enum KeeperCustomHeader {
 
 impl From<&str> for KeeperCustomHeader {
     fn from(raw: &str) -> Self {
-        if let Ok(pair) = KeeperCustomPairHeader::parse(raw) {
+        if let Ok(pair) = KeeperCustomPairHeader::try_from(raw) {
             return Self::Pair(pair);
         }
         match CsvHeader::from(raw).normalized().as_str() {
@@ -209,30 +211,39 @@ enum KeeperCustomPairComponent {
     Name,
     Value,
 }
-struct KeeperCustomHeaderError;
+#[derive(Debug, thiserror::Error)]
+enum KeeperCustomHeaderError {
+    #[error("unrecognized custom field header")]
+    Unrecognized,
+    #[error("invalid custom field index")]
+    Index(#[from] ParseIntError),
+    #[error("custom field indices start at one")]
+    Zero,
+}
 struct KeeperCustomPairHeader {
     index: usize,
     component: KeeperCustomPairComponent,
 }
-impl KeeperCustomPairHeader {
-    fn parse(header: &str) -> Result<Self, KeeperCustomHeaderError> {
+impl TryFrom<&str> for KeeperCustomPairHeader {
+    type Error = KeeperCustomHeaderError;
+    fn try_from(header: &str) -> Result<Self, Self::Error> {
         let trimmed = header.trim();
         let lower = trimmed.to_ascii_lowercase();
         let rest = lower
             .strip_prefix("custom field")
-            .ok_or(KeeperCustomHeaderError)?;
+            .ok_or(KeeperCustomHeaderError::Unrecognized)?;
         let rest = rest.trim_start();
         let (number, kind) = if let Some(rest) = rest.strip_suffix(" name") {
             (rest.trim(), KeeperCustomPairComponent::Name)
         } else {
-            let rest = rest.strip_suffix(" value").ok_or(KeeperCustomHeaderError)?;
+            let rest = rest
+                .strip_suffix(" value")
+                .ok_or(KeeperCustomHeaderError::Unrecognized)?;
             (rest.trim(), KeeperCustomPairComponent::Value)
         };
-        let index = number
-            .parse::<usize>()
-            .map_err(|_| KeeperCustomHeaderError)?;
-        if index == 0 {
-            return Err(KeeperCustomHeaderError);
+        let index = number.parse::<usize>()?;
+        if let 0 = index {
+            return Err(KeeperCustomHeaderError::Zero);
         }
         Ok(Self {
             index,
@@ -311,9 +322,9 @@ mod tests {
             "Custom Field1 Other",
             "Field1 Name",
         ] {
-            assert!(KeeperCustomPairHeader::parse(header).is_err());
+            assert!(KeeperCustomPairHeader::try_from(header).is_err());
         }
-        let Ok(pair) = KeeperCustomPairHeader::parse("  CUSTOM FIELD 12 VALUE  ") else {
+        let Ok(pair) = KeeperCustomPairHeader::try_from("  CUSTOM FIELD 12 VALUE  ") else {
             panic!("expected value component")
         };
         assert_eq!(pair.index, 12);

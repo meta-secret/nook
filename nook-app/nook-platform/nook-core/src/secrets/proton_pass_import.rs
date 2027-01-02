@@ -8,10 +8,11 @@ mod archive;
 mod items;
 mod passkey_skips;
 mod protected;
-use super::import_support::archive::{ArchiveError, BoundedExport, ExportRoute};
+use super::import_support::archive::{ArchiveError, BoundedExport, EntryError, ExportRoute};
 use crate::SecretValue;
 use archive::ProtonPassArchive;
 use items::ProtonPassExport;
+use nook_auth2::{Base64Failure, JsonInputError};
 pub(super) use passkey_skips::{CountedPasskeyReport, PasskeyReportTemplate};
 pub use passkey_skips::{
     ProtonPassMessagePackFailure, ProtonPassPasskeyAlgorithm, ProtonPassPasskeyCurve,
@@ -21,33 +22,57 @@ pub use passkey_skips::{
 };
 pub(super) use protected::{ArmoredProtonExport, PreparedExport};
 pub use protected::{ProtonPassDecryptor, ProtonPassMessage, ProtonPassPlaintext};
-use std::str;
+use std::{num::TryFromIntError, str};
 use thiserror::Error;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+#[derive(Debug, Error)]
 pub enum ProtonPassExportError {
     #[error("ambiguous data files")]
     AmbiguousDataFiles,
     #[error("invalid export contents")]
-    InvalidContents,
+    InvalidContents(#[source] ArchiveError),
+    #[error("invalid export contents")]
+    Entry(#[source] EntryError),
+    #[error("invalid export contents")]
+    Text(#[source] str::Utf8Error),
 }
 
 #[derive(Debug, Error)]
 pub enum ProtonPassImportError {
     #[error("The Proton Pass export is too large to import safely.")]
     ExportTooLarge,
+    #[error("The Proton Pass export is too large to import safely.")]
+    ArchiveTooLarge(#[source] ArchiveError),
+    #[error("The Proton Pass export is too large to import safely.")]
+    EntryTooLarge(#[source] EntryError),
+    #[error("The Proton Pass export is too large to import safely.")]
+    PacketSize(#[from] TryFromIntError),
+    #[error("The Proton Pass export is too large to import safely.")]
+    InvalidBrowserLength,
     #[error("Enter the password for this Proton Pass export.")]
     EncryptedExport,
     #[error("The Proton Pass export password is incorrect or the encrypted data is damaged.")]
     InvalidPassword,
+    #[error("The Proton Pass export password is incorrect or the encrypted data is damaged.")]
+    DecryptionRejected,
+    #[error("The Proton Pass export password is incorrect or the encrypted data is damaged.")]
+    Decryption(#[source] Box<ProtonPassImportError>),
+    #[error("The Proton Pass export password is incorrect or the encrypted data is damaged.")]
+    Plaintext(#[source] str::Utf8Error),
+    #[error("The Proton Pass export password is incorrect or the encrypted data is damaged.")]
+    DecryptedData(#[source] JsonInputError),
     #[error("This is not a supported encrypted Proton Pass export.")]
     UnsupportedEncryption,
+    #[error("This is not a supported encrypted Proton Pass export.")]
+    ArmorText(#[source] str::Utf8Error),
+    #[error("This is not a supported encrypted Proton Pass export.")]
+    ArmorEncoding(#[from] Base64Failure),
     #[error("The Proton Pass export is missing Proton Pass/data.json.")]
     MissingDataFile,
     #[error("This is not a valid Proton Pass ZIP or JSON export: {0}")]
     InvalidExport(#[from] ProtonPassExportError),
     #[error("The Proton Pass export data is invalid.")]
-    InvalidData,
+    InvalidData(#[from] JsonInputError),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,7 +125,7 @@ impl ProtonPassImportInput<'_> {
         )
     )]
     pub fn check_file_size(size: usize) -> Result<(), ProtonPassImportError> {
-        BoundedExport::check_size(size).map_err(|_| ProtonPassImportError::ExportTooLarge)
+        BoundedExport::check_size(size).map_err(Into::into)
     }
 
     pub fn plan(self) -> Result<ProtonPassImportPlan, ProtonPassImportError> {
@@ -120,8 +145,7 @@ impl ProtonPassImportInput<'_> {
     }
 
     fn prepare(self, password: &str) -> Result<PreparedExport<'_>, ProtonPassImportError> {
-        let export = BoundedExport::try_from(self.bytes)
-            .map_err(|_| ProtonPassImportError::ExportTooLarge)?;
+        let export = BoundedExport::try_from(self.bytes)?;
         match export.route()? {
             ExportRoute::Archive(archive) => ProtonPassArchive::from(archive)
                 .select_data()?
@@ -133,14 +157,50 @@ impl ProtonPassImportInput<'_> {
 impl From<ArchiveError> for ProtonPassImportError {
     fn from(error: ArchiveError) -> Self {
         match error {
-            ArchiveError::TooLarge => Self::ExportTooLarge,
-            ArchiveError::Invalid => ProtonPassExportError::InvalidContents.into(),
+            ArchiveError::TooLarge => Self::ArchiveTooLarge(error),
+            ArchiveError::Invalid(_) => ProtonPassExportError::InvalidContents(error).into(),
+        }
+    }
+}
+impl From<EntryError> for ProtonPassImportError {
+    fn from(error: EntryError) -> Self {
+        match error {
+            EntryError::TooLarge | EntryError::Size(_) => Self::EntryTooLarge(error),
+            EntryError::Invalid(_) | EntryError::Missing { .. } | EntryError::Read(_) => {
+                ProtonPassExportError::Entry(error).into()
+            }
         }
     }
 }
 impl From<str::Utf8Error> for ProtonPassImportError {
-    fn from(_: str::Utf8Error) -> Self {
-        ProtonPassExportError::InvalidContents.into()
+    fn from(error: str::Utf8Error) -> Self {
+        ProtonPassExportError::Text(error).into()
+    }
+}
+
+// Refusals cross the public boundary without exposing archive or parser diagnostics.
+impl From<&ProtonPassImportError> for crate::ProtonPassImportRefusal {
+    fn from(error: &ProtonPassImportError) -> Self {
+        use ProtonPassImportError as Import;
+        match error {
+            Import::ExportTooLarge
+            | Import::ArchiveTooLarge(_)
+            | Import::EntryTooLarge(_)
+            | Import::PacketSize(_)
+            | Import::InvalidBrowserLength => Self::ExportTooLarge,
+            Import::EncryptedExport => Self::EncryptedExport,
+            Import::InvalidPassword
+            | Import::DecryptionRejected
+            | Import::Decryption(_)
+            | Import::Plaintext(_)
+            | Import::DecryptedData(_) => Self::InvalidPassword,
+            Import::UnsupportedEncryption | Import::ArmorText(_) | Import::ArmorEncoding(_) => {
+                Self::UnsupportedEncryption
+            }
+            Import::MissingDataFile => Self::MissingDataFile,
+            Import::InvalidExport(_) => Self::InvalidExport,
+            Import::InvalidData(_) => Self::InvalidData,
+        }
     }
 }
 #[cfg(test)]
@@ -313,7 +373,7 @@ pub(super) mod tests {
         assert!(ProtonPassImportInput::check_file_size(BoundedExport::MAX_ARCHIVE_BYTES).is_ok());
         assert!(matches!(
             ProtonPassImportInput::check_file_size(BoundedExport::MAX_ARCHIVE_BYTES + 1),
-            Err(ProtonPassImportError::ExportTooLarge)
+            Err(ProtonPassImportError::ArchiveTooLarge(_))
         ));
     }
 
@@ -339,9 +399,42 @@ pub(super) mod tests {
         ));
         assert!(matches!(
             ProtonPassImportInput::from(b"not json".as_slice()).plan(),
-            Err(ProtonPassImportError::InvalidData)
+            Err(ProtonPassImportError::InvalidData(_))
         ));
 
+        Ok(())
+    }
+
+    #[test]
+    fn json_errors_preserve_syntax_and_redact_data_values() -> anyhow::Result<()> {
+        use std::error::Error as _;
+
+        let Err(error) = ProtonPassImportInput::from(b"{".as_slice()).plan() else {
+            anyhow::bail!("truncated export was accepted");
+        };
+        let cause = error
+            .source()
+            .ok_or_else(|| anyhow::anyhow!("missing JSON cause"))?;
+        assert!(
+            cause
+                .source()
+                .is_some_and(|source| source.is::<serde_json::Error>())
+        );
+        let Err(error) =
+            ProtonPassImportInput::from(br#"{"vaults":"private-marker"}"#.as_slice()).plan()
+        else {
+            anyhow::bail!("malformed vault was accepted");
+        };
+        assert_eq!(
+            ProtonPassImportRefusal::from(&error),
+            ProtonPassImportRefusal::InvalidData
+        );
+        assert!(!format!("{error:?}").contains("private-marker"));
+        let cause = error
+            .source()
+            .ok_or_else(|| anyhow::anyhow!("missing JSON rejection"))?;
+        assert!(cause.source().is_some_and(|leaf| leaf.is::<nook_auth2::JsonFailure>() && leaf.source().is_none()));
+        assert!(!cause.to_string().contains("private-marker"));
         Ok(())
     }
 
@@ -369,7 +462,7 @@ pub(super) mod tests {
                 .err()
                 .ok_or_else(|| anyhow::anyhow!("malformed case {index} was accepted"))?;
             assert!(
-                matches!(error, ProtonPassImportError::InvalidData),
+                matches!(error, ProtonPassImportError::InvalidData(_)),
                 "case {index} returned {error:?}"
             );
             assert_eq!(

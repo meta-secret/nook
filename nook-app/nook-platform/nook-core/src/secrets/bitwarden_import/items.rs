@@ -15,6 +15,7 @@ use crate::{
     SecureNoteSecret,
 };
 use identity::BitwardenIdentityPayload;
+use nook_auth2::JsonInputError;
 use passkeys::{BitwardenPasskeys, ConvertedCredentials};
 use serde::Deserialize;
 use std::mem;
@@ -237,8 +238,7 @@ impl TryFrom<&str> for BitwardenItems {
     type Error = BitwardenImportError;
 
     fn try_from(json: &str) -> Result<Self, Self::Error> {
-        let wire: BitwardenItemsWire =
-            serde_json::from_str(json).map_err(|_| BitwardenImportError::InvalidJson)?;
+        let wire: BitwardenItemsWire = serde_json::from_str(json).map_err(JsonInputError::from)?;
         Ok(Self {
             items: match wire.items {
                 BitwardenItemsDeclaration::Items(items) => items,

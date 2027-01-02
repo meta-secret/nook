@@ -6,7 +6,7 @@
 //! Decoded parameter conversion preserves wire values and secret cleanup.
 use crate::{
     AuthenticatorIssuerHostsError, AuthenticatorSecret, SecretValue, TotpAlgorithm, TotpDigits,
-    TotpPeriod, TotpSecret,
+    TotpPeriod, TotpSecret, ValidationError,
 };
 use prost::Message;
 use std::fmt;
@@ -81,21 +81,25 @@ impl TryFrom<OtpParameters> for SecretValue {
         let secret_bytes = Zeroizing::new(mem::take(&mut parameters.secret));
         let name = Zeroizing::new(mem::take(&mut parameters.name));
         let issuer = Zeroizing::new(mem::take(&mut parameters.issuer));
-        if MigrationOtpType::try_from(parameters.otp_type).ok() != Some(MigrationOtpType::Totp) {
-            return Err(OtpParameterError::Unsupported);
+        // prost::UnknownEnumValue stores the raw field. Keep the rejected
+        // field identity without recording any original QR values.
+        match MigrationOtpType::try_from(parameters.otp_type) {
+            Ok(MigrationOtpType::Totp) => (),
+            Ok(_) => return Err(OtpParameterError::Unsupported),
+            Err(_) => return Err(OtpParameterError::UnknownType),
         }
-        let algorithm = match MigrationAlgorithm::try_from(parameters.algorithm).ok() {
-            Some(MigrationAlgorithm::Sha1) => TotpAlgorithm::Sha1,
-            Some(MigrationAlgorithm::Sha256) => TotpAlgorithm::Sha256,
-            Some(MigrationAlgorithm::Sha512) => TotpAlgorithm::Sha512,
-            _ => return Err(OtpParameterError::Unsupported),
+        let algorithm = match MigrationAlgorithm::try_from(parameters.algorithm) {
+            Ok(MigrationAlgorithm::Sha1) => TotpAlgorithm::Sha1,
+            Ok(MigrationAlgorithm::Sha256) => TotpAlgorithm::Sha256,
+            Ok(MigrationAlgorithm::Sha512) => TotpAlgorithm::Sha512,
+            Ok(_) => return Err(OtpParameterError::Unsupported),
+            Err(_) => return Err(OtpParameterError::UnknownAlgorithm),
         };
-        let digits = match MigrationDigits::try_from(parameters.digits).ok() {
-            Some(MigrationDigits::Unspecified | MigrationDigits::Six) => TotpDigits::try_from(6),
-            Some(MigrationDigits::Eight) => TotpDigits::try_from(8),
-            None => return Err(OtpParameterError::Unsupported),
-        }
-        .map_err(|_| OtpParameterError::Unsupported)?;
+        let digits = match MigrationDigits::try_from(parameters.digits) {
+            Ok(MigrationDigits::Unspecified | MigrationDigits::Six) => TotpDigits::Six,
+            Ok(MigrationDigits::Eight) => TotpDigits::Eight,
+            Err(_) => return Err(OtpParameterError::UnknownDigits),
+        };
         let (account, issuer) = MigrationAccountLabel {
             name: &name,
             issuer: &issuer,
@@ -111,26 +115,33 @@ impl TryFrom<OtpParameters> for SecretValue {
             issuer,
             account,
             website_url: String::new(),
-            secret: TotpSecret::try_from(encoded_secret.as_str())
-                .map_err(|_| OtpParameterError::Unsupported)?,
+            secret: TotpSecret::try_from(encoded_secret.as_str())?,
             algorithm,
             digits,
-            period: TotpPeriod::try_from(30).map_err(|_| OtpParameterError::Unsupported)?,
+            period: TotpPeriod::STANDARD,
             backup_codes: Vec::new(),
         };
         let authenticator = authenticator
-            .apply_inferred_website_url_if_empty()
-            .map_err(OtpParameterError::IssuerCatalog)?
-            .normalize()
-            .map_err(|_| OtpParameterError::Unsupported)?;
+            .apply_inferred_website_url_if_empty()?
+            .normalize()?;
         Ok(Self::Authenticator(authenticator))
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum OtpParameterError {
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum OtpParameterError {
+    #[error("unsupported authenticator parameters")]
     Unsupported,
-    IssuerCatalog(AuthenticatorIssuerHostsError),
+    #[error("unknown authenticator type")]
+    UnknownType,
+    #[error("unknown authenticator algorithm")]
+    UnknownAlgorithm,
+    #[error("unknown authenticator digit count")]
+    UnknownDigits,
+    #[error("invalid authenticator parameters")]
+    Validation(#[from] ValidationError),
+    #[error("{0}")]
+    IssuerCatalog(#[from] AuthenticatorIssuerHostsError),
 }
 struct MigrationSecretBytes<'a> {
     bytes: &'a [u8],
@@ -244,9 +255,7 @@ mod tests {
             otp_type: MigrationOtpType::Totp,
         };
         let parameter = OtpParameters::from(fixture);
-        let SecretValue::Authenticator(item) = SecretValue::try_from(parameter.clone())
-            .map_err(|_| anyhow::anyhow!("unspecified digits must default"))?
-        else {
+        let SecretValue::Authenticator(item) = SecretValue::try_from(parameter.clone())? else {
             anyhow::bail!("expected authenticator")
         };
         assert_eq!(item.digits, TotpDigits::Six);
