@@ -1,4 +1,4 @@
-//! The operation stays distinct from IndexedDB and structured-clone failures.
+//! The operation stays distinct from `IndexedDB` and structured-clone failures.
 //! The exception can include a credential row or a filesystem handle.
 use super::ProviderOperationError;
 use crate::NookError;
