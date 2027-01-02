@@ -1,10 +1,6 @@
 use super::*;
 
 #[test]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "integration contracts share a fallible test signature"
-)]
 fn local_https_material_lives_under_home_nook_across_worktrees() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
     let app_tasks = root.read("nook-app/Taskfile.yml")?;
@@ -55,10 +51,6 @@ fn local_https_material_lives_under_home_nook_across_worktrees() -> anyhow::Resu
 }
 
 #[test]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "integration contracts share a fallible test signature"
-)]
 fn local_https_generator_keeps_docker_arguments_in_one_shell_command() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
     let web_tasks = root.read("nook-app/nook-web/Taskfile.yml")?;

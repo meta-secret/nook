@@ -29,10 +29,6 @@ impl PreparedPodBuildScenario<'_> {
     clippy::too_many_lines,
     reason = "one prepared-pod contract verifies the complete artifact reuse boundary"
 )]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "integration contracts share a fallible test signature"
-)]
 fn ci_reuses_wasm_and_web_artifacts_instead_of_rebuilding_them() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
     PreparedPodBuildScenario {

@@ -129,10 +129,6 @@ impl RepositoryFixture {
 }
 
 #[test]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "integration contracts share a fallible test signature"
-)]
 fn development_and_release_wasm_build_modes_stay_separate() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
     let main = root.read(".github/workflows/main.yml")?;
@@ -155,10 +151,6 @@ fn development_and_release_wasm_build_modes_stay_separate() -> anyhow::Result<()
 #[expect(
     clippy::too_many_lines,
     reason = "one deployment contract verifies the complete origin-isolation boundary"
-)]
-#[expect(
-    clippy::unnecessary_wraps,
-    reason = "integration contracts share a fallible test signature"
 )]
 fn development_cloudflare_deploy_preserves_isolated_origins() -> anyhow::Result<()> {
     let root = RepositoryFixture::repository_root();
